@@ -12,9 +12,9 @@
   light:look      report/light/: every room of every storey by day and in the evening, drawn from the finished files (rt-bake view). To be looked at; metal is black there, and only light from the lamps and the sky is shown
   light:mirrors   assets/bake/probes/: what phones and light computers show in glass and polished floors (rt-bake probes); without it these panes are plain brown in the evening
   full only
-  light:rooms     assets/rooms/: the closed storeys on phones (rooms/rooms.py, rt-bake rooms; needs the program basisu)
+  light:rooms     assets/rooms/: the closed storeys on phones (rooms/rooms.py, rt-bake rooms). The program basisu packs their pictures; where it is not there, light:encoder builds it (a minute)
 The models with their coordinates go into the app with the stage `pack`, which also measures the light of the sky through the day for phones (data/day.json). STATUS itself is baked by bake_all.sh: the same programs, and a comparison with the light that is there already."""
-import argparse, datetime, json, math, os, re, shutil, struct, subprocess, sys
+import argparse, datetime, json, math, os, re, shutil, struct, subprocess, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent; sys.path.insert(0, str(HERE.parent / "lib"))
@@ -245,16 +245,18 @@ def mirrors(L, jobs):
 def closed(L, q, jobs):
     """light models of the storeys for phones"""
     def run(log):
-        t = LIGHT / "rooms"; shutil.rmtree(t, ignore_errors=True); py = [sys.executable, HOME / "pipeline/rooms/rooms.py"]; own = [l for l, v in L if v == "A"]; basisu = tool("basisu")
+        if not (basisu := tool("basisu")): raise Stop("the program basisu is missing", "`showcase.py doctor` says how to get it")
+        t = LIGHT / "rooms"; shutil.rmtree(t, ignore_errors=True); py = [sys.executable, HOME / "pipeline/rooms/rooms.py"]; role = {l["id"]: l["role"] for l in levels()}; own = [l for l, v in L if v == "A" and role[l] == "office"]
         S.call([*py, "plan", *own, "--out", t], log, 1, "bake", name="light:rooms")
-        for l in own: baker(["rooms", "--level", l, "--variant", "A", "--bake", ROOT / "assets/bake", "--planes", t / f"{l}.json", "--o", t / f"{l}.bin", "--aa", 4, "--spp", 48], log, jobs, "light:rooms")
+        for l in own:
+            if (t / f"{l}.json").exists(): baker(["rooms", "--level", l, "--variant", "A", "--bake", ROOT / "assets/bake", "--planes", t / f"{l}.json", "--o", t / f"{l}.bin", "--aa", 4, "--spp", 48], log, jobs, "light:rooms")
         S.call([*py, "pack", "--raw", t, "--out", ROOT / "assets/rooms", "--basisu", basisu], log, jobs, "batch", name="light:rooms"); shutil.rmtree(t)
     return run
 
 
 def tool(name):
     """a program that is not a package: from the path or from the folder where it was built (BASISU=…)"""
-    return os.environ.get(name.upper()) or shutil.which(name) or next((str(p) for p in (SCRATCH / "texcache/bin" / name,) if p.exists()), None) or ""
+    return os.environ.get(name.upper()) or shutil.which(name) or next((str(p) for p in (SCRATCH / "texcache/bin" / name, S.target() / "encoder/bin" / name) if p.exists()), None) or ""
 
 
 # --- the list of steps ----------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -280,8 +282,11 @@ def steps(quality="draft", jobs=None):
     out.append(Step("light:mirrors", mirrors(LV, jobs), inputs=baked + ["data/plan/*.json"], code=code + rust[2:], out=["assets/bake/probes/*"], after=["light:maps"], cpus=jobs, gb=2.5, cap=14400))
     if quality != "full": return out
     if any(v == "A" for _, v in LV):
-        if tool("basisu"): out.append(Step("light:rooms", closed(LV, q, jobs), inputs=baked + ["data/plan/*.json", "data/layouts/*.json", "data/offices.json:-views"], code=code + rust[2:] + ["pipeline/rooms/rooms.py"], out=["assets/rooms/*"], after=["light:mirrors"], cpus=jobs, gb=2.5, cap=14400))
-        else: S.say("light:rooms", "left out: the program basisu is missing (showcase.py doctor); phones show closed storeys with plain windows")
+        # only in the list when it is not there, and then it always runs. Without a network or a C++ compiler the showcase goes on without these pictures
+        if not tool("basisu"): out.append(Step("light:encoder", ["bash", "-c", 'pipeline/textures/build_basisu.sh && rm -rf "$TEXCACHE/src"'], code=["pipeline/textures/build_basisu.sh"], options={"not there": time.strftime("%F %T")}, env={"TEXCACHE": str(S.target() / "encoder"), "JOBS": str(min(jobs, 4))},
+                                               cpus=min(jobs, 4), gb=2, lane="build", cap=1200, spare="the program that packs the rooms for phones"))
+        out.append(Step("light:rooms", closed(LV, q, jobs), inputs=baked + ["data/plan/*.json", "data/layouts/*.json", "data/offices.json:-views"], code=code + rust[2:] + ["pipeline/rooms/rooms.py"], out=["assets/rooms/*"], after=["light:mirrors", "light:encoder"], cpus=jobs, gb=2.5, cap=14400,
+                        spare="the rooms that phones show behind closed windows"))
     return out
 
 

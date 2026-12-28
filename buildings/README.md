@@ -16,7 +16,7 @@ python3 status/pipeline/showcase.py new mybuilding --plans plans.pdf --name "My 
 python3 status/pipeline/showcase.py run mybuilding --to check         # reads the plans; what each drawing was taken for stands in work/log/read.log; then open buildings/mybuilding/report/index.html
 python3 status/pipeline/showcase.py run mybuilding                    # builds everything, with quickly computed light, and visits it like a customer: report/visit/index.html
 python3 status/pipeline/showcase.py serve mybuilding                  # look at it yourself: http://127.0.0.1:8080/mybuilding/
-python3 status/pipeline/showcase.py run mybuilding --quality full     # fine light, for the finished version
+python3 status/pipeline/showcase.py run mybuilding --quality full     # fine light and the rooms behind closed windows on phones, for the finished version
 python3 status/pipeline/showcase.py release mybuilding --out DIR      # a folder that any web server can show
 ```
 `mybuilding` is a short name of your choice (small letters, digits, `-`), another one for every building. Measured on four cores without a graphics card, buildings of three and five storeys: the first version can be looked at after 6 to 10 minutes, the finished one after 15; the test visit of the first takes 25 to 60 minutes more, the picture behind the loading line and the test visit of the finished one 1.5 to 2.5 hours (`--to pack` leaves the visit out). A command that is started again only does what has changed since. An AI coding assistant can do all of this with you: give it the plans, it finds the instructions in `.claude/skills/new-building/`.

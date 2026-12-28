@@ -75,7 +75,7 @@ def room(place, T):
 
 def extras():
     import light                                                                                # knows where basisu may lie
-    b = light.tool("basisu"); yield Line("basisu", "ok" if b else "extra", b or "not there: --quality full leaves out the room pictures that phones show behind closed windows", "" if b else "git clone --depth 1 https://github.com/BinomialLLC/basis_universal && cmake -S basis_universal -B basis_universal/build -DCMAKE_BUILD_TYPE=Release && cmake --build basis_universal/build -j 4 && export BASISU=$PWD/basis_universal/bin/basisu")
+    b = light.tool("basisu"); can = shutil.which("g++") and shutil.which("make") and shutil.which("curl"); yield Line("basisu", "ok" if b else "extra", b or ("not built yet: --quality full does it by itself, a minute" if can else "not there, and curl, make or a C++ compiler is missing to build it: --quality full leaves out the rooms that phones show behind closed windows"), "" if b or can else "xcode-select --install" if MAC else "sudo apt-get install g++ make curl")
     t = out("tesseract", "--list-langs").split(); ok = {"heb", "eng"} <= set(t); yield Line("tesseract", "ok" if ok else "extra", "with Hebrew and English" if ok else "not there or without Hebrew: words on scanned plans are not read, everything else is", "" if ok else "brew install tesseract tesseract-lang" if MAC else "sudo apt-get install tesseract-ocr tesseract-ocr-heb")
     d = shutil.which("dwg2dxf"); yield Line("dwg2dxf", "ok" if d else "extra", d or "not there: plans in DWG have to be saved as DXF or PDF first", "" if d else "brew install libredwg" if MAC else "https://www.gnu.org/software/libredwg (or save the drawing as DXF)")
 

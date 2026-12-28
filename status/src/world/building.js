@@ -277,7 +277,7 @@ export async function create(ctx) {
     /** meshes for the reflection scene (layer PROXY, CPU arrays complete); without id those of all floors */ proxies: id => (id ? level(id)?.proxies || [] : floors.flatMap(f => f.proxies)),
     /** the geometry that the view passes draw instead of mesh.geometry at the moment (coarse model, bays of the façade) */ drawn: m => (lenders.has(m) ? drawn(lenders.get(m)) : m.geometry),
     /** for tests */ rules,
-    /** phones: { enter(id), leave(id) } for the one storey that is furnished */ host(v) { guests.add(v); if (guest?.begun) v.enter(guest.id); }, get guest() { return guest?.id || null; }, /** light models of the closed storeys, null = none */ get rooms() { return rooms; },
+    /** phones: { enter(id), leave(id) } for the one storey that is furnished */ host(v) { guests.add(v); if (guest?.begun) v.enter(guest.id); }, get guest() { return guest?.id || null; }, /** phones: is this storey furnished only while somebody visits it? The ground floor stays as it is */ passing: id => lean && !!level(id)?.mid, /** light models of the closed storeys, null = none */ get rooms() { return rooms; },
     /** fn(floor) whenever a floor is opened, hidden or comes near */ watch(fn) { watchers.add(fn); return () => watchers.delete(fn); },
     /** THREE.Vector3 (world) or [x, y, z] (building frame) -> { level, office (record or null) } | null */
     officeAt(p) { const [x, y, z] = p.isVector3 ? [p.x, -p.z, p.y] : p, f = floors.find(q => q.state.visible && z > q.group.position.y - .1 && z < q.group.position.y + q.def.h - .1); if (!f || (f.poly && !inPoly(f.poly, x, y))) return null; return { level: f.id, office: (ctx.offices || []).find(o => o.level === f.id && o.poly && inPoly(o.poly, x, y)) || null }; },

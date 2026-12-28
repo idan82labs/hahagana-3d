@@ -1,4 +1,5 @@
 # one job per line: name | building | options of showcase.py run | drawings (.github/workflows/new-building.yml starts when this file changes)
-# 28 December 2026, 13:10 UTC: the two houses whose first floor lies lower than its own handrails end: until now the viewer drew that floor inside the ground floor
-Ofek 3 from its drawings | ofek3 |
-A house over a car park and nothing else | car-park | | buildings/ofek3/input/alternatives/ofek3_car_park.pdf
+# 28 December 2026, 13:40 UTC: finished versions with the rooms behind closed windows on phones, whose encoder the light stage now builds itself; a roof by rule, whose box over the lifts has no door and may be dark
+Ofek 3, finished version with every test visit | ofek3 | --quality full
+Hadas 5 with fine light, until it is packed | hadas5 | --quality full --to pack
+A set without a roof page | no-roof | | buildings/hadas5/input/alternatives/hadas5_no_roof.pdf

@@ -3,7 +3,7 @@ and once more with the finished maps (light:look: whatever stayed dark). No othe
 eyes() says from where: every 1.5 m in each room of the plan, away from walls and columns, eyes 1.5 m above the floor. asks() makes open questions of what was found (work/seen/ask.json, work/light/ask.json)"""
 import json, math
 from shapely import contains_xy
-from shapely.geometry import LineString, Polygon
+from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
 STEP, AWAY = 1.5, .35
@@ -15,11 +15,12 @@ SHARE, AREA, MUCH = .01, .3, .02                                                
 
 def eyes(P, role="", done=False):
     """{"rooms": {room: [[x, y, 1 if it is open to the sky], …]}, "closed": outlines of what is closed all around} of a storey's plan, frame B
-    done (light): without the plant areas of a roof, where the shade between the machines is dark beside a floor in the sun, and without cupboards one cannot step into, which have no lamp"""
+    done (light): without the plant areas of a roof, where the shade between the machines is dark beside a floor in the sun, and without cupboards one cannot step into and boxes on the roof without a door, as over the lifts, which have no lamp"""
     solid = unary_union([LineString([w["a"], w["b"]]).buffer(max(w.get("t") or .1, .05) / 2, cap_style=3) for w in P.get("walls", []) if math.dist(w["a"], w["b"]) > .01] + [Polygon(q["poly"]).buffer(0) for k in ("solids", "elevators", "structures") for q in P.get(k) or [] if len(q.get("poly") or []) > 2])
     E = {}
     for r in P.get("rooms", []):
         if len(r.get("poly") or []) < 3 or r["kind"].startswith(SKIP) or done and (r.get("open_air") or r["kind"] == "utility" and Polygon(r["poly"]).buffer(-CUPBOARD).is_empty): continue
+        if done and role == "roof" and sealed(r, P, solid): continue
         sky = int(bool(r.get("open_air")))
         free = Polygon(r["poly"]).buffer(0).difference(solid.buffer(.02)); a = next((q for q in (free.buffer(-AWAY), free.buffer(-AWAY / 2)) if not q.is_empty), None)
         if a is None: continue
@@ -28,6 +29,12 @@ def eyes(P, role="", done=False):
         E[r["id"]] = [[round(float(x), 3), round(float(y), 3), sky] for x, y in at]
     shut = [Polygon(P["outline"]).buffer(.05, join_style=2)] if role != "roof" else [Polygon(r["poly"]).buffer(.5, join_style=2) for r in P["rooms"] if len(r.get("poly") or []) > 2 and not r.get("open_air") and not r["kind"].startswith(OUT)]
     g = unary_union(shut) if shut else Polygon(); return {"rooms": E, "closed": [[[round(float(v), 3) for v in p[:2]] for p in list(q.exterior.coords)[:-1]] for q in getattr(g, "geoms", [g]) if not q.is_empty]}
+
+
+def sealed(r, P, solid):
+    """no door, no window and no gap in its walls: nobody ever looks into this room"""
+    p = Polygon(r["poly"]).buffer(0); near = [Point(d["c"]) for d in P.get("doors", []) if d.get("c")] + [LineString([f["a"], f["b"]]) for f in P.get("facade", []) if f.get("windows") or f.get("kind") != "punched"]
+    return not any(p.distance(q) < .5 for q in near) and p.boundary.difference(solid.buffer(.2)).length < .3
 
 
 def asks(R, stage, kinds):

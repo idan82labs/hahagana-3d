@@ -62,7 +62,22 @@ def glazing(plan):
         sides.append([round(float(v), 4) for v in (*a, *-n)])
         for s0, s1 in pieces:
             for s in np.arange(s0 + .1, s1 - .05, .2): out.append((*(a + d * s + n * (f.get('depth', .225) + .06)), *n, len(sides) - 1))
-    return np.array(out), sides
+    sides, to = together(sides); return np.array([(*q[:4], to[q[4]]) for q in out]).reshape(-1, 5), sides
+
+
+def together(sides, most=9):
+    """The viewer tells nine sides of a house apart (SIDES in src/world/rooms.js). In a house with more, walls that look the same way are one side, seen as soon as the hindmost of them is. If that is not enough, as with round fronts, the
+    closest directions are joined as well; such a side counts as seen from everywhere. Returns the sides and the new number of every wall"""
+    if len(sides) <= most: return sides, list(range(len(sides)))
+    G = []
+    for i, (x, y, nx, ny) in enumerate(sides):
+        g = next((g for g in G if g['n'] @ (nx, ny) > math.cos(math.radians(2))), None)
+        if g: g['walls'].append(i); g['at'] = min(g['at'], x * nx + y * ny)
+        else: G.append(dict(n=np.array([nx, ny]), walls=[i], at=x * nx + y * ny))
+    while len(G) > most:
+        a, b = max(((a, b) for i, a in enumerate(G) for b in G[i + 1:]), key=lambda q: q[0]['n'] @ q[1]['n']); n = a['n'] * len(a['walls']) + b['n'] * len(b['walls'])
+        G = [g for g in G if g is not a and g is not b] + [dict(n=n / max(np.hypot(*n), 1e-9), walls=a['walls'] + b['walls'], at=-1000)]
+    to = {i: k for k, g in enumerate(G) for i in g['walls']}; return [[round(float(v), 4) for v in (*(g['n'] * g['at']), *g['n'])] for g in G], [to[i] for i in range(len(sides))]
 
 
 def mask_of(sides): return sum(1 << k for k in set(sides))
@@ -135,6 +150,8 @@ def plan(level, out):
     lay = load(f'data/layouts/{level}.json'); index = {}
     for k, o in enumerate(offices): o.setdefault('index', k + 1); index[o['id']] = o['index']
     src, sides = glazing(P); polys = []
+    if not len(src): print(level, 'has no windows'); return
+    ring = ccw(P['outline']); area = float((ring[:, 0] * np.roll(ring[:, 1], -1) - np.roll(ring[:, 0], -1) * ring[:, 1]).sum()) / 2; coarse = max(1, math.sqrt(area / LARGE))  # of a large storey the pictures are coarser: they need no more memory than those of STATUS
     walls = [w for w in P['walls'] if w['kind'] != 'parapet' and w.get('h', 9) > .5 and 'cubicle' not in w]
     for o in offices:
         l = (lay.get(o['id']) or {}).get(o['layout_default'])
@@ -149,7 +166,7 @@ def plan(level, out):
     def room_at(p): return next((i for q, i in rooms if i and inside(q, p)), 0)
     planes, pick = [], []
     def add(kind, o, u, v, step, front, back, cut, room, mask=0, **k):
-        o, u, v = (np.array(q, float) for q in (o, u, v)); n = [max(2, round(float(np.linalg.norm(q)) / t)) for q, t in zip((u, v), step if isinstance(step, tuple) else (step, step))]
+        o, u, v = (np.array(q, float) for q in (o, u, v)); n = [min(W - 2 * PAD, max(2, round(float(np.linalg.norm(q)) / t / coarse))) for q, t in zip((u, v), step if isinstance(step, tuple) else (step, step))]
         planes.append(dict(o=[round(float(q), 4) for q in o], u=[round(float(q), 4) for q in u], v=[round(float(q), 4) for q in v], n=n, **{'from': front, 'to': back}, cut=cut)); pick.append(dict(kind=kind, room=int(room), mask=mask or (1 << len(sides)) - 1, **k))
     x0, y0, x1, y1 = span()  # floor and ceiling: the whole storey
     inner = P.get('inner') or C.get('inner') or P['outline']
@@ -255,6 +272,7 @@ def outdoors(ring, o, u, v):
 
 
 W, PAD, UNIT, AT = 2048, 2, 400, 2  # AT: metres added so that every coordinate is positive
+LARGE = 2000  # m2: a storey of STATUS has 1950
 TOP = dict(day=.64, lamps=.4)  # kilonits (day: for a sky of 1 kilonit) of the brightest value; what shines is brighter and stays white
 
 
