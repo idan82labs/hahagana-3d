@@ -328,6 +328,8 @@ def heads(name, look):
     from rooftop import height, houses, roof
     P, l, _ = roof(); K = Kit(); s = None
     for h in houses(P, height(l)):
+        if len(h["inner"]) < 3:                                          # a wall that stands alone: the drawing was not read to the end there
+            m = Polygon(h["outline"]).centroid; problem(f"{name}: the wall on the roof at [{m.x:.1f}, {m.y:.1f}] closes no room: a plain block"); K.part(f"facade_{name}/walls").prism(h["outline"], -.02, h["h"], look.clad, look.clad); continue
         s = storey(h, h["h"], h["h"] - .35, name, look, None, False, K); s.build(); coping(K.part(s.N["trim"]), Trail(s.out, True), h["h"], .20, look.fm)
     return s, K
 

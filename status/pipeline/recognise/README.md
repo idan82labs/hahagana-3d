@@ -32,6 +32,8 @@ Exit code 0, or 3: a question marked `STOP` has to be answered first. Both stage
 
 **Roofs in plain lines.** Where walls are two lines with nothing between them, a parapet looks like a wall. What runs along the edge and has the open roof behind it is a parapet (`roof.low`), a thin ring without a door is a screen around plant.
 
+**Stairs.** Two parallel flights with a free end are a stair that turns: from the last step to the wall behind it lies the half landing (`plan.stair`). On the lowest storey most offices draw a stair only up to the cut line; such a flight is made whole by the height of the storey (steps of 17 cm unless their number is written) and gets its second flight beside it. Handrails and the balustrade in the well are drawn by nobody: a rule sets them (`plan.railing`).
+
 **Car park.** A ramp (its word between two long parallel edges, 2.2 to 8 m apart) is not built: its edges, arrow and break line become no walls, the floor goes on flat, a question names it. In a basement an area without a name is parking, never an office.
 
 **Known limits.** Walls drawn as two lines without a fill: 97 to 99 % of the wall area on the test sheets, 95 to 100 % of the doors. Printed areas in drawn letters are read by OCR: those that lost their point are left out and asked. A picture (scan, photo) always stops: a person compares it with the sheet first. A scale half a per cent wrong moves walls by their own thickness at the far end: one printed dimension per sheet matters. A roof needs the storey below it. Rooms inside an office get no name unless one is printed.

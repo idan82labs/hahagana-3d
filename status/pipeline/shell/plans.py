@@ -99,6 +99,19 @@ def indoors(P):
                 if d.get("wall") == w["id"] and q.distance(Point(d["c"])) < .1: d["wall"] = n
 
 
+def clear(P):
+    """a handrail along a wall ends beside a door, it does not run across"""
+    from shapely.geometry import LineString
+    from shapely.ops import unary_union
+    W = {w["id"]: w for w in P["walls"]}; Z = []
+    for d in P["doors"]:
+        w = W.get(d.get("wall")); l = math.dist(w["a"], w["b"]) if w else 0
+        if l > .01: h = d["w"] / 2 + .06; u = [(q - p) / l for p, q in zip(w["a"], w["b"])]; Z.append(LineString([[c + k * h * t for c, t in zip(d["c"], u)] for k in (-1, 1)]).buffer((w.get("t") or .1) / 2 + .15, cap_style=2))
+    Z = unary_union(Z)
+    for s in P.get("stairs") or []:
+        if s.get("rails"): s["rails"] = [[list(p) for p in q.coords] for R in s["rails"] for g in [LineString(R).difference(Z)] for q in getattr(g, "geoms", [g]) if q.length > .3]
+
+
 def attempt(F, what, f, *a):
     """a rule that fails leaves the plan as it is, and a note"""
     try: f(*a)
@@ -134,6 +147,7 @@ def filled(P, id):
     attempt(F, "entrance by rule", entrance, P, l.get("role"))
     if P.get("inner") and l.get("role") != "roof": attempt(F, "outer walls that run on inside", indoors, P)
     for i, d in enumerate(P["doors"]): d.setdefault("id", f"d{i + 1}"); d.setdefault("h", 2.3 if d.get("kind") == "elevator" else 2.12); d.setdefault("kind", "single")
+    attempt(F, "handrails end at doors", clear, P)
     P["slab"] = {"outer": P["outline"], "holes": [], **(P.get("slab") or {})}; P["level"] = id; P.setdefault("inner", P["outline"])
     if any(r["kind"].startswith("wc") for r in P["rooms"]): import wet; attempt(F, "WC by rule", wet.fit, P)
     return P

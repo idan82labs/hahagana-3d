@@ -64,7 +64,7 @@ All coordinates metres in B, 3 decimals. Polygons CCW without repeated end point
   "solids":[{"id","kind":"pier|column|core","poly":[…]}],          // anything not a straight wall (façade piers, columns; round: {"c":[x,y],"r":0.35})
   "doors":[{"id","kind":"single|double|glass|sliding|elevator|shelter|wc","wall":"id","c":[x,y],"w":0.9,"h":2.1,"hinge":[x,y]|null,"open_to":[x,y]|null}],
   "facade":[{"id":"SW_main","kind":"curtain|punched|recessed","a":[x,y],"b":[x,y],"stations":[0,1.36,…],"windows":[{"s0","s1","sill","head"}],"doors":[…]}],
-  "stairs":[{"id","poly","flights":[…],"landing":[…],"direction_up":[x,y],"risers":n}],"elevators":[{"id","shaft":[…],"car":[…],"door":[[x,y],[x,y]]}],
+  "stairs":[{"id","poly","flights":[…],"landing":[…],"well":[…],"rails":[[[x,y],…]],"direction_up":[x,y],"risers":n}],"elevators":[{"id","shaft":[…],"car":[…],"door":[[x,y],[x,y]]}],
   "rooms":[{"id":"L02-04","kind":"office|corridor|lobby|mamad|wc_m|wc_f|wc_acc|stairs|shaft|balcony_shared|balcony_assigned|terrace|utility","name_he":"משרד 4","area_printed":101,"poly":[…],"area_poly":98.7}],
   "fixtures":[{"id":"wc_pan","p":[x,y],"rot":90}],
   "dims":[{"printed_cm":680,"a":[x,y],"b":[x,y],"measured":6.80}] }

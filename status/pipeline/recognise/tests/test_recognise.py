@@ -545,6 +545,9 @@ def test_half_landing():
         return Plan(SimpleNamespace(stairs=[t], regions=[dict(id="A-stairs", stairs=[0], poly=room, doors=[])]), height=4.08).stair(t), t
     a, t = stair(box(0, 0, 2.6, 5.83), (1.4, 2.6, 1.44, 12, 1, 1), (0, 1.2, 1.44, 12, None, None))
     assert Polygon(a["landing"]).symmetric_difference(box(0, 1.44 + .28 * 11, 2.6, 5.83)).area < .02, a["landing"]
+    top = 1.44 + .28 * 11
+    want = [[[2.525, 1.14], [2.525, 5.755], [.075, 5.755], [.075, 1.14]], [[1.325, 1.44], [1.325, top - .075], [1.275, top - .075], [1.275, 1.44]]]
+    assert all(np.allclose(p, q, atol=.002) for p, q in zip(a["rails"], want)) and Polygon(a["well"]).symmetric_difference(box(1.2, 1.44, 1.4, top)).area < .002, (a["rails"], a["well"])
     b, t = stair(box(0, 0, 2.6, 5.83), (1.4, 2.6, 1.44, 7, 1, None))
     assert b["risers"] == a["risers"] == 24 and len(b["flights"]) == 2 and b["sure"] < .8 <= a["sure"], (b["risers"], b["sure"], a["sure"])
     assert Polygon(b["landing"]).symmetric_difference(Polygon(a["landing"])).area < .02 and np.allclose(b["flights"][1]["treads"], a["flights"][1]["treads"], atol=.01), b

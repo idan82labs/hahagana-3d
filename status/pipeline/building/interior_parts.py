@@ -462,7 +462,7 @@ class Build:
             s.light_strip(band, CEIL + .045, "lobby_led" if "lobby_led" in s.mats else "lamp_common", lamp=False)
             s.flat(s.ceil, "ceiling_gypsum", c.difference(g).difference(band), CEIL + .045, up=False)
             x0, y0, x1, y1 = c.bounds                                            # emitters of the joint for the lights file
-            for a, b in ((np.array(p), np.array(q)) for p, q in zip(rings(mitre(c, -.052))[0], rings(mitre(c, -.052))[0][1:] + rings(mitre(c, -.052))[0][:1])):
+            for a, b in ((np.array(p), np.array(q)) for R in (rings(o)[0] for o in polys(mitre(c, -.052))) for p, q in zip(R, R[1:] + R[:1])):      # a lobby with a narrow place falls into two pieces
                 l = float(math.dist(a, b)); d = unit(b - a); s.lamps.append(dict(office=0, c=[*((a + b) / 2), CEIL + .045], size=[l, .045], rot=math.degrees(math.atan2(d[1], d[0])), klm=.6 * l, kind="joint"))
 
     def light_strip(s, g, z, mat, lamp=True, klm_m=1.5):

@@ -21,7 +21,9 @@ def rooms(root):
     P["outline"] = O[:k + 1] + [at(.35, 0), at(.35, .05), at(.7, .05), at(.7, 0)] + O[k + 1:]; P["slab"] = dict(outer=P["outline"], holes=(P.get("slab") or {}).get("holes", []))       # drawn walls of 35 and 30 cm in one front: several pieces outside, one line inside
     P["rooms"] = [r("L01-01", "office", "Office 1", .3, .3, 10.9, 6.7), r("cor", "corridor", "Corridor", .3, 6.85, 14, 8.6), r("m", "wc_m", "WC men", .3, 8.75, 3.3, 13), r("f", "wc_f", "WC women", 3.45, 8.75, 7.2, 13), r("a", "wc_acc", "WC accessible", 7.35, 8.75, 9.4, 10.9), r("st", "stairs", "Stairs", 11.05, .3, 14, 6.7)]
     P["walls"] = [w("w1", "demising", 0.3, 6.775, 14.1, 6.775), w("w2", "demising", 10.975, .3, 10.975, 6.7), w("w3", "core", 14.1, .3, 14.1, 8.7, .2), w("w4", "wc", .3, 8.675, 14, 8.675), w("w5", "wc", 3.375, 8.75, 3.375, 13), w("w6", "wc", 7.275, 8.75, 7.275, 13), w("w7", "wc", 9.475, 8.75, 9.475, 11), w("w8", "wc", .3, 13.075, 9.5, 13.075), w("w9", "wc", 7.35, 10.975, 9.4, 10.975)]
-    P["doors"] = [d("d1", "w1", 5, 6.775, -1, wide=1.0), d("d2", "w4", 1.8, 8.675, 1), d("d3", "w4", 5.2, 8.675, 1), d("d4", "w4", 8.4, 8.675, 1), d("d5", "w1", 12.5, 6.775, -1, wide=1.0)]; f.write_text(json.dumps(P))
+    P["doors"] = [d("d1", "w1", 5, 6.775, -1, wide=1.0), d("d2", "w4", 1.8, 8.675, 1), d("d3", "w4", 5.2, 8.675, 1), d("d4", "w4", 8.4, 8.675, 1), d("d5", "w1", 12.5, 6.775, -1, wide=1.0)]
+    P["rooms"].append(dict(r("ll", "lobby", "Lift lobby", 0, 0, 1, 1), poly=[[round(x0 + u, 3), round(y0 + v, 3)] for u, v in ((9.6, 8.8), (11.6, 8.8), (11.6, 9.9), (11.8, 9.9), (11.8, 8.8), (13.9, 8.8), (13.9, 11), (11.8, 11), (11.8, 9.98), (11.6, 9.98), (11.6, 11), (9.6, 11))]))      # two halves with 8 cm between them, as a badly read drawing has them
+    P["elevators"] = [dict(id=i, shaft=q(u, 11.2, u + 1.8, 13), car=q(u + .1, 11.3, u + 1.7, 12.9), door=q(u + .4, 11.1, u + 1.4, 11.1)[:2]) for i, u in (("E1", 9.6), ("E2", 12.0))]; f.write_text(json.dumps(P))
     f = root / "data/offices.json"; f.write_text(json.dumps([dict(id="L01-01", level="L01", index=1, name_en="Office 1", name_he="משרד 1", area=67.8, poly=P["rooms"][0]["poly"], entry=P["doors"][0]["c"], layout_default="open")]))
     f = root / "data/levels.json"; J = json.loads(f.read_text()); J["levels"] = [l for l in J["levels"] if l["role"] != "roof"]
     for l in J["levels"]: l.setdefault("facade", "ground" if l["role"] == "ground" else "typ")
@@ -76,6 +78,11 @@ def check():
         ok(N > 50 and not hole, l["id"], f"no wall inside at {len(hole)} of {N} places:", hole[:4])
     for f in sorted((root / "data/instances").glob("bld_*.json")):
         I = json.loads(f.read_text())["items"]; odd = sorted({i["id"] for i in I if not ((root / i["id"]).exists() if "/" in i["id"] else i["id"] in CAT)}); ok(not odd, f.name, "unknown pieces:", odd[:5]); ok(all(wide.buffer(3).contains(Point(i["p"][:2])) for i in I), f.name, "pieces outside the building")
+    Q = dict(walls=[dict(id="w", a=[0, 0], b=[5, 0], t=.2)], doors=[dict(id="d", wall="w", c=[1, 0], w=1.0)], stairs=[dict(rails=[[[.6, .175], [4, .175], [4, 2]], [[3, .9], [3, 2]]])]); plans.clear(Q); R = Q["stairs"][0]["rails"]; ok(len(R) == 2 and np.allclose(R[0], [[1.56, .175], [4, .175], [4, 2]]) and np.allclose(R[1], [[3, .9], [3, 2]]), "a handrail runs across a door", R)
+    # ---- a wall on the roof that closes no room (a drawing not read to the end) stands there as a plain block
+    import facade, rooftop; keep = rooftop.roof; P, l, rest = keep(); free = Polygon(P["outline"]).buffer(-1.5).difference(unary_union([h["poly"].buffer(1) for h in rooftop.houses(P, 2.9)])); x, y = free.representative_point().coords[0]
+    rooftop.roof = lambda: ({**P, "walls": [*P["walls"], dict(id="alone", kind="ext_solid", a=[x - 3, y], b=[x + 3, y], t=.2, h=2.7)]}, l, rest); K = facade.heads("roof", facade.Look())[1]; rooftop.roof = keep
+    V = np.concatenate([q for p in K.parts.values() for b in p.b.values() for q in b["p"]]); V = V[(abs(V[:, 0] - x) < 3.01) & (abs(V[:, 1] - y) < .11)]; ok(len(V) and abs(np.ptp(V[:, 0]) - 6) < .02 and abs(V[:, 2].max() - 2.7) < .02, "a wall that stands alone on the roof is not built")
     for q in ("lobby_desk", "lobby_desk_dark", "laptop"): ok(not (root / f"assets/furniture/{q}.glb").is_symlink(), q, "still carries the mark of STATUS")
     print(f"{root.name}: {n[0]} checks, {len(bad)} failed, {len(files)} files" + "".join(f"\n  ! {b}" for b in bad)); return 1 if bad else 0
 

@@ -943,10 +943,26 @@ class Plan:
                 H.append(g.box(u0, u1, q["v"][0], y1) if d > 0 else g.box(u0, u1, y0, q["v"][-1]))
             if (y1 - end if d > 0 else end - y0) > .5:             # where one turns: from the last step to the wall behind it, over the whole width
                 d0["landing"] = ccw(s.G(g.box(x0, x1, end, y1) if d > 0 else g.box(x0, x1, y0, end)))
+                d0.update(s.railing(g, first, back, d, going, end, k, (x0, x1), y1 if d > 0 else y0))
         else:
             H = [Frame(q["deg"]).box(q["u0"], q["u1"], q["v"][0], q["v"][-1]) for q in t["flights"]]
         t["hole"] = closed(unary_union(H), .02)
         return d0
+
+    def railing(s, g, first, back, d, going, end, k, wall, far):
+        """nobody draws them: a handrail along the walls, up one flight, around the landing and up the other, and a balustrade in the well between the flights; `k` steps in the second flight, `far`: the wall behind the landing"""
+        left, right = sorted((first, back), key=lambda q: q["u0"])
+        low = {id(first): first["v"][0 if d > 0 else -1], id(back): end - d * going * (k - 1)}
+        at = lambda *P: [s.P(p) for p in g.back(P)]
+        gap, W, R = right["u0"] - left["u1"], .075, []
+        if left["u0"] - wall[0] < .15 and wall[1] - right["u1"] < .15:
+            x = lambda q: wall[0] + W if q is left else wall[1] - W
+            R.append(at((x(first), low[id(first)] - .3 * d), (x(first), far - W * d), (x(back), far - W * d), (x(back), low[id(back)] - .3 * d)))
+        if gap < .08:
+            return {"rails": R}
+        x = lambda q: left["u1"] + min(W, .375 * gap) if q is left else right["u0"] - min(W, .375 * gap)
+        R.append(at((x(first), low[id(first)]), (x(first), end - W * d), (x(back), end - W * d), (x(back), low[id(back)])))
+        return {"rails": R, "well": ccw(s.G(g.box(left["u1"], right["u0"], *sorted((min(low.values()) if d > 0 else max(low.values()), end)))))}
 
     def holes(s, d):
         if s.lowest:
