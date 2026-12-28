@@ -107,13 +107,14 @@ vec3 crisp(sampler2D t) {
 }
 /** One sample per pixel: the steps of slanted edges are smoothed along them (FXAA, Timothy Lottes, NVIDIA, 2009), at the places of a smaller picture that is enlarged at the same time. Whatever is no edge comes from the two above, with all its contrast */
 float L(vec3 c) { return dot(c, vec3(.299, .587, .114)); }
-vec3 smoothed(sampler2D t, vec2 p, vec3 plain) {
-  vec4 a4 = Q(t, p - px), b4 = Q(t, p + vec2(px.x, -px.y)), c4 = Q(t, p + vec2(-px.x, px.y)), d4 = Q(t, p + px); vec4 e = abs(vec4(a4.a, b4.a, c4.a, d4.a) - ${(LEAF * .8).toFixed(5)}); if (min(min(e.x, e.y), min(e.z, e.w)) < ${(LEAF * .42).toFixed(5)}) return plain; // leaves are edges in all directions: smoothing makes thick lumps of them
-  float M = L(T(t, p)), a = L(a4.rgb), b = L(b4.rgb), c = L(c4.rgb), d = L(d4.rgb), lo = min(M, min(min(a, b), min(c, d))), hi = max(M, max(max(a, b), max(c, d)));
-  if (hi - lo < max(.04, hi * .1)) return plain; vec2 w = vec2(c + d - a - b, a + c - b - d); w = clamp(w / (min(abs(w.x), abs(w.y)) + max((a + b + c + d) * .03125, .0078125)), -8., 8.) * px;
+vec3 smoothed(sampler2D t, vec2 p, bool less) {
+  vec4 a4 = Q(t, p - px), b4 = Q(t, p + vec2(px.x, -px.y)), c4 = Q(t, p + vec2(-px.x, px.y)), d4 = Q(t, p + px); vec3 m = T(t, p); float M = L(m), a = L(a4.rgb), b = L(b4.rgb), c = L(c4.rgb), d = L(d4.rgb), lo = min(M, min(min(a, b), min(c, d))), hi = max(M, max(max(a, b), max(c, d)));
+  if (hi - lo < .016) return m; // sky, ceilings, plain walls, more than half of most views: nothing there to smooth or to sharpen
+  vec4 e = abs(vec4(a4.a, b4.a, c4.a, d4.a) - ${(LEAF * .8).toFixed(5)}); if (hi - lo < max(.04, hi * .1) || min(min(e.x, e.y), min(e.z, e.w)) < ${(LEAF * .42).toFixed(5)}) return less ? enlarged(t, p) : crisp(t); // leaves are edges in all directions: smoothing makes thick lumps of them
+  vec2 w = vec2(c + d - a - b, a + c - b - d); w = clamp(w / (min(abs(w.x), abs(w.y)) + max((a + b + c + d) * .03125, .0078125)), -8., 8.) * px;
   vec3 A = .5 * (T(t, p - w / 6.) + T(t, p + w / 6.)), B = A * .5 + .25 * (T(t, p - w * .5) + T(t, p + w * .5)); float l = L(B); return l < lo || l > hi ? A : B;
 }
-vec3 at(sampler2D t, vec4 part, bool less, bool edges) { px = part.zw; top = part.xy; vec2 p = vUv * top; vec3 c = less ? enlarged(t, p) : crisp(t); return edges ? smoothed(t, p, c) : c; }
+vec3 at(sampler2D t, vec4 part, bool less, bool edges) { px = part.zw; top = part.xy; vec2 p = vUv * top; return edges ? smoothed(t, p, less) : less ? enlarged(t, p) : crisp(t); }
 void main() { vec3 c = uMix > 0. ? at(uFull, uPartF, uLessF, false) : vec3(0.); if (uMix < 1.) c = mix(at(uQuick, uPart, uLess, uEdges), c, uMix); if (uGlow > 0.) c = glowing(c, vUv); o = vec4(c, 1.); }`;
 
 /** gfx: of the pipeline; gate: gate.js, it makes the programs; place(): 'in' a room, 'floor' an open storey, 'out'. params: ?quick=0 never; ?quick=scale[,kind] always so many pixels, always that kind */
