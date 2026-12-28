@@ -169,7 +169,7 @@ class Around:
         for n in ("plaza_trees", "site_trees"):
             for i in read(f"data/instances/{n}.json", {}).get("items", []):
                 if math.dist(i["p"], ((H.box[0] + H.box[2]) / 2, (H.box[1] + H.box[3]) / 2)) < 190: b = size(i["id"]); k = i.get("s", 1); T.append((*i["p"], i["z"] + b[2] * k * .6, max(b[0], b[1]) / 2 * k * .92, b[2] * k * .42))
-        s.trees = np.array(T) if T else np.zeros((0, 5)); s.points = s.skin()
+        s.trees = np.array(T) if T else np.zeros((0, 5)); s.points = s.skin(); z = H.ground["ffl"]; s.walls = [(poly(o["poly"]).bounds, z + o.get("top", 1.0)) for o in read("data/site/obstacles.json", {}).get("obstacles", []) if o["id"].startswith("wall_")]
 
     def skin(s):
         """points spread over the facades, with their outward normals"""
@@ -201,6 +201,16 @@ class Around:
     def facing(s, eye, P):
         """the points whose side is turned towards the eye, and the ways to them"""
         m = (eye[0] - P[:, 0]) * P[:, 3] + (eye[1] - P[:, 1]) * P[:, 4] > .5; P = P[m]; return P, P[:, :3] - np.asarray(eye, float)
+
+    def foreground(s, eye, look, fov, wide=16 / 9, n=(24, 14)):
+        """share of the picture that garden walls and neighbours fill on the near half of the way to the house"""
+        e, f = np.asarray(eye, float), np.asarray(look, float) - eye; far = math.hypot(*f[:2]); f /= np.linalg.norm(f); r = np.array([f[1], -f[0], 0]) / math.hypot(f[0], f[1]); u = np.cross(r, f); t = math.tan(math.radians(fov) / 2)
+        x, y = np.meshgrid((np.arange(n[0]) + .5) / n[0] * 2 - 1, (np.arange(n[1]) + .5) / n[1] * 2 - 1); d = (f + r * (x[..., None] * t * wide) + u * (y[..., None] * t)).reshape(-1, 3); bad = np.zeros(len(d), bool)
+        for (x0, y0, x1, y1), h in s.houses + s.walls:
+            if math.hypot(max(x0 - e[0], e[0] - x1, 0), max(y0 - e[1], e[1] - y1, 0)) > far / 2: continue
+            with np.errstate(divide="ignore", invalid="ignore"): q = np.stack([((np.array(b) - e) / d) for b in ((x0, y0, -9), (x1, y1, h))]); lo, hi = q.min(0).max(1), q.max(0).min(1)
+            bad |= (hi > np.maximum(lo, 0)) & (lo < far / 2)
+        return float(bad.mean())
 
     def behind(s, e, d):
         """which of the ways d from the eye e run through a neighbour's house"""

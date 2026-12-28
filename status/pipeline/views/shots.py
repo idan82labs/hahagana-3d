@@ -32,7 +32,7 @@ class Shots:
                     if not q or q[1] > MOST or q[2] > 20 or s.around.inside(e, 1.6): continue
                     cost = .06 * max(0, q[1] - lens) + abs(a - prefer) / 55 + .05 * h + .004 * r + 2 * max(0, .5 - q[3]) + (1.5 if s.around.over(e) else 0)
                     if best is not None and cost > best[0]: continue
-                    cost += 5 * s.around.hidden(e) + 2 * s.around.cut(e)                                     # a roof in front of the ground floor spoils the picture
+                    cost += 5 * s.around.hidden(e) + 2 * s.around.cut(e) + 4 * s.around.foreground(e, *q[:2])     # a roof in front of the ground floor spoils the picture, and so does a garden wall along its lower edge or a neighbour beside the camera
                     if other is not None and math.dist(e[:2], other[:2]) < 14: cost += 1.2
                     if best is None or cost < best[0]: best = (cost, e, q)
         if not best: return None
