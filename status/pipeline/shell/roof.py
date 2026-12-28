@@ -46,6 +46,13 @@ def pavers(p, g, size, a, z, rnd_, mat="deck_porcelain", org=(0, 0), bond=0.0, t
     from shapely.affinity import affine_transform
     from shapely.prepared import prep
     L = affine_transform(g, [c, s, -s, c, -org[0] * c - org[1] * s, org[0] * s - org[1] * c]); x0, y0, x1, y1 = L.bounds; F = prep(L)
+    def joined(v, j, o):
+        """with the corners of the rows beside it on its long sides: where a corner meets the middle of an edge, light shines through in single points"""
+        out = []
+        for a, b in zip(v, v[1:] + v[:1]):
+            out.append(a)
+            if abs(a[1] - b[1]) < 1e-9 and min(abs(a[1] - j * H), abs(a[1] - (j + 1) * H)) < 1e-9: lo, hi = sorted((a[0], b[0])); out += sorted([(x, a[1]) for m in range(math.floor((lo - o) / W), math.ceil((hi - o) / W) + 1) for x in [m * W + o] if lo + 1e-4 < x < hi - 1e-4], reverse=a[0] > b[0])
+        return out
     for j in range(math.floor(y0 / H), math.ceil(y1 / H)):
         o = (j % 2) * bond * W
         for i in range(math.floor((x0 - o) / W), math.ceil((x1 - o) / W)):
@@ -53,7 +60,7 @@ def pavers(p, g, size, a, z, rnd_, mat="deck_porcelain", org=(0, 0), bond=0.0, t
             if not F.intersects(q): continue
             r = rnd_.randrange(4); u0, v0 = tex[0] * rnd_.randrange(2) + (rnd_.randrange(2) * tex[0] / 2 if W <= tex[0] / 2 + .01 else 0), tex[1] * r; t = 1 - .16 * rnd_.random() ** 1.3; w = rnd_.uniform(-.015, .015); col = (min(1, t * (1 + w)), t, min(1, t * (1 - w)), 1.0)
             for k in ([q] if F.contains(q) else polys(L.intersection(q), 1e-4)):
-                v, tri = triangulate(ring(k), [ring(Polygon(h))[::-1] for h in k.interiors]); p.tris(mat, [(*R(x, y), z) for x, y in v], [(u0 + x - i * W - o, v0 + y - j * H) for x, y in v], tri, np.tile((0, 0, 1.0), (len(v), 1)), col); n += 1
+                v, tri = triangulate(joined(ring(k), j, (j + 1) % 2 * bond * W), [ring(Polygon(h))[::-1] for h in k.interiors]); p.tris(mat, [(*R(x, y), z) for x, y in v], [(u0 + x - i * W - o, v0 + y - j * H) for x, y in v], tri, np.tile((0, 0, 1.0), (len(v), 1)), col); n += 1
     return n
 
 

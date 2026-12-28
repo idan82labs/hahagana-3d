@@ -1,5 +1,3 @@
 # one job per line: name | building | options of showcase.py run | drawings (.github/workflows/new-building.yml starts when this file changes)
-# 28 December 2026, 15:50 UTC: no holes from level marks, lamps in the stair houses on the roof, stairs at an outer wall, light of roof terraces
+# 28 December 2026, 17:12 UTC: lit roof terraces, tiles and joints without points of light
 Hadas 5 with fine light, until it is packed | hadas5 | --quality full --to pack
-A set without a roof page | no-roof | | buildings/hadas5/input/alternatives/hadas5_no_roof.pdf
-A house whose top floor stands back, other windows on two floors | stepped | | buildings/hadas5/input/alternatives/hadas5_stepped.pdf

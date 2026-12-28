@@ -63,7 +63,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib")); import roo
 from root import HOME, OWN, ROOT
 
 cv2.setNumThreads(1); warnings.filterwarnings("ignore", category=RuntimeWarning, module="shapely")
-VERSION = NEWEST = 5 if OWN else 7            # raise it when the result changes. New ids need new light: in the project a level keeps the version of its atlas, the copy for a new bake (--out) gets the newest
+VERSION = NEWEST = 5 if OWN else 8            # raise it when the result changes. New ids need new light: in the project a level keeps the version of its atlas, the copy for a new bake (--out) gets the newest
 SIZE, CELL = 2048, 4
 STOREYS = {l["id"]: l for l in house.levels()}
 DRAWN = [l for l in STOREYS.values() if l["plan"] == l["id"]]                  # the others show the maps of the storey whose plan they use
@@ -448,10 +448,10 @@ def round_charts(S, air, plan):
 
 
 def edges(S, charts, strict, apart):
-    """narrow faces beside a chart (bevels, board edges, top of the skirting) and what lies close behind it take its texels"""
+    """narrow faces beside a chart (bevels, board edges, top of the skirting) and what lies close behind it take its texels; of a new building also bevels in the joint of a wall corner, which count as not seen"""
     used = np.zeros(S.N, bool)
     for c in charts: used[c.pieces] = True
-    rest = np.where(S.flat & S.ok & ~used & (((S.dir < 0) | (S.see > 0)) & (S.area / np.maximum((S.hi - S.lo).max(1), 1e-6) < EDGE + .01) | S.back))[0]; by = defaultdict(list)
+    rest = np.where(S.flat & S.ok & ~used & (((S.dir < 0) | (S.see > 0) | (not OWN)) & (S.area / np.maximum((S.hi - S.lo).max(1), 1e-6) < EDGE + .01) | S.back))[0]; by = defaultdict(list)
     for k, c in enumerate(charts):
         if not c.round: by[int(S.dir[c.main]), apart and bool(S.fit[c.main])].append(k)
     if not len(rest): return
