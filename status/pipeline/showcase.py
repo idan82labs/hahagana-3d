@@ -2,7 +2,7 @@
 """A showcase of a building from its plans, step by step: what goes in, what comes out and who does what stands in status/PIPELINE.md, how to work with it in buildings/README.md.
 
     showcase.py doctor                       what this computer lacks, and how to install it
-    showcase.py new ID [--plans FILE …] [--name NAME] [--name-he NAME] [--lat DEG --lon DEG] [--bearing DEG] [--storeys N]     folder buildings/ID with a first building.json
+    showcase.py new ID [--plans FILE …] [--add] [--name NAME] [--name-he NAME] [--lat DEG --lon DEG] [--bearing DEG] [--storeys N]     folder buildings/ID with a first building.json
     showcase.py run ID [--from STAGE] [--to STAGE] [--only STAGE,…] [--quality draft|full] [--jobs N] [--force]                the stages that have something to do
                        stages: read plan check shell fitout site views light pack test
                        --plans truth: takes truth/data instead of reading drawings (tests)
@@ -44,6 +44,7 @@ def env(root): return {**os.environ, "SHOWCASE_ROOT": str(root)}
 
 # --- new ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 KINDS = {".pdf", ".dxf", ".dwg", ".png", ".jpg", ".jpeg", ".tif", ".tiff"}
+OTHERS = {".dwf": "a DWF", ".dwfx": "a DWF", ".rvt": "a Revit model", ".ifc": "an IFC model", ".pln": "an ArchiCAD model", ".skp": "a SketchUp model"}
 
 
 def first(a, root):
@@ -64,14 +65,18 @@ def first(a, root):
 
 
 def new(a):
-    root = folder(a.id); (root / "input").mkdir(parents=True, exist_ok=True); known = root / "building.json"
-    for f in a.plans or []:
-        f = Path(f).expanduser()
+    root = folder(a.id); known = root / "building.json"; plans = {re.sub(r"[^\w.\-]+", "_", f.name): f for f in (Path(f).expanduser() for f in a.plans or [])}
+    for f in plans.values(): # everything is asked before anything is written
+        kind = f.suffix.lower()
         if not f.exists(): raise SystemExit(f"{f}: not there")
-        if f.suffix.lower() not in KINDS: raise SystemExit(f"{f.name}: plans come as PDF, DXF, PNG, JPG or TIFF")
-        if f.suffix.lower() == ".dwg": raise SystemExit(f"{f.name}: please save the DWG as DXF first (any CAD program, or the free ODA File Converter)")
-        to = root / "input" / re.sub(r"[^\w.\-]+", "_", f.name)
-        if f.resolve() != to.resolve(): shutil.copyfile(f, to)
+        if kind in OTHERS: raise SystemExit(f"{f.name}: {OTHERS[kind]} cannot be read. Ask the architect for the floor plans as DXF, or as a PDF exported from the drawing program")
+        if kind not in KINDS: raise SystemExit(f"{f.name}: plans come as PDF, DXF, PNG, JPG or TIFF")
+        if kind == ".dwg": raise SystemExit(f"{f.name}: please save the DWG as DXF first (any CAD program, or the free ODA File Converter)")
+    there = sorted(p.name for p in (root / "input").glob("*") if p.suffix.lower() in KINDS and p.name not in plans)
+    if plans and there and not a.add: raise SystemExit(f"{short(root)} is a building already, with {', '.join(there)}; nothing was changed. Another building needs another short name. If these are more sheets of the same one: the same command with --add")
+    (root / "input").mkdir(parents=True, exist_ok=True)
+    for name, f in plans.items():
+        if f.resolve() != (root / "input" / name).resolve(): shutil.copyfile(f, root / "input" / name)
     if known.exists() and not a.force: print(f"{known}: is there already and stays as it is")
     else: save(known, first(a, root)); print(f"{known}: written; please look at the values listed under \"assumed\"")
     if not (root / "corrections.json").exists(): save(root / "corrections.json", {"schema": "showcase-corrections/1", "items": []})
@@ -347,7 +352,7 @@ def doctor_(a): engine(REPO / "buildings"); import doctor; sys.exit(doctor.main(
 
 def main():
     p = argparse.ArgumentParser(prog="showcase.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); s = p.add_subparsers(dest="do", required=True, metavar="doctor|new|run|status|serve|release|link|clean")
-    q = s.add_parser("new"); q.add_argument("id"); q.add_argument("--plans", nargs="+", metavar="FILE"); q.add_argument("--force", action="store_true", help="write building.json anew")
+    q = s.add_parser("new"); q.add_argument("id"); q.add_argument("--plans", nargs="+", metavar="FILE"); q.add_argument("--force", action="store_true", help="write building.json anew"); q.add_argument("--add", action="store_true", help="more sheets for a building that is there already")
     for k in ("name", "name-he", "address", "address-he", "website", "color", "tz"): q.add_argument("--" + k)
     for k in ("lat", "lon", "bearing", "ground-h", "office-h"): q.add_argument("--" + k, type=float)
     q.add_argument("--storeys", type=int, help="number of floors above the ground floor's level, that one included, without the roof"); q.add_argument("--facade", choices=["curtain", "punched", "bands"]); q.set_defaults(run=new)
