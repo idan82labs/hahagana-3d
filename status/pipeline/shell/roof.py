@@ -73,7 +73,9 @@ class Roof:
     def surfaces(s):
         g, F = s.g, s.g.part("floor"); a = s.turn; edge = .50; holes = [Polygon(h) for h in s.P["slab"].get("holes") or []]; under = Polygon(s.top["inner"]).buffer(.002, join_style=2).difference(unary_union(holes) if holes else Polygon()); S = g.part("slab"); SL = float(read("data/levels.json")["slab"])
         g.flat(S, "concrete_light", under, -SL, False)
-        for h in holes: r = ring(h); S.sides("concrete_light", r[::-1], s.z0 - SL, s.z0 - .012)          # the thickness of the slab around the stairs
+        for h in holes:                                           # the thickness of the slab around the stairs, plastered as on the storeys; at an outer wall just behind the plaster of the storey below
+            st = any(Polygon(d["poly"]).buffer(.1).contains(h.centroid) for d in s.P["stairs"] if d.get("poly")); r = ring(unary_union([h, h.buffer(.002, join_style=2).difference(Polygon(s.top["inner"]))]))
+            S.sides("plaster_white" if st else "concrete_light", r[::-1], s.z0 - SL, s.z0 - (0 if st else .012))
         rest = s.free.difference(unary_union([s.terr, s.plant])); cover = ((building().get("style") or {}).get("roof") or {}).get("cover") or "gravel"
         if cover == "gravel":
             pad = unary_union([Polygon([e.xy(q - .75, -1.3), e.xy(q + .75, -1.3), e.xy(q + .75, .05), e.xy(q - .75, .05)]) for _, e, d in s.doors for q in [(d["s0"] + d["s1"]) / 2]] or [Polygon()]).intersection(rest); rim = rest.difference(mit(s.free, -edge)).difference(pad); bed = rest.difference(unary_union([rim, pad]))

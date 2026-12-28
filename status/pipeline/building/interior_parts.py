@@ -213,6 +213,7 @@ class Build:
             if f["kind"] != "punched" or f.get("screen"): continue
             a, b = np.array(f["a"], float), np.array(f["b"], float); u = unit(b - a); n = left(u); D = f["profile"]["inner"]; l = float(math.dist(a, b)); g = LineString([a + n * (D + .02), b + n * (D + .02)]).intersection(L.inner).difference(mitre(L.mass, .021))
             for w in f.get("windows", []): g = g.difference(rect(a, u, w["s0"], w["s1"], D - .1, D + .1))
+            if not OWN: g = g.difference(unary_union([Polygon(h) for h in (L.P.get("slab") or {}).get("holes", [])] or [Polygon()]))      # stairs at the outer wall: no floor there
             for q in getattr(g, "geoms", [g]):
                 if q.geom_type != "LineString" or q.length < .03: continue
                 m = q.interpolate(.5, normalized=True); r = L.room_at((m.x, m.y), .05); sk = WALL[style(r)][2] if r else None
@@ -334,7 +335,8 @@ class Build:
         L = s.L; s.on(0); S = L.clip; H = [Polygon(h) for h in (L.P.get("slab") or {}).get("holes", [])]; body = S.difference(unary_union(H)) if H else S
         s.flat(s.slab, "concrete_light", body, -FIN); s.flat(s.slab, "ceiling_slab", body, -SLAB, up=False); s.edges(s.slab, "concrete_light", S, -SLAB, -FIN)
         for h in H:                                                            # faces of the holes look into the hole
-            r = L.room_at(h.representative_point().coords[0]); s.edges(s.slab, WALL[style(r)][0] if r else "concrete_light", h, -SLAB, 0.0, inward=True)
+            r = L.room_at(h.representative_point().coords[0]); h = h if OWN else unary_union([h, mitre(h, .002).difference(L.inner)])      # at an outer wall behind the plaster of the storey below, which reaches up to this floor
+            s.edges(s.slab, WALL[style(r)][0] if r else "concrete_light", h, -SLAB, 0.0, inward=True)
 
     # ------------------------------------------------------------------------------------------------ ceilings
     def ceilings(s):

@@ -60,6 +60,11 @@ def tube(part, path, r, mat, seg=10, caps=True):
         R = V[i * w:i * w + seg]; R = R if i else R[::-1]; e = R[0] - P[i]; e = e / np.linalg.norm(e); f = np.cross(d, e); part.tris(mat, R, [(float((q - P[i]) @ e), float((q - P[i]) @ f)) for q in R], [[0, k, k + 1] for k in range(1, seg - 1)], np.tile(d, (seg, 1)))
 
 
+def around(L):
+    """walls beside the stairs; those of a new building may stand at an outer wall, which the facade builds"""
+    return L.mass if OWN else unary_union([L.mass, L.ext])
+
+
 def stairs(B):
     L = B.L
     for d in L.P.get("stairs", []):
@@ -83,7 +88,7 @@ def flight(B, st, f, i):
     else: xe = S[0] + (z1 - LANDING - z0 + drop) / sl; end = [(S[-1] + e, z1 - LANDING), (xe, z1 - LANDING)] if xe > S[-1] + e else [(S[-1] + e, under(S[-1] + e))]
     G = Polygon(top + end + [(S[0], z0 - drop)]).buffer(0); on = lambda q: abs(q[1] - under(q[0])) < 1e-5
     hidden = lambda a, b: (abs(a[0] - b[0]) < 1e-6 and (abs(a[0] - S[0]) < 1e-6 and max(a[1], b[1]) < z0 + 1e-6 or a[0] > S[-1])) or (not last and abs(a[1] - b[1]) < 1e-6 and abs(a[1] - z1 + LANDING) < 1e-6)
-    wall = [L.mass.distance(Point(o + up * (S[0] + S[-1]) / 2 + side * y)) for y in (0.0, w)]
+    wall = [around(L).distance(Point(o + up * (S[0] + S[-1]) / 2 + side * y)) for y in (0.0, w)]
     for part, lo, hi in ((B.core, -9, TOP), (B.ceil, TOP, 99)):
         for q in polys(G.intersection(box(-9, lo, 99, hi))):
             r = rings(q)[0]; v = 0.0
@@ -142,7 +147,7 @@ def landing(B, st, d):
 
 def rails(B, st, d):
     """wall handrails on brackets; balustrade with vertical bars along the well"""
-    L = B.L; walls = L.mass; well = Polygon(d["well"]) if d.get("well") else None
+    L = B.L; walls = L.mass; well = Polygon(d["well"]) if d.get("well") else None; solid = around(L); beside = solid.buffer(.15)
     for line in d.get("rails", []):
         P = [np.array(q, float) for q in line]; pts = []
         for a, b in zip(P[:-1], P[1:]):
@@ -161,6 +166,7 @@ def rails(B, st, d):
         for i, q in enumerate(out):                                            # sample a little inside each piece: landings and flights meet at the same plan point
             zs.append(st.walk(q[:2]))
         Q = [np.array([q[0], q[1], z]) for q, z in zip(out, zs)]; free = walls.distance(Point(P[0])) > .12 and min(walls.distance(Point(p[:2])) for p in Q) > .12
+        if not OWN and LineString(P).intersection(beside).length > .6 * LineString(P).length: free = False
         T = [q + [0, 0, RAIL_H] for q in Q]
         for part, lo, hi in ((B.core, -9, TOP + .9), (B.ceil, TOP + .9, 99)):
             for s in clip_path(T, lo, hi): tube(part, round_path(s, .05), .021, "handrail_steel", 10)
@@ -169,8 +175,8 @@ def rails(B, st, d):
                 l = float(np.linalg.norm(b - a)); k = max(1, round(l / 1.1))
                 if l < .35: continue
                 for i in range(k):
-                    c = a + (b - a) * (i + .5) / k; near = min((walls.exterior if walls.geom_type == "Polygon" else walls.boundary,), key=lambda g: g.distance(Point(c[:2])))
-                    w = np.array(near.interpolate(near.project(Point(c[:2]))).coords[0]); part = B.core if c[2] < TOP + .9 else B.ceil
+                    c = a + (b - a) * (i + .5) / k; near = solid.boundary; w = np.array(near.interpolate(near.project(Point(c[:2]))).coords[0]); part = B.core if c[2] < TOP + .9 else B.ceil
+                    if math.dist(w, c[:2]) > .25: continue                     # before a window or an opening: no wall to hold it
                     m = c - [0, 0, .06]; tube(part, [(*c[:2], c[2] - .008), (*(c[:2] * .75 + w * .25), m[2]), (*w, m[2])], .007, "handrail_steel", 6, False)
             continue
         for a, b in zip(Q[:-1], Q[1:]):                                        # balustrade: bottom rail, bars, posts

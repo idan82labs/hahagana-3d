@@ -24,7 +24,7 @@ def rooms(root):
     P["doors"] = [d("d1", "w1", 5, 6.775, -1, wide=1.0), d("d2", "w4", 1.8, 8.675, 1), d("d3", "w4", 5.2, 8.675, 1), d("d4", "w4", 8.4, 8.675, 1), d("d5", "w1", 12.5, 6.775, -1, wide=1.0)]
     P["rooms"].append(dict(r("ll", "lobby", "Lift lobby", 0, 0, 1, 1), poly=[[round(x0 + u, 3), round(y0 + v, 3)] for u, v in ((9.6, 8.8), (11.6, 8.8), (11.6, 9.9), (11.8, 9.9), (11.8, 8.8), (13.9, 8.8), (13.9, 11), (11.8, 11), (11.8, 9.98), (11.6, 9.98), (11.6, 11), (9.6, 11))]))      # two halves with 8 cm between them, as a badly read drawing has them
     P["elevators"] = [dict(id=i, shaft=q(u, 11.2, u + 1.8, 13), car=q(u + .1, 11.3, u + 1.7, 12.9), door=q(u + .4, 11.1, u + 1.4, 11.1)[:2]) for i, u in (("E1", 9.6), ("E2", 12.0))]
-    P["stairs"] = [dict(id="st", poly=q(11.05, .3, 14, 6.7), landing=q(11.05, .3, 14, 2.38), flights=[dict(risers=10, up=[0, n], treads=[q(u, y + n * .28 * i, u + 1.35, 0)[:2] for i in range(10)]) for u, y, n in ((12.65, 4.9, -1), (11.05, 2.38, 1))])]
+    P["stairs"] = [dict(id="st", poly=q(11.05, .3, 14, 6.7), landing=q(11.05, .3, 14, 2.38), rails=[[[round(x0 + u, 3), round(y0 + v, 3)] for u, v in ((13.93, 6), (13.93, .37), (11.12, .37), (11.12, 6))]], flights=[dict(risers=10, up=[0, n], treads=[q(u, y + n * .28 * i, u + 1.35, 0)[:2] for i in range(10)]) for u, y, n in ((12.65, 4.9, -1), (11.05, 2.38, 1))])]
     P["slab"]["holes"] = [*P["slab"]["holes"], q(11.05, .3, 14, 4.9)]; f.write_text(json.dumps(P))
     f = root / "data/offices.json"; f.write_text(json.dumps([dict(id="L01-01", level="L01", index=1, name_en="Office 1", name_he="משרד 1", area=67.8, poly=P["rooms"][0]["poly"], entry=P["doors"][0]["c"], layout_default="open")]))
     f = root / "data/levels.json"; J = json.loads(f.read_text()); J["levels"] = [l for l in J["levels"] if l["role"] != "roof"]
@@ -57,6 +57,12 @@ def check():
             g = Polygon(r["poly"]).buffer(.03); F = [f for f in P["fixtures"] if g.contains(Point(f["p"]))]; K = [f["id"] for f in F]; ok(any(k.startswith("wc_pan") for k in K) and any(k.startswith("basin") for k in K), p, r["id"], "WC without pan or basin", K)
             H = [f for f in F if f["id"] in ("wc_pan", "wc_pan_acc", "urinal", "basin_counter", "basin_acc")]; ok(all(math.dist(a["p"], b["p"]) > .45 for i, a in enumerate(H) for b in H[:i]), p, r["id"], "pieces stand in each other")
             for f in H: t = math.radians(f["rot"]); q = LineString([f["p"], (f["p"][0] + math.sin(t) * .6, f["p"][1] - math.cos(t) * .6)]); ok(not g.buffer(-.06).contains(q), p, r["id"], f["id"], "does not hang on a wall", f["p"])
+    # ---- hand rails: every bracket ends at the wall beside it, also where the stairs stand at an outer wall
+    import types; way = sys.path[:]; import interior, interior_core as ic; sys.path[:] = way; tube = ic.tube; no = lambda *a, **k: None
+    for p in plans.plans("ground", "office"):
+        lv = interior.plain(p); far = []; part = types.SimpleNamespace(quad=no, box=no, cyl=no, beam=no); ic.tube = lambda t, path, r, *a: far.append(math.dist(path[0][:2], path[-1][:2])) if r == .007 else None
+        for d in lv.P.get("stairs", []): ic.rails(types.SimpleNamespace(L=lv, core=part, ceil=part, on=no), ic.Stair(d, lv.h), d)
+        ic.tube = tube; ok(not any(d.get("rails") for d in lv.P.get("stairs", [])) or far and max(far) < .26, p, "hand rail held by a wall far away:", sorted({round(f, 2) for f in far})[-4:])
     # ---- the files
     G = root / "assets/geo"; files = sorted(f for f in G.glob("bld_*.glb") if "_int_" not in f.name); names = {l["facade"] for l in L if l.get("facade")}; want = {f"bld_facade_{q}.glb" for q in names} | {f"bld_{p}.glb" for p in plans.plans()} | {"bld_exterior.glb"}; ok(want <= {f.name for f in files}, "files missing:", sorted(want - {f.name for f in files}))
     out = {p: Polygon(plans.load_level(p)["outline"]).buffer(0) for p in plans.plans("ground", "office", "basement")}; wide = unary_union(list(out.values()))

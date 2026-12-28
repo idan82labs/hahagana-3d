@@ -240,7 +240,7 @@ class Storey:
     def lids(s):
         """solid walls are closed at the top and at the bottom: no light passes from storey to storey"""
         p = s.K.part(s.N["walls"]); g = s.solids(); door = [Polygon([e.R.xy(d["s0"], -.1), e.R.xy(d["s1"], -.1), e.R.xy(d["s1"], 1), e.R.xy(d["s0"], 1)]) for e in s.E for q in e.parts if not q.glass for d in q.door]
-        for q in polys_of(g, 2e-3): flat_poly(p, "concrete_light", q, s.h - .001, True)
+        for q in polys_of(g, 2e-3): flat_poly(p, "concrete_light", q, s.h - .006, True)            # below the floor covering that the next storey lays into its door openings
         for q in polys_of(g.difference(unary_union(door)) if door else g, 2e-3): flat_poly(p, "concrete_light", q, .001, False)
 
     def base(s):
