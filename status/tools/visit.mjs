@@ -22,6 +22,7 @@ async function open(o) {
   await page.route(`**${HOST}`, r => r.fulfill({ contentType: 'text/html', body: `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body,iframe{margin:0;width:100%;height:100%;border:0;display:block;overflow:hidden}</style><iframe sandbox="allow-scripts" src="${src}"></iframe>` }));
   const P = { page, frame: null, notes, done: () => context.close() }; P.go = async q => { src = `${base}index.html?${q}`; await page.goto(`http://127.0.0.1:${port}${HOST}`); P.frame = await (await page.waitForSelector('iframe')).contentFrame(); }; return P;
 }
+/** seconds for one picture. A page that gives up says so at once; what takes long is a machine without a graphics card: 6.5 minutes for a picture of the finished version were measured */ const PATIENCE = 1200;
 const ready = async (P, s) => { await P.frame.waitForFunction(() => window.__READY === true || window.__FATAL, null, { timeout: s * 1000, polling: 250 }); const f = await P.frame.evaluate(() => window.__FATAL); if (f) throw new Error(`the page gave up: ${f}`); };
 
 /** how bright and how varied a picture is: a black or an empty one is a mistake that no message tells */
@@ -46,7 +47,7 @@ async function desk() {
   if (office) V.push(['desk_4_office_day', `office ${office.id} at noon`, `mode=office&level=${office.level}&office=${office.id}&time=12.5`], ['desk_4_office_night', `office ${office.id} in the evening`, `mode=office&level=${office.level}&office=${office.id}&time=20.5`]);
   for (const [name, title, params] of V) {
     const t0 = Date.now(), P = await open({ viewport: { width: 1280, height: 720 } });
-    try { await P.go(`${params}&q=${q}&lang=${lang}&frames=6${a.params ? `&${a.params}` : ''}`); await ready(P, 420); await note(P, name, title, t0); } catch (e) { failed(name, title, t0, e); } finally { await P.done(); }
+    try { await P.go(`${params}&q=${q}&lang=${lang}&frames=6${a.params ? `&${a.params}` : ''}`); await ready(P, PATIENCE); await note(P, name, title, t0); } catch (e) { failed(name, title, t0, e); } finally { await P.done(); }
   }
 }
 
@@ -57,7 +58,7 @@ async function phone() {
   const rest = async (most = 90) => { const t = Date.now(); let calm = 0; while (calm < 4 && Date.now() - t < most * 1000) { await nap(350); calm = await at(() => { const c = window.__STATUS; return !c.nav?.moving && c.assets.pending === 0 && !(c.pipeline?.waiting > 0); }) ? calm + 1 : 0; } await nap(600); return calm < 4 ? [`still loading or moving after ${most} s: slow without a graphics card`] : []; };
   let t0 = Date.now(), name = 'phone_1_opening', title = 'the first picture'; const act = (f, x) => P.frame.evaluate(`window.__STATUS.ui.act.${f}(${x === undefined ? '' : JSON.stringify(x)})`);
   try {
-    await P.go(`lang=${a.lang || 'en'}${a.params ? `&${a.params}` : ''}`); await ready(P, 420); { const also = await rest(60); await note(P, name, title, t0, { also }); }
+    await P.go(`lang=${a.lang || 'en'}${a.params ? `&${a.params}` : ''}`); await ready(P, PATIENCE); { const also = await rest(60); await note(P, name, title, t0, { also }); }
     for (const l of L) {
       t0 = Date.now(); [name, title] = [`phone_2_${l.id}`, `floor ${l.id}, opened`]; await act('floor', l.id); const also = await rest(), bad = [], n = await at(() => new Set([...document.querySelectorAll('.plan .of')].filter(e => e.getClientRects().length).map(e => e.dataset.id)).size), want = of(l.id).length;
       if (l.role === 'office' && n !== want) bad.push(`${n} of ${want} offices on the little plan`); await note(P, name, title, t0, { bad, also });
@@ -66,7 +67,7 @@ async function phone() {
     const T = a.tour === '0' ? null : await P.frame.evaluate(id => { const l = window.__STATUS.nav?.tours || [], t = l.find(x => x.id === id) || l[0]; return t && { id: t.id, name: t.name_en || t.id, steps: t.steps.map(s => s.title_en || '') }; }, a.tour || tours[0]?.id);
     if (T) {
       await act('tour', T.id); for (let i = 0; i < T.steps.length; i++) {
-        t0 = Date.now(); [name, title] = [`phone_4_tour_${i + 1}`, `tour "${T.name}", ${i + 1}: ${T.steps[i]}`]; const seen = await P.frame.waitForFunction(i => { const t = window.__STATUS.nav.tour; return !t || t.index >= i && !t.moving; }, i, { timeout: 60000, polling: 250 }).then(() => at(() => !!window.__STATUS.nav.tour), () => false);
+        t0 = Date.now(); [name, title] = [`phone_4_tour_${i + 1}`, `tour "${T.name}", ${i + 1}: ${T.steps[i]}`]; const seen = await P.frame.waitForFunction(i => { const t = window.__STATUS.nav.tour; return !t || t.index >= i && !t.moving; }, i, { timeout: 240000, polling: 250 }).then(() => at(() => !!window.__STATUS.nav.tour), () => false);
         if (!seen) { failed(name, title, t0, new Error('the tour did not get to this step')); break; } await nap(3500); await note(P, name, title, t0); if (i < T.steps.length - 1) await at(() => window.__STATUS.nav.nextStep());
       } await at(() => window.__STATUS.nav.stopTour?.());
     }

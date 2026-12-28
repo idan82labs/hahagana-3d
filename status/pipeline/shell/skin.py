@@ -89,6 +89,21 @@ def columns(s0, s1, marks, wide, least=.30):
     return out
 
 
+def groove(p, R, inner, outer, d0, d1, sides):
+    """the joint around a panel: dark faces from its edge (inner, depth d0) down to the middle of the gap (outer, d1). Neighbours meet there in the same corners, and that is what it is for: the coarse
+    model for the distance (src/world/lib/coarse.js) then closes the joint. Without it black lines thinner than a pixel are left, on phones flickering dots all over a front"""
+    x0, x1, w0, w1 = inner; q0, q1, y0, y1 = outer; I = lambda s, z: R.P(s, d0, z); O = lambda s, z: R.P(s, d1, z); uv = [(0, 0), (1, 0), (1, .01), (0, .01)]
+    if "b" in sides: p.quad("fac_joint", O(q0, y0), O(q1, y0), I(x1, w0), I(x0, w0), uv)
+    if "t" in sides: p.quad("fac_joint", I(x0, w1), I(x1, w1), O(q1, y1), O(q0, y1), uv)
+    if "l" in sides: p.quad("fac_joint", O(q0, y0), I(x0, w0), I(x0, w1), O(q0, y1), uv)
+    if "r" in sides: p.quad("fac_joint", I(x1, w0), O(q1, y0), O(q1, y1), I(x1, w1), uv)
+
+
+def strip(p, R, a, b, lo, hi, d, line="hi", deep=.05):
+    """joint at the line between two storeys: dark strip in the plane of the wall. The face behind it, level with the line and never seen, holds the wall there when the strip closes in the coarse model, so that no gap is left between two storeys. deep: more than what vanishes in that model"""
+    rect(p, R, a, b, lo, hi, d, "fac_joint"); z = hi if line == "hi" else lo; q = [R.P(a, d + deep, z), R.P(b, d + deep, z), R.P(b, d, z), R.P(a, d, z)]; p.quad("fac_joint", *(q if line == "hi" else q[::-1]), [(0, 0), (1, 0), (1, .01), (0, .01)])
+
+
 def cladding(p, R, s0, s1, zs, holes, look, ends=(None, None), key="", d=0.0, ss=None, back=SURE, mat=None):
     """wall face of single panels with chamfered edges in front of a dark plane. ends: None = free end, "mitre" = the next wall goes on around an outer corner, "in" = around an inner corner;
     or a tuple (kind, Run of the other wall)"""
@@ -99,16 +114,22 @@ def cladding(p, R, s0, s1, zs, holes, look, ends=(None, None), key="", d=0.0, ss
         for a, b in zip(S[:-1], S[1:]):
             for lo, hi in zip(Z[:-1], Z[1:]):
                 if not any(h[0] < (a + b) / 2 < h[1] and h[2] < (lo + hi) / 2 < h[3] for h in H): rect(p, R, a, b, lo, hi, d, mat, True, look.tone())
-        rect(p, R, b0, b1, z0, z0 + .006, d + back, "fac_joint"); return ss
+            if not any(h[0] < (a + b) / 2 < h[1] and h[2] < z0 + .003 < h[3] for h in H): strip(p, R, a, b, z0, z0 + .006, d, "lo")
+        return ss
     for i, (a, b) in enumerate(zip(ss[:-1], ss[1:])):
         for j, (lo, hi) in enumerate(zip(zs[:-1], zs[1:])):
             for q0, q1, y0, y1 in cut_out((a, b, lo, hi), holes):
                 L, M = (k[0] if q0 <= s0 + 1e-6 else ""), (k[1] if q1 >= s1 - 1e-6 else ""); t = 1 - look.vary * rnd(R.id, key, i, j, round(q0, 2), round(y0, 2)); u, v = (3.1 * rnd("u", R.id, key, i, j), 3.1 * rnd("v", R.id, key, i, j)) if look.kind in ("stone", "wood") else (0, 0)
-                c = look.tone(t); w = .16 * look.vary * (rnd("w", R.id, key, i, j) - .5); c = (min(1, c[0] * (1 + w)), c[1], min(1, c[2] * (1 - w)), c[3]); x0, x1, w0, w1 = q0 + (g if L != "mitre" else 0), q1 - (g if M != "mitre" else 0), y0 + g, y1 - g
+                c = look.tone(t); w = .16 * look.vary * (rnd("w", R.id, key, i, j) - .5); c = (min(1, c[0] * (1 + w)), c[1], min(1, c[2] * (1 - w)), c[3])
+                low, high = y0 <= z0 + 1e-6, y1 >= z1 - 1e-6; x0, x1, w0, w1 = q0 + (g if L != "mitre" else 0), q1 - (g if M != "mitre" else 0), y0 + (-e if low else g), y1 - (2 * g - e if high else g)      # each storey is a model of its own, so no joint between two of them could close: the stone of the upper one starts at the line, the lower one has the joint as a dark strip in the plane of its stones
                 if min(x1 - x0, w1 - w0) < 3 * e: continue
+                on = "".join(n for n, k_ in (("b", not low), ("r", M != "mitre"), ("t", not high), ("l", L != "mitre")) if k_)
                 uv = [(x0 + e + u, w0 + e + v), (x1 - e + u, w0 + e + v), (x1 - e + u, w1 - e + v), (x0 + e + u, w1 - e + v)]
                 p.quad(mat, R.P(x0 + e, d, w0 + e), R.P(x1 - e, d, w0 + e), R.P(x1 - e, d, w1 - e), R.P(x0 + e, d, w1 - e), uv, color=c)
-                loop(p, R, x0, x1, w0, w1, [(0, d + e), (e, d)], mat, c, sides="".join(n for n, on in (("b", 1), ("r", M != "mitre"), ("t", 1), ("l", L != "mitre")) if on))
+                loop(p, R, x0, x1, w0, w1, [(0, d + e), (e, d)], mat, c, sides=on)
+                groove(p, R, (x0, x1, w0, w1), (q0 if L != "mitre" else R.s_of(meet(ends[0][1], back - .002, R, back - .002)), q1 if M != "mitre" else R.s_of(meet(R, back - .002, ends[1][1], back - .002)), y0, y1), d + e, d + back - .002, on)
+                if high: strip(p, R, x0 + e, x1 - e, y1 - 2 * g, y1, d)
+                if high and M == "mitre": Q = ends[1][1]; p.quad("fac_joint", R.P(x1 - e, d, y1 - 2 * g), Q.P(e, d, y1 - 2 * g), Q.P(e, d, y1), R.P(x1 - e, d, y1), [(0, 0), (.01, 0), (.01, .01), (0, .01)])
                 if M == "mitre": Q = ends[1][1]; p.quad(mat, R.P(x1 - e, d, w0 + e), Q.P(e, d, w0 + e), Q.P(e, d, w1 - e), R.P(x1 - e, d, w1 - e), [(0, w0), (.006, w0), (.006, w1), (0, w1)], color=c)
     H = [(a, b, lo, hi) for a, b, lo, hi in holes]; S = sorted({b0, b1, *[v for h in H for v in h[:2] if b0 < v < b1]}); Z = sorted({z0, z1, *[v for h in H for v in h[2:] if z0 < v < z1]})
     for a, b in zip(S[:-1], S[1:]):
