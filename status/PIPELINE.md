@@ -14,7 +14,7 @@ python3 status/pipeline/showcase.py release hadas5 --out DIR            # static
 
 | In | |
 |---|---|
-| `input/*` | the architect's files: PDF (drawn by CAD or scanned), DXF, PNG or JPG. Floor plans are enough; sections, elevations and a site plan are used when they are there |
+| `input/*` | the architect's files: PDF or DXF as the drawing program wrote them, best one storey per page. Floor plans are enough; sections, elevations and a site plan are used when they are there. Scans, photos and PDFs that hold only a picture are read too, but hardly ever well enough: the run then stops at `check` with a question |
 | `building.json` | what no plan says: names, place and direction, heights if no section gives them, façade style, colours, texts. `new` writes it with sensible values and marks each of them as assumed |
 | `corrections.json` | what a person (or Claude, looking at the check pictures) puts right. Never edit generated files: they are written anew with every run |
 

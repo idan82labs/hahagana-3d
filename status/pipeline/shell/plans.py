@@ -76,6 +76,7 @@ def reach(f, inner):
 def whole(r, F):
     """outline of a room that crosses itself → its largest part; False if nothing is left of it"""
     from shapely.geometry import Polygon
+    if len(r.get("poly") or []) < 3: F.append(f"{r['id']}: room without an area left out"); return False
     g = Polygon(r["poly"])
     if g.is_valid and g.area > .05: return True
     g = max(getattr(g.buffer(0), "geoms", [g.buffer(0)]), key=lambda q: q.area, default=None)
@@ -96,6 +97,8 @@ def filled(P, id):
         P[k] = [e for e in P.get(k) or [] if isinstance(e, dict)]
         for e in P[k]: e.setdefault("src", "own")
     l = next((l for l in levels() if id in (l["id"], l["plan"])), {})
+    for i, r in enumerate(P["rooms"]): r.setdefault("id", f"{id}-r{i + 1}")
+    P["rooms"] = [r for r in P["rooms"] if whole(r, F)]                                  # first of all: the rules for windows and doors below ask where the rooms are
     for f in P["facade"]: f.setdefault("kind", "curtain")
     if l.get("role") in ("ground", "office") and unknown(P): attempt(F, "windows by rule", windows, P, s, l["role"], l.get("h"))
     for f in P["facade"]:
@@ -113,8 +116,6 @@ def filled(P, id):
         for d in f["doors"]: d.setdefault("h", 2.35); d.setdefault("kind", "glass")
     attempt(F, "entrance by rule", entrance, P, l.get("role"))
     for i, d in enumerate(P["doors"]): d.setdefault("id", f"d{i + 1}"); d.setdefault("h", 2.3 if d.get("kind") == "elevator" else 2.12); d.setdefault("kind", "single")
-    for i, r in enumerate(P["rooms"]): r.setdefault("id", f"{id}-r{i + 1}")
-    P["rooms"] = [r for r in P["rooms"] if len(r.get("poly") or []) > 2 and whole(r, F)]
     P["slab"] = {"outer": P["outline"], "holes": [], **(P.get("slab") or {})}; P["level"] = id; P.setdefault("inner", P["outline"])
     if any(r["kind"].startswith("wc") for r in P["rooms"]): import wet; attempt(F, "WC by rule", wet.fit, P)
     return P

@@ -2,7 +2,7 @@
 """Stage `shell`: storeys, façades, ground floor, roof from data/plan, data/levels.json and building.json.
 
     SHOWCASE_ROOT=buildings/<id> python3 status/pipeline/shell/run.py [--level L02] [--jobs 3] [--list | --only NAME]
-Every step is a process of its own and needs no other one: facade:<name>, floor:<plan>, exterior, roof, models (furniture that carries the mark of STATUS in the library, without it). Exit code 0 = fine, 1 = a step failed."""
+Every step is a process of its own and needs no other one: facade:<name>, floor:<plan>, exterior, roof, models (furniture that carries the mark of STATUS in the library, without it), notes (what had to be taken by rule, as open questions). Exit code 0 = fine, 1 = a step failed."""
 import argparse, os, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -16,7 +16,7 @@ def steps(level=None):
     for n, L in facades().items(): keep(L) and S.setdefault(f"facade:{n}", ["shell/facade.py", n])
     if keep([l for l in levels() if l["role"] in ("ground", "roof")]): S["exterior"] = ["shell/exterior.py"]
     if keep([l for l in levels() if l["role"] == "roof"]): S["roof"] = ["shell/roof.py"]
-    if not level: S["models"] = ["shell/brand.py"]
+    if not level: S["models"] = ["shell/brand.py"]; S["notes"] = ["shell/notes.py"]
     for p in plans("ground", "office", "basement"): keep([l for l in levels() if l["plan"] == p]) and S.setdefault(f"floor:{p}", ["building/interior.py", "--level", p])
     return S
 

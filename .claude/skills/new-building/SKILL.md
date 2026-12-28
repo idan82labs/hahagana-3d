@@ -1,6 +1,6 @@
 ---
 name: new-building
-description: Turns the architect's plans of a building (PDF, DXF, scans or photos of floor plans, sections, a site plan) into an interactive 3D showcase like STATUS - every storey, façades, roof, offices with fit-out, surroundings, baked light, guided tours, for computers and phones. Use it whenever somebody gives floor plans or drawings of a new building, asks for "the same for another building", a 3D model, walk-through or sales page from plans, or wants to correct, continue or publish a building below buildings/. Also for Hebrew requests such as "יש לי תוכניות של בניין", "תעשה הדמיה לבניין אחר", "קיבלתי תוכניות קומה".
+description: Turns the architect's plans of a building (floor plans, sections, a site plan as PDF or DXF) into an interactive 3D showcase like STATUS - every storey, façades, roof, offices with fit-out, surroundings, baked light, guided tours, for computers and phones. Use it whenever somebody gives floor plans or drawings of a new building, asks for "the same for another building", a 3D model, walk-through or sales page from plans, or wants to correct, continue or publish a building below buildings/. Also for Hebrew requests such as "יש לי תוכניות של בניין", "תעשה הדמיה לבניין אחר", "קיבלתי תוכניות קומה".
 ---
 
 # A new building from its plans
@@ -23,7 +23,7 @@ bash status/pipeline/setup.sh                       # does all of it: Python pac
 ```
 python3 status/pipeline/showcase.py new B --plans plans.pdf section.dxf --name "Name" --name-he "שם" [--lat 32.8 --lon 35.0 --bearing 152 --storeys 6]
 ```
-Look at every page yourself first: which sheet is which storey, does one plan stand for several storeys, is there a section (heights), a site plan or a north arrow, a scale, printed dimensions? DWG has to be saved as DXF. Then fill `building.json` with what you or the person know (names, address, place, `style`: façade and materials as in elevations or photos) and take those entries out of `"assumed"`. If a sheet is attributed wrongly, name it: `"sheets": [{"file": "input/plans.pdf", "page": 3, "kind": "plan", "level": "L02", "applies_to": ["L02", "L03"], "scale": 100}]`. Levels are `L00` (ground), `L01` …, the roof is the last one; at most 12.
+Look at every page yourself first: which sheet is which storey, does one plan stand for several storeys, is there a section (heights), a site plan or a north arrow, a scale, printed dimensions? DWG has to be saved as DXF. Does the PDF hold lines or only a picture (`pdfimages -list plans.pdf`; `run B --to read` says it too)? Scans, photos and hand drawings are hardly ever read well enough: ask for the PDF or DXF of the drawing program before you spend time on corrections. Then fill `building.json` with what you or the person know (names, address, place, `style`: façade and materials as in elevations or photos) and take those entries out of `"assumed"`. If a sheet is attributed wrongly, name it: `"sheets": [{"file": "input/plans.pdf", "page": 3, "kind": "plan", "level": "L02", "applies_to": ["L02", "L03"], "scale": 100}]`. Levels are `L00` (ground), `L01` …, the roof is the last one; at most 12.
 
 ## 3. Read and recognise, until every storey is right
 ```
@@ -44,6 +44,8 @@ What is wrong becomes a line in `corrections.json` (all operations: PIPELINE.md 
   {"level": "L02", "op": "door", "at": [18.2, 9.6], "w": 0.9, "hinge": "left", "swing": "in"},
   {"level": "L02", "op": "set", "what": "room", "at": [22, 5], "value": {"kind": "office", "no": "4", "name_he": "משרד 4"}}]}
 ```
+`{"level": "L00", "op": "accept"}` settles a storey that the run stops at because it does not trust it: only after you have compared it with the sheet. Plans that somebody has already as data (`data/plan` of another tool, in the format of PIPELINE.md 3.3) go in with `run B --plans FOLDER` instead of being recognised.
+
 Run the same command again and look again, until nothing is wrong. Only what has changed is done anew. The same mistake in many places is a fault of the program, not of the building: repair it in `status/pipeline/read` or `recognise`, add a test there, and see that `status/pipeline/plantest` gets no worse.
 Exit code 2 or "WAITS FOR AN ANSWER": the last lines say which question. Read `report/questions.json`, settle what the plans show, ask the person about the rest.
 

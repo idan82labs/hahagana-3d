@@ -191,10 +191,10 @@ def check_(S, o):
 
 
 STYLE = "building.json:style,slab,ceiling,name,brand"
-def shell_(S, o): return whole(S, "pipeline/shell/run.py", stage="shell", inputs=HOUSE + [STYLE], out=["assets/geo/bld_*.glb", "data/instances/bld_*.json", "data/lights/*.json", *(f"assets/furniture/{n}.glb" for n in ("lobby_desk", "lobby_desk_dark", "laptop"))], needs=NEED, gb=1.2)       # these three with the building's name instead of the mark of STATUS
+def shell_(S, o): return whole(S, "pipeline/shell/run.py", stage="shell", inputs=HOUSE + [STYLE], out=["work/shell/ask.json", "assets/geo/bld_*.glb", "data/instances/bld_*.json", "data/lights/*.json", *(f"assets/furniture/{n}.glb" for n in ("lobby_desk", "lobby_desk_dark", "laptop"))], needs=NEED, gb=1.2)       # these three with the building's name instead of the mark of STATUS
 def fitout_(S, o): return whole(S, "pipeline/fitout/run.py", stage="fitout", inputs=HOUSE + [STYLE], since=lambda n: ["plan", f"shell:{n}"], out=["assets/geo/fitout_*.glb", "data/layouts/*.json"], needs=[*NEED, ("assets/geo/bld_*.glb", "shell")], gb=1)      # writes the storeys of `shell` again, with their furniture
-def site_(S, o): return whole(S, "pipeline/plot/run.py", stage="site", inputs=HOUSE + ["building.json:site,place,style,brand"], out=["assets/geo/site_*.glb", "assets/far/*", "data/instances/site_*.json", "data/instances/plaza_*.json", "data/instances/people.json", "data/site/*.json"], needs=NEED, gb=1.2)
-def views_(S, o): return whole(S, "pipeline/views/run.py", stage="views", inputs=HOUSE + ["building.json", "data/layouts/*.json", "data/site/*.json"], since=lambda n: ["plan"], out=["data/shots.json", "data/tours.json", "data/building.json"], needs=NEED, lane="quick")
+def site_(S, o): return whole(S, "pipeline/plot/run.py", stage="site", inputs=HOUSE + ["building.json:id,site,place,style,brand"], out=["assets/geo/site_*.glb", "assets/far/*", "data/instances/site_*.json", "data/instances/plaza_*.json", "data/instances/people.json", "data/site/*.json"], needs=NEED, gb=1.2)
+def views_(S, o): return whole(S, "pipeline/views/run.py", stage="views", inputs=HOUSE + ["building.json", "data/layouts/*.json", "data/site/*.json", "work/site/layout.json", "data/instances/plaza_*.json", "data/instances/site_*.json"], since=lambda n: ["plan"], out=["data/shots.json", "data/tours.json", "data/building.json"], needs=NEED, lane="quick")
 
 
 def light_(S, o):

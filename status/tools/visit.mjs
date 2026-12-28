@@ -57,7 +57,7 @@ async function phone() {
   try {
     await P.go(`lang=${a.lang || 'en'}${a.params ? `&${a.params}` : ''}`); await ready(P, 420); { const also = await rest(60); await note(P, name, title, t0, { also }); }
     for (const l of L) {
-      t0 = Date.now(); [name, title] = [`phone_2_${l.id}`, `floor ${l.id}, opened`]; await act('floor', l.id); const also = await rest(), bad = [], n = await at(() => document.querySelectorAll('.start.on .plan .of').length), want = of(l.id).length;
+      t0 = Date.now(); [name, title] = [`phone_2_${l.id}`, `floor ${l.id}, opened`]; await act('floor', l.id); const also = await rest(), bad = [], n = await at(() => new Set([...document.querySelectorAll('.plan .of')].filter(e => e.getClientRects().length).map(e => e.dataset.id)).size), want = of(l.id).length;
       if (l.role === 'office' && n !== want) bad.push(`${n} of ${want} offices on the little plan`); await note(P, name, title, t0, { bad, also });
     }
     if (office) { t0 = Date.now(); [name, title] = ['phone_3_office', `inside office ${office.id}`]; await act('office', office.id); await rest(30); await act('enter', office.id); const also = await rest(), bad = []; if (await at(() => window.__STATUS.store.get('mode')) !== 'office') bad.push('the visitor did not get into the office'); await note(P, name, title, t0, { bad, also }); await act('leave'); await rest(30); }
