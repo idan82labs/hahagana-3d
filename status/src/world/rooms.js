@@ -61,7 +61,7 @@ export async function create(ctx) {
   const plan = id => plans.get(id);
   function build(f) {
     const p = plan(f.plan); if (!p || f.meshes) return; f.meshes = p.geometry.map((g, cut) => {
-      const m = shown(new THREE.ShaderMaterial({ name: cut ? 'rooms:cut' : 'rooms', glslVersion: THREE.GLSL3, vertexShader: vs(info.unit, info.at.toFixed(1)), fragmentShader: fs(cut, info.top), defines, side: cut ? THREE.DoubleSide : THREE.FrontSide, alphaToCoverage: !!cut, toneMapped: false,
+      const m = shown(new THREE.ShaderMaterial({ name: cut ? 'rooms:cut' : 'rooms', glslVersion: THREE.GLSL3, vertexShader: vs(info.unit, info.at.toFixed(1)), fragmentShader: fs(cut, info.top), defines, side: cut ? THREE.DoubleSide : THREE.FrontSide, alphaToCoverage: !!cut, userData: { edged: !!cut }, toneMapped: false,
         uniforms: { ...G, uSide: p.light, uShift: { value: f.shift }, uStorey: { value: f.level }, uLayer: { value: p.layer }, uPlanTex: { value: ctx.glass?.planTex || null }, uRoomDay: pics[cut ? 'things_day' : 'walls_day'], uRoomLamps: pics[cut ? 'things_lamps' : 'walls_lamps'] } })), o = new THREE.Mesh(g, m);
       o.name = `${f.id}/picture${cut ? ':cut' : ''}`; o.userData = { picture: true, unseen: true, shadowMaterial: null, depthMaterial: null }; o.matrixAutoUpdate = false; f.parent.add(o); return o; });
     ctx.pipeline?.collect?.();
