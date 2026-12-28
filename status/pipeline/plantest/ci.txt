@@ -1,3 +1,3 @@
 # one job per line: name | building | options of showcase.py run | drawings (.github/workflows/new-building.yml starts when this file changes)
-# 28 December 2026, 06:50 UTC: the finished version with fine light, without the test visits (they passed in the run of 04:58 UTC)
-Hadas 5 with fine light, until it is packed | hadas5 | --quality full --to pack
+# 28 December 2026, 07:03 UTC: the finished version with fine light and every test visit; the run of 04:58 UTC built all of it, but its last check asked for a file that no building has
+Ofek 3, finished version with every test visit | ofek3 | --quality full
