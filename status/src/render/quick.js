@@ -1,7 +1,7 @@
 // Phones (direct): two pictures of one view.
 // full   while the view rests, and while it moves slowly as long as the phone keeps up (createPatience): every pixel of the canvas, four samples per pixel, the complete shaders
 // quick  while it moves fast: the short text of the surface shader (glsl/lite.glsl.js), and as many pixels as the phone manages from one refresh of the screen to the next (createGovernor). They have four samples, too: a rail or a window bar that is thinner than such a pixel
-//        falls into dashes without them, and at the same cost fewer pixels with four samples look better than twice as many with one (compared for release 44)
+//        falls into dashes without them, and they cost no more than a tenth more pixels would (2 ms of 14 on GitHub's Mac)
 // Every thing begins with its short program. That is made in a fraction of the time, so the model shows early, a storey that is opened fills up early, and nothing larger is ever made while the view moves. As long as something in the view has no full program yet, a view at rest is drawn
 //        with the short ones, too, with every pixel of the canvas. Behind such pictures the full programs are made, one after the other, large things first, and each is drawn once into the corner of a single pixel: the first draw makes its code for the chip (Metal), and that would be a
 //        jolt in the middle of a movement. When nothing in the view is without one any more, the full picture takes over
@@ -11,46 +11,52 @@
 import * as THREE from 'three';
 import { G } from './globals.js';
 
-/** Share of the width of the screen that is drawn in motion, up to every pixel. It begins with .72 or .6: a phone lowers the clock of its graphics chip when it gets warm, down to a third, and nothing tells a page about it before the pictures come late.
- *  A cool one is at the top after a second of movement. (.6, .5 and .42 are the .85, .72 and .6 of the canvas of release 43.) Fewer than .42 hardly help: on GitHub's Mac, half as fast as a cool iPhone, .36 saved 0.7 ms of 14, and everyone sees it */
-export const STEPS = [1, .85, .72, .6, .5, .42];
+/** Share of the width of the screen that is drawn in motion, up to every pixel. A phone lowers the clock of its graphics chip when it gets warm, down to a third, and nothing tells a page about it before the pictures come late. (.6, .5, .42 and .36 are the .85, .72, .6 and .5 of the
+ *  canvas of release 43.) A phone that is new here begins in the middle and climbs quickly, a step in a fifth of a second; the next visit begins where this one has ended */
+export const STEPS = [1, .85, .72, .6, .5, .42, .36], FIRST = { in: 4, out: 3, floor: 4 };
 /** from this step on the short programs look less often, too: one filtered tap for the shadow of the sun instead of four, one for what a surface in a room mirrors instead of two (uEase) */ const EASY = .6, /** up to this one a picture has buffers of exactly its own size: the chip empties, keeps and reads whole buffers, however small the picture in their corner is. .5 to 2 ms per picture; the ones of .72 take 43 MB on an iPhone Pro */ OWN = .72;
-const SLOW = 20 /* ms per picture from which on there are too many pixels: 60 a second are wanted, 30 are the least */, LAST = 23 /* … before it takes the last ones away */, VERY = 30, FINE = 17.9 /* … up to which there may be more of them */, GOOD = 24 /* pictures in a row that have to be fine before */, SHUT = 1e4 /* ms of movement for which a step that failed stays closed, twice as long every time */;
+const SLOW = 18.4 /* ms per picture from which on there are too many pixels: 60 a second are wanted, and more than three late ones in twelve are seen */, VERY = 30, FINE = 17.7 /* … up to which there may be more of them */, GOOD = 24 /* pictures in a row that have to be fine before */, NEW = 7 /* … as long as nobody knows what this phone can do */, SHUT = 1e4 /* ms of movement for which a step that failed stays closed, twice as long every time */;
 
 /** ms per picture without the two longest of them: a file, the garbage collector or another window make single long ones, the pixels make all of them longer */
 const usual = win => { const s = [...win].sort((a, b) => a - b).slice(0, -2); return s.reduce((a, b) => a + b, 0) / s.length; };
 
-/** How many pixels a moving picture gets. One memory per kind of place: a lobby costs more than the house from outside. first: where it begins there */
-export function createGovernor({ first = { in: 3, out: 2, floor: 3 }, steps = STEPS } = {}) {
-  const at = { ...first }, shut = {}; let place = 'out', win = [], skip = 2, good = 0, even = 0, half = false /* only every other refresh gets a picture, whatever it costs: low power mode */, clock = 0;
-  const turn = () => { win = []; skip = 2; good = 0; }, open = i => !(shut[place + i]?.until > clock), fail = i => { const s = shut[place + i] ||= { n: 0, until: 0 }; s.until = clock + SHUT * 2 ** Math.min(5, s.n++); };
+/** How many pixels a moving picture gets. One memory per kind of place: a lobby costs more than the house from outside. first: where it begins there; known: where the last visit has ended, { in, out, floor }; sure: that was just now */
+export function createGovernor({ first = FIRST, steps = STEPS, known = null, sure: recent = false } = {}) {
+  const at = { ...first }, sure = {} /* place: a step has failed there */, shut = {}, vain = {} /* place: { until, m }: fewer pixels do not help there */, last = steps.length - 1; let place = 'out', win = [], skip = 2, good = 0, even = 0, half = false /* only every other refresh gets a picture, whatever it costs: low power mode */, clock = 0, down = null /* the step at which it became too slow, and how slow it was */;
+  for (const k in at) if (Number.isInteger(known?.[k]) && known[k] >= 0 && known[k] <= last) { at[k] = known[k]; sure[k] = recent; }
+  const go = i => { at[place] = Math.min(last, Math.max(0, i)); win = []; skip = 2; good = 0; }, open = i => !(shut[place + i]?.until > clock), close = (o, k) => { const s = o[k] ||= { n: 0, until: 0 }; s.until = clock + SHUT * 2 ** Math.min(5, s.n++); return s; };
   const g = {
-    get step() { return at[place]; }, get scale() { return steps[at[place]]; }, get half() { return half; }, get place() { return place; }, /** there are no pixels left to give away */ get spent() { return !half && at[place] === steps.length - 1; },
-    /** a movement begins, or goes on in another kind of place */ begin(p = place) { place = p in at ? p : 'out'; turn(); },
+    get step() { return at[place]; }, get scale() { return steps[at[place]]; }, get half() { return half; }, get place() { return place; }, /** there are no pixels left to give away */ get spent() { return !half && at[place] === last; }, /** for the next visit */ get all() { return { ...at }; },
+    /** a movement begins, or goes on in another kind of place */ begin(p = place) { place = p in at ? p : 'out'; down = null; go(at[place]); },
     /** one picture of the movement. dt: ms since the last one, js: ms of our own code in it, busy: something new arrives, a step that fails meanwhile is not to blame → share of the width */
     take(dt, js = 0, busy = false) {
       clock += dt; if (skip > 0) { skip--; return g.scale; } if (!(dt < 250) || js > dt * .7) return g.scale; // the page was asleep, or it is not the pixels that it waits for
-      even = dt > 31 && dt < 36 ? even + 1 : 0; win.push(dt); if (win.length > 8) win.shift(); if (win.length < 5) return g.scale;
-      const i = at[place], last = steps.length - 1, m = usual(win), [slow, very, fine] = half ? [37, 48, 34.6] : [i === last - 1 ? LAST : SLOW, VERY, FINE];
-      if (half && m < 25) { half = false; turn(); }
-      else if (m > slow) { good = 0; if (i < last) { if (!busy) fail(i); at[place] = Math.min(last, i + (m > very ? 2 : 1)); turn(); } else if (!half && even > 12) { half = true; at[place] = last - 1; for (const k in shut) if (k.startsWith(place)) delete shut[k]; turn(); } }
-      else if (m < fine && ++good > GOOD) { good = 0; if (i > 0 && open(i - 1)) { at[place] = i - 1; turn(); } }
+      even = dt > 31 && dt < 36 ? even + 1 : 0; win.push(dt); if (win.length > 12) win.shift(); if (win.length < 5) return g.scale;
+      const i = at[place], v = vain[place], m = usual(win), [slow, very, fine] = half ? [37, 48, 34.6] : [v?.until > clock ? Math.max(SLOW, v.m * 1.15) : SLOW, VERY, FINE];
+      if (half && m < 25) { half = false; down = null; go(i); }
+      else if (m > slow) {
+        good = 0; if (i < last) { if (!busy) { close(shut, place + i); sure[place] = true; } down ||= { i, m }; go(i + (m > very ? 2 : 1)); }
+        else if (!half && even > 12) { half = true; for (const k in shut) if (k.startsWith(place)) delete shut[k]; go(down ? down.i : last - 1); down = null; }
+        else if (down && last - down.i > 1 && win.length > 9) { if (m > down.m * .9 && !busy) { close(vain, place).m = Math.max(m, down.m); delete shut[place + down.i]; go(down.i); } down = null; } // hardly faster than with several times as many pixels: they were not to blame, and come back
+      }
+      else { if (win.length > 7) down = null; if (m < fine && ++good > (sure[place] ? GOOD : NEW)) { good = 0; if (i > 0 && open(i - 1)) go(i - 1); } }
       return g.scale;
     },
   };
   return g;
 }
 
-/** Slow movements keep the full picture as long as the phone keeps up with it. Where it did not, they are drawn quickly for the next 20 seconds, twice as long every time. One memory per kind of place */
+/** Slow movements keep the full picture where the phone keeps up with it. The first pictures of every rest show that: they follow each other without a gap. Until they have shown it a slow movement is drawn quickly, too: finding out in the middle of one took half a second at
+ *  14 pictures a second in the lobby. Where it was wrong after all, it is not tried for 20 seconds, twice as long every time. One memory per kind of place */
 export function createPatience({ clock = () => performance.now(), most = 19.5, shut = 2e4 } = {}) {
   const at = {}; let win = [], skip = 2, was = false;
   return {
-    /** a movement begins */ begin() { win = []; skip = 2; }, /** may a slow movement there have full pictures? */ has: place => !(at[place]?.until > clock()),
-    /** one full picture of a slow movement. dt: ms since the last one, js: ms of our own code in it, busy: something new arrives, half: only every other refresh gets a picture anyway. While something arrives a few late pictures say nothing about the phone, but fewer than 30 a second are too few
-     *  whatever the reason is: quick for four seconds, and nothing is remembered. (The lobby had 18 to 27 pictures a second for as long as its files came.) */
-    take(place, dt, js = 0, busy = false, half = false) {
+    /** a movement begins, or the full picture is back */ begin() { win = []; skip = 2; }, /** may a slow movement there have full pictures? */ has: place => !!at[place]?.fine && !(at[place].until > clock()),
+    /** one full picture. moves: of a slow movement, otherwise of the first moments of rest. dt: ms since the last one, js: ms of our own code in it, busy: something new arrives, half: only every other refresh gets a picture anyway. While something arrives a few late pictures say nothing
+     *  about the phone, but fewer than 30 a second are too few whatever the reason is: quick for four seconds, and nothing is remembered. (The lobby had 18 to 27 pictures a second for as long as its files came.) */
+    take(place, dt, js = 0, busy = false, half = false, moves = true) {
       if (skip > 0) { skip--; return; } if (!(dt < 250) || js > dt * .7) return; if (busy !== was) { was = busy; win = []; } win.push(dt); if (win.length > 8) win.shift(); if (win.length < 6) return;
-      if (usual(win) > (half ? 37 : busy ? 31 : most)) { const s = at[place] ||= { n: 0, until: 0 }; s.until = clock() + (busy ? 4000 : shut * 2 ** Math.min(3, s.n++)); win = []; }
+      const s = at[place] ||= { n: 0, until: 0, fine: false }, late = usual(win) > (half ? 37 : busy ? 31 : most); if (!late) { if (!busy) s.fine = true; return; } win = []; if (busy) s.until = Math.max(s.until, clock() + 4000); else if (moves) s.until = clock() + shut * 2 ** Math.min(3, s.n++); else s.fine = false;
     },
   };
 }
@@ -96,7 +102,8 @@ void main() { vec3 c = uMix > 0. ? crisp(uFull) : vec3(0.); if (uMix < 1.) { px 
 /** gfx: of the pipeline; gate: gate.js, it makes the programs; place(): 'in' a room, 'floor' an open storey, 'out'. params: ?quick=0 never; ?quick=scale[,kind] always so many pixels, always that kind */
 export function createQuick({ renderer, gl, gfx, ctx, gate, params, place = () => 'out' }) {
   const state = renderer.state, props = renderer.properties, wish = params?.get('quick')?.split(',') || [], off = !gate || wish[0] === '0' || (ctx.deterministic && !wish.length), T = { /** for measurements: always this kind */ kind: isNaN(wish[1]) && wish[1] || '', /** … this share of the width */ scale: +wish[0] > 0 ? Math.min(1, +wish[0]) : 0 };
-  const motion = createMotion(), governor = createGovernor(), patience = createPatience(), S = { /** what the last picture was */ kind: 'full', /** pictures of each kind */ full: 0, quick: 0, small: 0, /** programs that are ready for quick pictures, things that are not, what kept a picture from being quick */ ready: 0, cold: 0, lacks: {}, /** at the beginning of a visit: things in the view that still wait for their full programs; seconds after the page was opened when the full pictures took over */ left: 0, sharp: 0, w: 0, h: 0 }; ctx.motion = motion; ctx.store?.on?.('time', () => motion.drag());
+  const NOTE = 'status.steps', note = (() => { try { const v = JSON.parse(localStorage.getItem(NOTE)); return v?.n === STEPS.length ? v : null; } catch { return null; } })(); let noted = JSON.stringify(note?.at); /** where the moving pictures have come to: the next visit begins there */ const keep = () => { const at = governor.all, t = JSON.stringify(at); if (t === noted || ctx.deterministic || T.scale || governor.half) return; noted = t; try { localStorage.setItem(NOTE, JSON.stringify({ n: STEPS.length, at, t: Date.now() })); } catch { /* storage is blocked */ } };
+  const motion = createMotion(), governor = createGovernor({ known: note?.at, sure: Date.now() - note?.t < 6e5 /* ten minutes: it may be as warm as it was, or cold again */ }), patience = createPatience(), S = { /** what the last picture was */ kind: 'full', /** pictures of each kind */ full: 0, quick: 0, small: 0, /** programs that are ready for quick pictures, things that are not, what kept a picture from being quick */ ready: 0, cold: 0, lacks: {}, /** at the beginning of a visit: things in the view that still wait for their full programs; seconds after the page was opened when the full pictures took over */ left: 0, sharp: 0, w: 0, h: 0 }; ctx.motion = motion; ctx.store?.on?.('time', () => motion.drag());
   let part = '' /* what a rehearsal asks for */, W = 0, H = 0, w = 0, h = 0, A = null /* four samples, and the full picture they become */, B = null /* the quick picture they become */, fast = false, kind = 'full', have = false /* a quick picture to fade from */, moving = false, hold = false /* this movement is too much for full pictures */, back = -1e9 /* when the full one came back */, life = 0;
   const begins = !off && !wish.length && params?.get('first') !== '0' /* for comparisons: full programs first, and `small` pictures (the full shaders with fewer pixels) until there are short ones */, stays = params?.get('first') === '2' /* for tests: never a full picture */;
   let short = begins /* everything is drawn with the short programs */, idle = false /* … though the view rests, or only glides */, lacking = 1 /* things in the last such picture without a full program */, asking = 0 /* things in the view of a full picture that have no short one: they come with both */, todo = [], again = 0, since = 0 /* the model is on show */, tried = new WeakMap();
@@ -188,13 +195,13 @@ export function createQuick({ renderer, gl, gfx, ctx, gate, params, place = () =
     /** before the camera is read for a picture: which one, with how many pixels? dt 0: a photo → [width, height] */
     begin(cam, dt, js, far) {
       const last = fast, was = fast && !idle, p = place(), new_ = ctx.assets?.pending > 0 || gate?.stats.waiting > 0 || (sent && performance.now() - sent.t < 250) /* something was drawn for the first time just now */; cam.updateMatrixWorld(); if (dt > 0) motion.look(cam, far);
-      if (motion.fast && !moving) patience.begin(); else if (!was && dt > 0 && (moving || motion.rest < 580)) patience.take(p, motion.dt, js, new_, governor.half); moving = motion.fast; // the last picture had all its pixels: of a slow movement, or of the first .6 s of rest, when they still follow each other without a gap (main.js)
+      if (motion.fast && !moving) patience.begin(); else if (dt > 0 && kind === 'full' && (moving || motion.rest < 580)) patience.take(p, motion.dt, js, new_, governor.half, moving); moving = motion.fast; // the last picture was a full one: of a slow movement, or of the first .6 s of rest, when they still follow each other without a gap (main.js)
       hold = moving && (hold || !patience.has(p)); if (moving && todo.length) { todo.length = 0; again = 0; } // the full programs of what is in the view after this movement come first
       const quick = !off && dt > 0 && (T.kind ? T.kind !== 'full' : part ? part === 'quick' : moving && (motion.sudden || (was && !motion.eased) || hold)); // once it is quick it stays so until the view rests, or, where the phone can do it, glides on slowly after a sudden movement. No going back because some seconds are over: the first full picture is a late one
       if (begins) { if (quick || (moving && !last && (asking || gate.stats.waiting > 0)) /* something new comes into the view of a slow movement: it shows as soon as its short program is there */) short = true; else if (short && !lacking && !stays && (globalThis.__READY || self.early) && (!last || !(dt > 0) || motion.rest > LINGER || patience.has(p))) { short = false; S.sharp ||= +(performance.now() / 1000).toFixed(1); } asking = 0; }
       fast = quick || (short && !T.kind); idle = fast && !quick;
       if (quick) { if (!was || p !== governor.place) governor.begin(p); const s = T.scale || (part ? STEPS.at(-1) /* nobody sees it: what counts is that everything was drawn */ : was ? governor.take(motion.dt, js, new_) : governor.scale); w = share(W, Math.min(largest(), s)); h = share(H, Math.min(largest(), s)); motion.thrift = T.thrift ?? (s > .7 ? 1 : s > .45 ? 2 : 3); return [w, h]; }
-      motion.thrift = 0; w = W; h = H; if (fast) return [w, h]; if (last) { back = performance.now(); patience.begin(); if (motion.speed > .002) have = false; /* no fading while it glides: two pictures of different moments would be a double one */ } if (!(dt > 0)) have = false; return [w, h];
+      motion.thrift = 0; w = W; h = H; if (fast) return [w, h]; if (last) { back = performance.now(); patience.begin(); keep(); if (motion.speed > .002) have = false; /* no fading while it glides: two pictures of different moments would be a double one */ } if (!(dt > 0)) have = false; return [w, h];
     },
     /** after the camera and before the first draw: the target is bound and empty afterwards. lists: what may be in the view → true: with the short shaders */
     open(lists) {
