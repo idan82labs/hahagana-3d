@@ -176,7 +176,7 @@ const FINE = { // kind of the file -> part of the node -> materials
   shop: { core: GEAR, ceiling: GEAR, floor: GEAR, lights: /^(metal|alu)_\w+$/, walls: GOODS },
   fitout: { '*': /^(alu_\w+|metal_\w+|bronze_dark|rubber_\w+)$/ },
 };
-export const isFine = (kind, part, material) => !!FINE[kind] && (THIN.test(material) || !!(FINE[kind][part] || FINE[kind]['*'])?.test(material));
+export const isFine = (kind, part, material) => !!FINE[kind] && ((THIN.test(material) && !(kind === 'facade' && part === 'walls') /* the dark plane behind the joints of a clad wall: without it one looks through them into the lit rooms */) || !!(FINE[kind][part] || FINE[kind]['*'])?.test(material));
 
 const RISE = { from: 1.5, step: .055, n: 28 };
 /**
