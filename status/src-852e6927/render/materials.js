@@ -158,8 +158,8 @@ export async function create(ctx) {
   const levelIndex = l => (l === null || l === undefined ? -1 : typeof l === 'number' ? l : ctx.levels.levels.findIndex(x => x.id === l)), chunkLevel = name => house.byId[name.split('/')[0]]?.i ?? (/^L\d\d/.test(name) ? levelIndex(name.slice(0, 3)) : -1);
   const isGlass = name => /^glass_|^mirror$/.test(name) || !!defs[name]?.flags?.includes('glass'), isLeaf = d => !!d?.flags?.includes('foliage');
   /** set the "inside the enclosed floor" bit of every vertex (aOffice + 32768); faces are tested 12 cm in front of their surface, panes 40 cm: doors in the glass line look at the street */
-  function markInside(g, level, front = .12) {
-    if (!house.closed(level)) return 0; const P = g.attributes.position.array, N = g.attributes.normal.array, I = g.attributes.aOffice.data.array, here = light.tests[level], below = light.tests[Math.max(0, level - 1)]; let n = 0;
+  function markInside(g, level, front = .12, all = false) {
+    if (all) { const I = g.attributes.aOffice.data.array; for (let i = 1; i < I.length; i += 2) I[i] |= 32768; return I.length / 2; } if (!house.closed(level)) return 0; const P = g.attributes.position.array, N = g.attributes.normal.array, I = g.attributes.aOffice.data.array, here = light.tests[level], below = light.tests[Math.max(0, level - 1)]; let n = 0;
     for (let i = 0, c = P.length / 3; i < c; i++) { const y = P[i * 3 + 1], ny = N[i * 4 + 1] / 32767, k = front / 32767, x = P[i * 3] + N[i * 4] * k, z = P[i * 3 + 2] + N[i * 4 + 2] * k; if ((y < .02 && ny < -.5 ? below : here)(x, -z)) { I[i * 2 + 1] |= 32768; n++; } }
     return n;
   }
@@ -172,7 +172,7 @@ export async function create(ctx) {
   /**
    * object3D: scene of a loaded GLB (contract section 4). Every node becomes at most one opaque, one foliage and one glass mesh, node transforms are baked into the vertices.
    * opts: { cast = true, level = from the chunk name ('L05/walls'), office = offset added to _OFFICE > 0, keep = false (keep CPU arrays), lightmap = asset.extras?.lightmap?.id of the GLB: baked light is only used when its maps were made for this atlas,
-   *   refined = true: long edges of the rooms were cut already (the light of the probes is read per vertex) }
+   *   refined = true: long edges of the rooms were cut already (the light of the probes is read per vertex), interior = true: all of it belongs to rooms, on a storey that is open air otherwise (stair houses on the roof) }
    * Returns { object, meshes, glass, proxies, byName: Map(node name -> Group), place({level, office}) -> same structure sharing the geometry }.
    */
   const prepare = (object3D, opts) => { const it = preparing(object3D, opts); let r; do r = it.next(); while (!r.done); return r.value; };
@@ -190,7 +190,7 @@ export async function create(ctx) {
         if (d?.emit && level >= 0 && ['office', 'common', 'retail'].includes(d.emit.channel) && /light|ceiling/.test(name)) { const c = lin(d.emit.color).map(v => v * d.emit.knits), P = floats(p.geometry.attributes.position, 3).slice(); for (let q = 0; q < P.length; q += 3) { _v.fromArray(P, q).applyMatrix4(matrix).toArray(P, q); } lamps.push({ pos: P, index: p.geometry.index ? p.geometry.index.array.slice() : null, rgb: c }); }
       }
       const spec = { name, level, userData: { ...node.userData }, lamps, meshes: [] };
-      for (const [k, g] of groups) { const geo = yield* merging(g.parts, { color: true, wind: k.startsWith('leaf') }); yield; if (!opts.refined && k === 'solid' && house.closed(level) && bake.manifest?.volume && (geo.attributes.uv1 || /partition|door/.test(name))) splitLong(geo, 2.203); /* refine() cuts at 2.2 */ if (k !== 'proxy') { markInside(geo, level, k === 'glass' ? .4 : .12); if (/floor|ceiling/.test(name)) checkNumbers(geo, level, name); if (!opts.keep && node.userData?.rt !== 'self') freeAfterUpload(geo, ['position']); } spec.meshes.push({ kind: k, geometry: geo, two: g.two, holes: g.two && g.holes, where: [...g.where] }); }
+      for (const [k, g] of groups) { const geo = yield* merging(g.parts, { color: true, wind: k.startsWith('leaf') }); yield; if (!opts.refined && k === 'solid' && house.closed(level) && bake.manifest?.volume && (geo.attributes.uv1 || /partition|door/.test(name))) splitLong(geo, 2.203); /* refine() cuts at 2.2 */ if (k !== 'proxy') { markInside(geo, level, k === 'glass' ? .4 : .12, opts.interior); if (/floor|ceiling/.test(name)) checkNumbers(geo, level, name); if (!opts.keep && node.userData?.rt !== 'self') freeAfterUpload(geo, ['position']); } spec.meshes.push({ kind: k, geometry: geo, two: g.two, holes: g.two && g.holes, where: [...g.where] }); }
       nodes.push(spec); for (const p of prims) { p.geometry.dispose(); p.geometry.attributes = {}; p.geometry.index = null; }
     }
     object3D.clear(); const res = object3D.userData.__prepared = build(nodes, object3D, opts); ctx.pipeline?.collect?.(); return res;
@@ -198,7 +198,7 @@ export async function create(ctx) {
   function build(nodes, root, opts) {
     const res = { object: root, meshes: [], glass: [], proxies: [], byName: new Map() }, office = opts.office || 0;
     for (const n of nodes) {
-      const level = opts.level !== undefined ? levelIndex(opts.level) : n.level, holder = new THREE.Group(); holder.name = n.name; holder.userData = { ...n.userData }; const interior = house.closed(level), lmId = level >= 0 ? ctx.levels.levels[level]?.id : n.name.split('/')[0];
+      const level = opts.level !== undefined ? levelIndex(opts.level) : n.level, holder = new THREE.Group(); holder.name = n.name; holder.userData = { ...n.userData }; const interior = !!opts.interior || house.closed(level), lmId = level >= 0 ? ctx.levels.levels[level]?.id : n.name.split('/')[0];
       for (const s of n.meshes) {
         const m = new THREE.Mesh(s.geometry, null), leaf = s.kind.startsWith('leaf:') ? s.kind.slice(5) : undefined, v = { interior, level, office, twoSided: s.two, holes: s.holes, atlas: leaf, wind: leaf !== undefined, lightmap: s.geometry.attributes.uv1 && leaf === undefined && bake.holder(lmId) && bake.fits(lmId, opts.lightmap, n.name) ? lmId : '', volume: (interior || level >= 0 && !!s.geometry.attributes.uv1) && !!bake.manifest?.volume }; // roof terrace: pots, trims and other parts without a map take their lamps from the probes
         m.name = n.name + (s.kind === 'glass' ? '#glass' : leaf !== undefined ? '#leaf' : ''); m.userData = { ...n.userData, name: n.name, part: n.name.split('/')[1] || '', chunk: n.name.split('/')[0], level, office }; m.matrixAutoUpdate = false;
@@ -244,7 +244,7 @@ export async function create(ctx) {
   if (ctx.offices?.length) usePalette(0);
   let offSeen = -1; textures.request('smudge');
   function update() {
-    textures.step(); U.uWear.value.x = textures.at('smudge'); light.update(); if (U.uOffData.value.version !== offSeen) { offSeen = U.uOffData.value.version; tex.needsUpdate = true; } maps.update(); bake.update(); if (bake.manifest) { const p = ctx.camera.position; let here = -1; for (let l = 0; l <= house.at.last; l++) { const y = U.uLevelY.value[l]; if (p.y > y - .2 && p.y < y + house.levels[l].h && light.inside(l, p.x, -p.z)) here = l; } if (here < 0) { let n = 0; for (let l = 0; l <= house.at.last; l++) if (U.uLevelOpen.value[l] > .5) { here = l; n++; } if (n > 1) here = -1; } /* seen from above with the ceiling taken off */ const guest = ctx.building?.guest; if (lean && guest !== undefined) here = guest ? levelIndex(guest) : -1; /* phones: the one storey that is furnished */ if (here >= 0) bake.setHigh(here); seen?.see(here); }
+    textures.step(); U.uWear.value.x = textures.at('smudge'); light.update(); if (U.uOffData.value.version !== offSeen) { offSeen = U.uOffData.value.version; tex.needsUpdate = true; } maps.update(); bake.update(); if (bake.manifest) { const p = ctx.camera.position; let here = -1; for (let l = 0; l < house.levels.length; l++) { const y = U.uLevelY.value[l]; if (p.y > y - .2 && p.y < y + house.levels[l].h && light.inside(l, p.x, -p.z)) here = l; } if (here < 0) { let n = 0; for (let l = 0; l <= house.at.last; l++) if (U.uLevelOpen.value[l] > .5) { here = l; n++; } if (n > 1) here = -1; } /* seen from above with the ceiling taken off */ const guest = ctx.building?.guest; if (lean && guest !== undefined) here = guest ? levelIndex(guest) : -1; /* phones: the one storey that is furnished */ if (here >= 0) bake.setHigh(here); seen?.see(here); }
     const rest = Math.min(1, Math.max(0, ((ctx.pipeline?.stats?.still || 0) - 6) / 20)); U.uMipBias.value = Math.log2(Math.max(.4, ctx.renderScale || 1)) - (ctx.quality.taa === false ? 0 : .5 + .5 * rest); // the resolve averages many shifted pictures while the view rests: they may be sharper than one picture alone could be
     U.uMark.value.w = .5 + .5 * Math.sin(G.uTime.value * 2.2);
   }

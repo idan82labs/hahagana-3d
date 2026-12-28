@@ -19,6 +19,12 @@ const LV = 12, OW = 32, CW = 512, CH = 320; // ceiling map: 80 x 50 m, 0.156 m p
 const SKIP = tight ? 1 : 0; // phones with little room: the finest level of the lamp maps stays off the graphics card (3 instead of 10 MB)
 const half = THREE.DataUtils.toHalfFloat, area = p => { let s = 0; for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length]; s += a[0] * b[1] - b[0] * a[1]; } return s / 2; };
 export const inPoly = (p, x, y) => { let c = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const a = p[i], b = p[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
+/** Rooms on a roof (stair and lift houses, plant rooms) are what its plan calls neither terrace nor open air, and the shafts of the lifts that stop there. -> (x, y): in one of them, or in a wall between two; at(x, y): the number of the room or -1; open(x, y): in the open air; list: the outlines of the rooms, box: [x0, x1, y0, y1] of each */
+export function housed(plan) {
+  const air = r => !!r.open_air || r.kind === 'terrace', all = (plan?.rooms || []).filter(r => r.poly?.length > 2), list = [...all.filter(r => !air(r) && r.kind !== 'shaft').map(r => r.poly), ...(plan?.elevators || []).filter(e => e.shaft?.length > 2 && !e.overrun).map(e => e.shaft)], airs = all.filter(air).map(r => r.poly), box = list.map(p => [0, 1].flatMap(k => [Math.min(...p.map(q => q[k])), Math.max(...p.map(q => q[k]))]));
+  const at = (x, y) => list.findIndex((p, i) => x > box[i][0] && x < box[i][1] && y > box[i][2] && y < box[i][3] && inPoly(p, x, y)), room = (x, y) => at(x, y) >= 0, W = .3; // half the thickness of a wall and a little more
+  return Object.assign((x, y) => room(x, y) || room(x - W, y) && room(x + W, y) || room(x, y - W) && room(x, y + W), { at, list, box, open: (x, y) => !room(x, y) && (airs.some(p => inPoly(p, x, y)) || plan.outline?.length > 2 && !inPoly(plan.outline, x, y)) });
+}
 const segs = p => p.map((a, i) => [a, p[(i + 1) % p.length]]), len = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]), ccw = p => (area(p) > 0 ? p : [...p].reverse());
 
 /** test (x, y) -> behind the glass line of an outline, which runs `line` metres inside of it. Asked for every vertex of every file: a table of cells of 25 cm knows the answer (0 no, 1 yes) or the only edge that is near (3 + its number), the
@@ -70,16 +76,16 @@ export function wallMap(plans, house) {
 }
 /** box of what lies between the offices of a storey */
 function core(p, house) { const q = house.facts.light?.core, r = (p.rooms || []).filter(r => /lobby|corridor/.test(r.kind) && r.poly?.length > 2).flatMap(r => r.poly), o = r.length ? r : p.outline; return q || [0, 1].map(c => Math.min(...o.map(v => v[c])) - .5).concat([0, 1].map(c => Math.max(...o.map(v => v[c])) + .5)); }
-/** which office lies behind the facade, in runs along the outline of a storey: [metres from its first corner, office]. Partitions, piers and corners go half and half to their neighbours */
-export function behindFacade(o, list) {
+/** which office lies behind the facade, in runs along the outline of a storey: [metres from its first corner, office, 0 = another room of the plan or nobody's]. Partitions, piers and corners go half and half to their neighbours */
+export function behindFacade(o, list, rooms = []) {
   const turn = Math.sign(area(o)), raw = [], out = []; let S = 0, last = null, end = 0;
   for (const [a, b] of segs(o)) {
     const L = len(a, b), n = Math.ceil(L * 4), dx = (b[0] - a[0]) / L, dy = (b[1] - a[1]) / L; let s0 = 0, k0 = -1;
-    const at = s => { let hit = null; for (const d of [.3, .6, 1, 1.4]) { const x = a[0] + dx * s - dy * turn * d, y = a[1] + dy * s + dx * turn * d; hit = last && inPoly(last.poly, x, y) ? last : list.find(q => inPoly(q.poly, x, y)); if (hit) break; } if (hit) last = hit; return hit ? hit.index : 0; };
+    const at = s => { let hit = null; for (const d of [.3, .6, 1, 1.4]) { const x = a[0] + dx * s - dy * turn * d, y = a[1] + dy * s + dx * turn * d; hit = last && inPoly(last.poly, x, y) ? last : list.find(q => inPoly(q.poly, x, y)); if (hit) break; if (rooms.some(q => inPoly(q.poly, x, y))) return -1; } if (hit) last = hit; return hit ? hit.index : 0; };
     for (let i = 0; i < n; i++) { const s = (i + .5) / n * L, k = at(s); if (k !== k0) { let p = s0, q = i ? s : 0; while (q - p > .01) { const m = (p + q) / 2; if (at(m) === k0) p = m; else q = m; } raw.push([S + q, S + L, k]); if (raw.length > 1) raw.at(-2)[1] = S + q; k0 = k; } s0 = s; }
     S += L;
   }
-  for (const [s, e, k] of raw) { if (!k && e - s < 2.5) continue; if (out.at(-1)?.[1] !== k) out.push([out.length ? (end + s) / 2 : 0, k]); end = e; }
+  for (const [s, e, k] of raw) { if (k < 1 && e - s < (k ? .9 : 2.5)) continue; const r = Math.max(k, 0); if (out.at(-1)?.[1] !== r) out.push([out.length ? (end + s) / 2 : 0, r]); end = e; }
   return out;
 }
 /** a rectangle [x0, y0, x1, y1] inside an outline, everything in it at least a metre from the facade: the largest one of squares of 2 m */
@@ -125,7 +131,7 @@ export function createLight(ctx, U, rows, maps_, store) {
     for (const [a, b] of segs(ccw(poly))) {
       const L = len(a, b); if (L < .6) continue; const d = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
       for (const f of facade) { if (f.shut) continue;
-        const FL = len(f.a, f.b), fd = [(f.b[0] - f.a[0]) / FL, (f.b[1] - f.a[1]) / FL]; if (Math.abs(d[0] * fd[1] - d[1] * fd[0]) > .09) continue;
+        const FL = len(f.a, f.b); if (!(FL > .01)) continue; const fd = [(f.b[0] - f.a[0]) / FL, (f.b[1] - f.a[1]) / FL]; if (Math.abs(d[0] * fd[1] - d[1] * fd[0]) > .09) continue;
         const mx = (a[0] + b[0]) / 2 - f.a[0], my = (a[1] + b[1]) / 2 - f.a[1]; if (Math.abs(mx * fd[1] - my * fd[0]) > .75) continue;
         const t = q => (q[0] - f.a[0]) * fd[0] + (q[1] - f.a[1]) * fd[1], s0 = Math.max(0, Math.min(t(a), t(b))), s1 = Math.min(FL, Math.max(t(a), t(b))); if (s1 - s0 < .4) continue;
         let sill = .05, head = Math.min(H, H > house.ceiling + 1 ? house.edge - .5 : house.ceiling), share = .92;
@@ -146,8 +152,8 @@ export function createLight(ctx, U, rows, maps_, store) {
   const curtain = p => segs(ccw(p)).map(([a, b]) => ({ a, b, kind: 'curtain' })), height = l => l.clear; // tall ground floor: ceiling below slab + ducts
   const boxes = {};
   function buildRooms() {
-    levels.forEach((l, i) => { const p = plans[i], o = outlines[i] = p?.outline?.length > 2 ? p.outline : OUTLINE; tests[i] = behindGlass(o, false, G.uHouseBay.value.w); setRoom(nOff + i, o, i, p?.facade?.length ? p.facade : curtain(o), height(l), p ? .3 : .55); const k = (nOff + i) * OW * 4 + 48, e = few(o), n = e.length; off[k] = n; for (let j = 0; j < n; j++) off.set(e[j], k + 4 + j * 2); // common areas: the glazing of the whole floor, mostly hidden behind the offices
-      const at = k + 4 + (n + 1 >> 1) * 4, end = (nOff + i + 1) * OW * 4, mine = i !== house.at.ground ? (ctx.offices || []).filter(q => q.level === l.id && q.index > 0 && q.index < 256 && q.poly?.length > 2) : [], runs = mine.length && end - at > 4 ? behindFacade(o, mine).slice(0, end - at - 4) : []; off[k + 1] = runs.length; if (end > at) off.fill(1e9, at, end); if (runs.length) { off.set(boxes[o.join()] ??= deepInside(o), at); runs.forEach(([s, q], j) => { off[at + 4 + j] = Math.round(s * 100) * 256 + q; }); } });
+    levels.forEach((l, i) => { const p = plans[i], o = outlines[i] = p?.outline?.length > 2 ? p.outline : OUTLINE; const top = l.role === 'roof'; tests[i] = top ? housed(p) : behindGlass(o, false, G.uHouseBay.value.w); setRoom(nOff + i, o, i, top ? [] /* nobody knows the windows of its rooms: their light is in the baked maps */ : p?.facade?.length ? p.facade : curtain(o), height(l), p ? .3 : .55); const k = (nOff + i) * OW * 4 + 48, e = few(o), n = e.length; off[k] = n; for (let j = 0; j < n; j++) off.set(e[j], k + 4 + j * 2); // common areas: the glazing of the whole floor, mostly hidden behind the offices
+      const at = k + 4 + (n + 1 >> 1) * 4, end = (nOff + i + 1) * OW * 4, mine = i !== house.at.ground ? (ctx.offices || []).filter(q => q.level === l.id && q.index > 0 && q.index < 256 && q.poly?.length > 2) : [], room = end - at - 4, more = mine.length && room > 0 ? behindFacade(o, mine, (p?.rooms || []).filter(q => q.kind !== 'office' && q.poly?.length > 2)) : [], runs = more.length > room ? behindFacade(o, mine).slice(0, room) : more /* too many for the table: small rooms go to their neighbours */; off[k + 1] = runs.length; if (end > at) off.fill(1e9, at, end); if (runs.length) { off.set(boxes[o.join()] ??= deepInside(o), at); runs.forEach(([s, q], j) => { off[at + 4 + j] = Math.round(s * 100) * 256 + q; }); } });
     for (const o of ctx.offices || []) { const i = levels.findIndex(l => l.id === o.level); if (o.index > 0 && o.index < nOff && i >= 0 && o.poly?.length > 2) setRoom(o.index, o.poly, i, plans[i]?.facade?.length ? plans[i].facade : curtain(outlines[i]), height(levels[i])); }
     { let bad = 0; for (let i = 0; i < off.length; i++) if (!Number.isFinite(off[i])) { off[i] = 0; bad++; } if (bad) ctx.report?.('light of the rooms', new Error(`${bad} broken numbers in the table of rooms`)); } // one of them makes the whole room white, and its walls take the picture with them
     offTex.needsUpdate = true; dirty = true;
@@ -343,5 +349,5 @@ export function createLight(ctx, U, rows, maps_, store) {
 
   /** resolves when the plans are known; prepare() uses the outlines to tell inside from outside. A floor without a plan keeps the typical outline */
   const ready = Promise.all([helper(ctx).then(h => { if (!maps.some(m => m)) far = h; }), ...levels.map((l, i) => loadPlan(p => assets.jsonOpt(p), l.id, l.plan, house.window).then(p => { plans[i] = p; }).catch(e => ctx.report?.(`plan ${l.id}`, e)))]).then(() => { furnish(house, plans); buildRooms(); { const w = wallMap(plans, house); w.xf.forEach((v, i) => U.uWallXf.value[i].set(...v)); maps_.walls?.(w.px); } buildOutdoor(); buildFacade(); for (let l = 0; l < LV; l++) if (maps[l]) ceilDirty.add(l); });
-  return { ready, /** the thread that draws the lamp maps, null: here */ get far() { return far; }, update() { uploadCeilings(); uploadOutdoor(); bounce(); if (late && !wait) sendRooms(); }, addCeiling, addLamp, addStreetLamps, posts, rooms, plans, outlines, /** per level: (x, y) -> behind the glass line */ tests, inside: (level, x, y) => house.closed(level) && tests[level](x, y), /** dimmer of an office, for places that only know where they are */ dim(i, k) { if (i >= 0 && i < nOff) { off[(i * OW + 10) * 4 + 3] = k; if (direct) late = true; else offTex.needsUpdate = true; } }, invalidate() { dirty = true; }, refresh() { buildRooms(); for (let l = 0; l < LV; l++) if (maps[l]) ceilDirty.add(l); } };
+  return { ready, /** the thread that draws the lamp maps, null: here */ get far() { return far; }, update() { uploadCeilings(); uploadOutdoor(); bounce(); if (late && !wait) sendRooms(); }, addCeiling, addLamp, addStreetLamps, posts, rooms, plans, outlines, /** per level: (x, y) -> behind the glass line */ tests, /** in a room: behind the glass line of a storey, or in one of the houses on the roof */ inside: (level, x, y) => (house.closed(level) || level === house.at.roof) && !!tests[level](x, y), /** dimmer of an office, for places that only know where they are */ dim(i, k) { if (i >= 0 && i < nOff) { off[(i * OW + 10) * 4 + 3] = k; if (direct) late = true; else offTex.needsUpdate = true; } }, invalidate() { dirty = true; }, refresh() { buildRooms(); for (let l = 0; l < LV; l++) if (maps[l]) ceilDirty.add(l); } };
 }

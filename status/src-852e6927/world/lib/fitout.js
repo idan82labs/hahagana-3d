@@ -1,9 +1,9 @@
 // Office layouts without any rendering: ids, look-ups, item classes, index ranges of the partitions. Tested by ../test/logic.mjs.
 export const LAYOUTS = ['plan', 'open', 'exec', 'clinic', 'studio', 'shell'];
 /** 'L02-04' -> { level: 'L02', no: '4' } */
-export const parseId = id => { const m = /^(L\d\d)-0*(\w+)$/.exec(id || ''); return m ? { level: m[1], no: m[2] } : null; };
+export const parseId = id => { const m = /^([BLM]\d\d)-0*(\w+)$/.exec(id || ''); return m ? { level: m[1], no: m[2] } : null; };
 /** node names of fitout_Lxx.glb: `<office>/<layout>` or `<office>/<layout>/<part>` ('L02-04/open/glass'); also accepts . : _ | as separator */
-export function parseNode(name) { const m = /^(L\d\d)-0*([0-9A-Za-z]+)[\/.:|_ ]+(plan|open|exec|clinic|studio|shell)(?:[\/.:|_ ]+(.+))?$/.exec(name || ''); return m ? { level: m[1], no: m[2], layout: m[3], part: m[4] || '' } : null; }
+export function parseNode(name) { const m = /^([BLM]\d\d)-0*([0-9A-Za-z]+)[\/.:|_ ]+(plan|open|exec|clinic|studio|shell)(?:[\/.:|_ ]+(.+))?$/.exec(name || ''); return m ? { level: m[1], no: m[2], layout: m[3], part: m[4] || '' } : null; }
 /** all layouts of an office from data/layouts/<plan>.json; ids may be those of the plan's own floor and with or without leading zero */
 export function layoutsOf(file, office, plan) {
   if (!file) return null; const p = parseId(office.id) || { no: String(office.no ?? '') }, pad = p.no.padStart(2, '0'); for (const k of [office.id, `${office.level}-${p.no}`, `${office.level}-${pad}`, `${plan}-${p.no}`, `${plan}-${pad}`]) if (file[k]) return file[k]; return null;

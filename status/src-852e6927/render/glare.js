@@ -13,6 +13,8 @@ const SHARE = [.11 /* in the open */, .06 /* in a room: lamps are near and large
 export const GLARE = /* glsl */`uniform float uShowGlare;
 float showGlare(vec3 exposed) { float m = max(exposed.r, max(exposed.g, exposed.b)); if (uShowGlare <= 0. || m < ${RAMP[0].toFixed(1)}) return 0.; float l = dot(exposed, vec3(.2126, .7152, .0722)), k = l / ${CAP.toFixed(1)};
   float g = uShowGlare * smoothstep(${RAMP[0].toFixed(1)}, ${RAMP[1].toFixed(1)}, m) * (k > 1. ? l * pow(k, -.65) : l) / ${MOST.toFixed(1)}; return ${FROM.toFixed(5)} + ${(1 - FROM).toFixed(5)} * min(g, 1.); }`;
+/** the same for lamps that are drawn as lines (rails.js): c = exposed light, linear red, green and blue */
+export const glareOf = (c, share) => { const m = Math.max(...c); if (share <= 0 || m < RAMP[0]) return 0; const l = .2126 * c[0] + .7152 * c[1] + .0722 * c[2], k = l / CAP, t = Math.min(1, (m - RAMP[0]) / (RAMP[1] - RAMP[0])); return FROM + (1 - FROM) * Math.min(1, share * t * t * (3 - 2 * t) * (k > 1 ? l * k ** -.65 : l) / MOST); };
 /** inside: 0 in the open … 1 in a room; high: 1 = the sun stands high. Nothing glows by day except in rooms */
 export const strength = (inside, high) => { const k = Math.max(inside, 1 - high); return k > .04 ? k : 0; };
 /** of the frame that is being drawn: direct.js writes it, quick.js reads it */ export const glow = { strength: 0, inside: 0 };

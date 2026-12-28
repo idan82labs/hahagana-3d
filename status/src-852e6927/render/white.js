@@ -31,7 +31,7 @@ const corner = (s, v, d) => Math.atan(s * v / (d * Math.sqrt(d * d + s * s + v *
 function wall(x, z, k) { const S = G.uSkySH.value; return Math.max(0, S[0][k] + S[2][k] * z + S[3][k] * x + S[6][k] * (3 * z * z - 1) + S[7][k] * x * z + S[8][k] * x * x); }
 
 export function createWhite(ctx) {
-  const house = houseOf(ctx), { ground, last, typical } = house.at, now = new Float32Array(9), goal = new Float32Array(9), plain = new Float32Array(9), sunny = [0, 0, 0], lamp = [0, 0, 0], mix = [0, 0, 0], axis = ['x', 'y', 'z']; let started = false, place = 0; const was = new Float64Array(11);
+  const house = houseOf(ctx), { ground, last, typical, roof } = house.at, now = new Float32Array(9), goal = new Float32Array(9), plain = new Float32Array(9), sunny = [0, 0, 0], lamp = [0, 0, 0], mix = [0, 0, 0], axis = ['x', 'y', 'z']; let started = false, place = 0; const was = new Float64Array(11);
   /** share (0 … 1) of the ground and the facades in view, up to 40 m away, that lie in the shade of the building: 15 rays against the level ground and the outline of the tower */
   function shaded(P, cam) {
     const m = cam.matrixWorld.elements, Q = cam.projectionMatrix.elements, s = G.uSunDir.value, n = P.length; let hits = 0, dark = 0;
@@ -73,7 +73,8 @@ export function createWhite(ctx) {
     const levels = ctx.levels.levels, x = p.x, y = -p.z; for (let l = 0; l <= last; l++) {
       const y0 = U.uLevelY.value[l]; if (p.y < y0 - .1 || p.y > y0 + levels[l].h - .1 || !light.inside(l, x, y)) continue; self.level = l;
       const o = (ctx.offices || []).find(o => o.level === levels[l].id && o.index > 0 && o.poly?.length > 2 && inPoly(o.poly, x, y)); const a = U.uOffData.value.image.data, c = G.uOfficeCount.value + l; return o && a[o.index * OW * 4 + 1] >= 1 ? o.index : c; // a row without a height is not filled yet
-    } return -1;
+    }
+    const y0 = roof >= 0 ? U.uLevelY.value[roof] : 1e9; if (last >= 0 && p.y > y0 - .1 && p.y < y0 + levels[roof].h && light.inside(roof, x, y)) { self.level = roof; return G.uOfficeCount.value + last; } /* stair houses have the lamps of the corridors below them */ return -1;
   }
   /** the ground floor is one space for the light of its rooms; what is a shop or a cafe there says the plan */
   let shopsOf = null, shops = [];
@@ -112,7 +113,7 @@ export function createWhite(ctx) {
       const M = ctx.materials, U = M?.uniforms; self.row = U?.uOffData?.value && G.uOfficeTex.value && M.light?.inside ? rowAt(U, M.light, p) : -1; const O5 = M?.light?.outlines?.[typical], m = ctx.camera?.matrixWorld.elements, d = G.uSunDir.value;
       if (O5?.length && m) { const key = [m[0], m[1], m[2], m[8], m[9], m[10], m[12], m[13], m[14], d.x, d.y], moved = key.some((v, i) => Math.abs(v - was[i]) > (i > 5 && i < 9 ? 2e-3 : 2e-5)); if (moved || snap || !started) { was.set(key); const to = self.row >= 0 || el <= self.day.from ? 0 : shaded(area(O5) > 0 ? O5 : [...O5].reverse(), ctx.camera); self.shade += (to - self.shade) * (snap || !started ? 1 : 1 - Math.exp(-dt / .8)); } }
       open(el, gain);
-      if (self.row >= 0) { const O = M.light.outlines?.[self.level]; if (O && O !== hullOf) buildHull(O, self.level !== ground ? .3 : .05); for (const v of notch) if (v.x || v.y) v.w = v.x * p.x + v.y * p.z - v.z; const shut = self.row >= G.uOfficeCount.value && isClosed(M.light.plans?.[self.level], p.x, -p.z); measure(U, M.light, self.row, p); if (direct && ctx.camera) self.panes = panes(U, self.row, p, ctx.camera); for (let c = 0; c < 3; c++) mix[c] = (sunny[c] *= shut ? .08 : 1) + lamp[c]; const E = LUMA[0] * mix[0] + LUMA[1] * mix[1] + LUMA[2] * mix[2], k = E / (E + 2e-5), c = self.row < G.uOfficeCount.value || shut ? 0 : self.level === ground && inShop(M.light.plans?.[ground], p.x, -p.z) ? 2 : 1, part = a => a[c] * k; place = c === 1 ? 1 : 0; adaptation(mix, part(self.share), goal, part(self.blue)); } else goal.set(plain); // in the dark nothing adapts
+      if (self.row >= 0) { const O = M.light.outlines?.[self.level]; if (O && O !== hullOf) buildHull(O, self.level !== ground ? .3 : .05); for (const v of notch) if (v.x || v.y) v.w = v.x * p.x + v.y * p.z - v.z; const shut = self.row >= G.uOfficeCount.value && (self.level === roof || isClosed(M.light.plans?.[self.level], p.x, -p.z)); measure(U, M.light, self.row, p); if (direct && ctx.camera) self.panes = self.level === roof ? 0 : panes(U, self.row, p, ctx.camera); for (let c = 0; c < 3; c++) mix[c] = (sunny[c] *= shut ? .08 : 1) + lamp[c]; const E = LUMA[0] * mix[0] + LUMA[1] * mix[1] + LUMA[2] * mix[2], k = E / (E + 2e-5), c = self.row < G.uOfficeCount.value || shut ? 0 : self.level === ground && inShop(M.light.plans?.[ground], p.x, -p.z) ? 2 : 1, part = a => a[c] * k; place = c === 1 ? 1 : 0; adaptation(mix, part(self.share), goal, part(self.blue)); } else goal.set(plain); // in the dark nothing adapts
       const k = snap || !started ? 1 : 1 - Math.exp(-dt / self.time); started = true; for (let i = 0; i < 9; i++) now[i] += (goal[i] - now[i]) * k; self.common += (place - self.common) * (self.inside < .01 ? 1 : k); self.inside += ((self.row >= 0 ? 1 : 0) - self.inside) * k; return now;
     },
   };

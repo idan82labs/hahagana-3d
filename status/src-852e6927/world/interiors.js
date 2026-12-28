@@ -9,7 +9,7 @@
 //                                 Without this file the partitions are drawn from the wall lists of the layouts (lib/walls.js).
 // Partitions of all offices and layouts of a plan share one vertex buffer; every floor has its own index buffer made of the chosen pieces: one draw call per floor, instant changes.
 // Frames and skirting (lib/parts.js, isFine) are meshes of their own that are only drawn from nearby.
-// Phones (ctx.quality.lean): only the storey that is visited is furnished (building.js, `guest`); when it is left, partitions, furniture and lists go with their buffers.
+// Phones (ctx.quality.lean): between ground floor and roof only the storey that is visited is furnished (building.js, `guest`); when it is left, partitions, furniture and lists go with their buffers. Offices on the ground floor stay.
 import * as THREE from 'three';
 import { layoutsOf, resolve, parseNode, parseId, groupItems, doorItems, doorZones, inTheWay, summary, gather, LAYOUTS } from './lib/fitout.js';
 import { lampOf, onLine, glow, setSunset } from './lib/lamps.js';
@@ -20,7 +20,7 @@ import { slim, useCard, discard, fresh, giveBack } from './lib/lean.js';
 import { houseOf } from '../core/house.js';
 
 export async function create(ctx) {
-  const { assets, store, materials, instancer, pipeline, events } = ctx, B = ctx.building, house = houseOf(ctx), defs = house.levels, evening = house.facts.light?.late, at = Object.fromEntries(defs.map((l, i) => [l.id, i])), pal0 = materials.palettes?.[0] ?? null, made = (ctx.quality?.once || ctx.quality)?.name /* what stays for the whole visit: core/climb.js */, DEEP = deepLimit(made), lean = !!ctx.quality?.lean;
+  const { assets, store, materials, instancer, pipeline, events } = ctx, B = ctx.building, house = houseOf(ctx), defs = house.levels, evening = house.facts.light?.late, at = Object.fromEntries(defs.map((l, i) => [l.id, i])), pal0 = materials.palettes?.[0] ?? null, made = (ctx.quality?.once || ctx.quality)?.name /* what stays for the whole visit: core/climb.js */, DEEP = deepLimit(made), lean = !!ctx.quality?.lean, passing = id => lean && (B?.passing?.(id) ?? true);
   const catalogue = await assets.jsonOpt('data/furniture.json', {}) || {}, queue = B?.queue, work = (name, prio, run, at) => (queue ? queue.add(run, { name, prio, at }) : Promise.resolve().then(run));
   const set = ctx.sky?.crossings?.(-.833)?.[1]; if (set > 0) setSunset(set); if (lean) useCard(ctx); const offices = (ctx.offices || []).filter(o => o.index > 0), rooms = new Map(), byLevel = new Map(), files = new Map(), missing = new Set();
   for (const o of offices) { const p = parseId(o.id), r = { o, id: o.id, index: o.index, level: o.level, i: at[o.level], plan: defs[at[o.level]]?.plan || o.level, no: p?.no ?? String(o.no), late: onLine(o.poly, evening), file: null, layout: null, want: null, palette: undefined, sets: [], turn: 0, lamp: null, flags: 0 }; rooms.set(o.id, r); if (!byLevel.has(o.level)) byLevel.set(o.level, []); byLevel.get(o.level).push(r); }
@@ -84,7 +84,7 @@ export async function create(ctx) {
     const d = back('shelf_wall') - back('cabinet_tall'); return h - Math.floor(h) < .5 ? { ...it, id: 'cabinet_tall', p: [it.p[0] + nx * d, it.p[1] + ny * d] } : it;
   }));
   const makeSets = (r, layout, visible) => { // doors one by one: they can be opened (lib/doors.js)
-    const l = r.file?.[layout]; if (!l) return []; const edge = floors.get(r.level)?.edge, all = [...varied(r, l.items || []), ...extrasOf(r, l, layout), ...doorItems(l, catalogue)], isDoor = it => /(^|\/|_)door_/.test(it?.id || ''), add = (items, s) => ({ high: s.high, deep: s.deep, handle: instancer.add({ asset: null, items, office: r.index, level: r.level, walls: l.walls /* the shade below furniture ends at partitions */, cast: s.cast, visible: visible && shows(r, s), guest: lean }) });
+    const l = r.file?.[layout]; if (!l) return []; const edge = floors.get(r.level)?.edge, all = [...varied(r, l.items || []), ...extrasOf(r, l, layout), ...doorItems(l, catalogue)], isDoor = it => /(^|\/|_)door_/.test(it?.id || ''), add = (items, s) => ({ high: s.high, deep: s.deep, handle: instancer.add({ asset: null, items, office: r.index, level: r.level, walls: l.walls /* the shade below furniture ends at partitions */, cast: s.cast, visible: visible && shows(r, s), guest: passing(r.level) }) });
     const doors = all.filter(isDoor).map(it => { B?.doors?.note(it.id); return { ...add([it], { high: false, deep: false, cast: true }), item: it }; }); return [...groupItems(all.filter(it => !isDoor(it)), catalogue, edge ? (x, y) => toSegments(edge, x, y) > DEEP : undefined).map(s => add(s.items, s)), ...doors];
   };
   const settle = (r, sets) => { for (const s of sets) if (s.item) s.door = B?.doors?.register(r.level, s.item, s.handle, r.index); }, drop = sets => { for (const s of sets) { if (s.door) B.doors.forget(s.door); s.handle.remove(); } }, show = (r, s) => s.handle.setVisible(shows(r, s) && !s.door?.shown, { light: true });
@@ -122,7 +122,7 @@ export async function create(ctx) {
   B?.watch?.(f => { const F = floors.get(f.id); if (!F) return; for (const r of F.rooms) for (const s of r.sets) show(r, s); for (const { mesh, kind } of F.meshes) if (kind === 'fine') mesh.visible = mesh.geometry.drawRange.count > 0 && seen(F, kind); });
 
   // ================================================================ loading: after the shells; near floors of the overview first
-  const complete = Promise.resolve(B?.shellsReady).then(() => (lean ? null : Promise.all([...byLevel.keys()].map(openFloor)))).then(() => { if (missing.size) ctx.report('interiors: files not there yet', [...missing].join(' ')); });
+  const complete = Promise.resolve(B?.shellsReady).then(() => Promise.all([...byLevel.keys()].filter(id => !passing(id)).map(openFloor))).then(() => { if (missing.size) ctx.report('interiors: files not there yet', [...missing].join(' ')); });
   if (byLevel.size) assets.track('world:interiors', () => complete.catch(e => ctx.report('interiors', e)));
 
   if (lean) B?.host?.({ enter: id => openFloor(id).catch(e => ctx.report('interiors', e)), leave: closeFloor });
