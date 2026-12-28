@@ -116,6 +116,10 @@ impl Atlas {
     pub fn face_at(&self, x: usize, y: usize) -> Option<&Face> {
         (self.face[y * self.size + x] as usize).checked_sub(1).map(|f| &self.faces[f])
     }
+    /// Which face owns a texel, for `Owner::holds`
+    pub fn owner(&self) -> Owner {
+        Owner { size: self.size, face: self.face.clone(), faces: self.faces.clone() }
+    }
     pub fn lift(&self, x: usize, y: usize) -> f32 {
         self.lift.get(y * self.size + x).copied().unwrap_or(0.0)
     }
@@ -157,6 +161,26 @@ impl Atlas {
             return (f.o + f.u * q.x + f.v * q.y + f.n * self.lift(tx, ty), f.n);
         }
         unreachable!("fewer covered cells than announced")
+    }
+}
+
+/// The faces of an atlas and whose texel is whose
+pub struct Owner {
+    size: usize,
+    face: Vec<u16>,
+    faces: Vec<Face>,
+}
+impl Owner {
+    /// Does the texel at `uv` lie on the surface at `p` with the normal `n`? Of a large face only what somebody can see has texels. Its coordinates go on all the same and end up on
+    /// those of other surfaces: the lid above the ceiling of a closed room had the light of a sunny office floor, and shone through the joint along the walls.
+    /// Narrow faces beside a chart (bevels, the top of a skirting) lawfully use its texels: they lie up to 0.08 m away and may face another way, but not the opposite one
+    pub fn holds(&self, uv: Vec2, p: Vec3, n: Vec3) -> bool {
+        let t = uv * self.size as f32;
+        let at = |v: f32| (v as usize).min(self.size - 1);
+        (self.face[at(t.y) * self.size + at(t.x)] as usize).checked_sub(1).is_some_and(|f| {
+            let f = &self.faces[f];
+            (f.o + f.u * t.x + f.v * t.y).distance_squared(p) < 0.2 * 0.2 && f.n.dot(n) > -0.5
+        })
     }
 }
 

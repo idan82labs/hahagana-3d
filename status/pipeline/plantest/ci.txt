@@ -1,3 +1,4 @@
 # one job per line: name | building | options of showcase.py run | drawings (.github/workflows/new-building.yml starts when this file changes)
-# 28 December 2026, 17:12 UTC: lit roof terraces, tiles and joints without points of light
+# 28 December 2026, 17:36 UTC: no daylight in closed rooms, control pictures without plants before the lens, sharp pictures of the phone's tour
 Hadas 5 with fine light, until it is packed | hadas5 | --quality full --to pack
+Ofek 3 from its drawings | ofek3 |

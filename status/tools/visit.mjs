@@ -55,8 +55,10 @@ async function desk() {
 // --- a phone: one visit, as the visitor's fingers would make it
 async function phone() {
   const P = await open({ viewport: { width: 390, height: 780 }, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36' }), at = f => P.frame.evaluate(f);
-  /** until the camera stands still, nothing is loaded any more and nothing waits for its shader; drawn by a processor that takes its time */
-  const rest = async (most = 90) => { const t = Date.now(); let calm = 0; while (calm < 4 && Date.now() - t < most * 1000) { await nap(350); calm = await at(() => { const c = window.__STATUS; return !c.nav?.moving && c.assets.pending === 0 && !(c.pipeline?.waiting > 0); }) ? calm + 1 : 0; } await nap(600); return calm < 4 ? [`still loading or moving after ${most} s: slow without a graphics card`] : []; };
+  /** until the camera stands still, nothing is loaded any more, nothing waits for its shader and the full picture is there (a moving view has fewer pixels: render/quick.js); drawn by a processor that takes its time */
+  const rest = async (most = 90) => { const t = Date.now(); let calm = 0; while (calm < 4 && Date.now() - t < most * 1000) { await nap(350); calm = await at(() => { const c = window.__STATUS; return !c.nav?.moving && c.assets.pending === 0 && !(c.pipeline?.waiting > 0); }) ? calm + 1 : 0; }
+    let full = false; for (let k = 0; k < 80 && !full; k++) { full = await at(() => { const p = window.__STATUS.pipeline?.pair; return !p || (p.kind === 'full' && p.mix >= 1 && p.motion.rest > 700); }); if (!full) await nap(500); }
+    await nap(600); return calm < 4 ? [`still loading or moving after ${most} s: slow without a graphics card`] : full ? [] : ['not yet the full picture, but the one of a moving view: slow without a graphics card']; };
   let t0 = Date.now(), name = 'phone_1_opening', title = 'the first picture'; const act = (f, x) => P.frame.evaluate(`window.__STATUS.ui.act.${f}(${x === undefined ? '' : JSON.stringify(x)})`);
   try {
     await P.go(`lang=${a.lang || 'en'}${a.params ? `&${a.params}` : ''}`); await ready(P, PATIENCE); { const also = await rest(60); await note(P, name, title, t0, { also }); }
@@ -69,7 +71,7 @@ async function phone() {
     if (T) {
       await act('tour', T.id); for (let i = 0; i < T.steps.length; i++) {
         t0 = Date.now(); [name, title] = [`phone_4_tour_${i + 1}`, `tour "${T.name}", ${i + 1}: ${T.steps[i]}`]; const seen = await P.frame.waitForFunction(i => { const t = window.__STATUS.nav.tour; return !t || t.index >= i && !t.moving; }, i, { timeout: 240000, polling: 250 }).then(() => at(() => !!window.__STATUS.nav.tour), () => false);
-        if (!seen) { failed(name, title, t0, new Error('the tour did not get to this step')); break; } await nap(3500); await note(P, name, title, t0); if (i < T.steps.length - 1) await at(() => window.__STATUS.nav.nextStep());
+        if (!seen) { failed(name, title, t0, new Error('the tour did not get to this step')); break; } await nap(3500); await at(() => window.__STATUS.nav.pauseTour(true)); /* the camera glides on at every stop */ const also = await rest(60); await note(P, name, title, t0, { also }); if (i < T.steps.length - 1) await at(() => { const n = window.__STATUS.nav; n.pauseTour(false); n.nextStep(); });
       } await at(() => window.__STATUS.nav.stopTour?.());
     }
   } catch (e) { failed(name, title, t0, e); await P.page.screenshot({ path: path.join(OUT, `${name}.jpg`), type: 'jpeg', quality: 80 }).catch(() => 0); } finally { await P.done(); }

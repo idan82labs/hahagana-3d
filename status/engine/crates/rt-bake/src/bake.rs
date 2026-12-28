@@ -20,7 +20,7 @@ use rt_core::material::{flag, Lamps, Material, MaterialTable};
 use rt_core::math::*;
 use rt_core::par;
 use rt_core::sampler::Sampler;
-use rt_core::scene::{BuildOptions, Mesh, Scene, SceneBuilder};
+use rt_core::scene::{BuildOptions, Mesh, Scene, SceneBuilder, Surface};
 use rt_core::sky::{solar, Env, EnvOptions, Sun};
 use std::collections::{BTreeMap, HashMap};
 use std::f32::consts::PI;
@@ -51,7 +51,7 @@ pub const BAND: usize = 32;
 /// mark in the key file of raw samples
 pub const FURNISHED: &str = " with furniture";
 /// raised when the results of older versions are no longer worth keeping
-const VERSION: u32 = 7;
+const VERSION: u32 = 8;
 
 /// Everything the light needs: one storey with its neighbours, the envelope and the ground
 pub struct Stage {
@@ -464,6 +464,7 @@ pub struct Outside {
     /// how often `collect` saw it
     seen: Vec<u32>,
     e: Vec<[f32; CHANNELS]>,
+    owner: Option<std::sync::Arc<atlas::Owner>>,
 }
 impl Outside {
     fn new(a: &Atlas, st: &Stage) -> Result<Outside, String> {
@@ -479,7 +480,12 @@ impl Outside {
         }
         let b = st.scene.bounds;
         lo.y = lo.y.max(ffl - 0.6);
-        Ok(Outside { lo: lo.max(b.lo) - 0.5, hi: hi.min(b.hi) + 0.5, cells: HashMap::new(), points: vec![], seen: vec![], e: vec![] })
+        Ok(Outside { lo: lo.max(b.lo) - 0.5, hi: hi.min(b.hi) + 0.5, cells: HashMap::new(), points: vec![], seen: vec![], e: vec![], owner: Some(a.owner().into()) })
+    }
+    /// Place of a point in the maps, if it has one of its own
+    #[inline]
+    fn place(&self, s: &Scene, f: &Surface) -> Option<Vec2> {
+        s.lightmap_uv(f.inst, f.prim, f.bary).filter(|uv| self.owner.as_ref().map_or(true, |o| o.holds(*uv, f.p, f.ng)))
     }
     /// Cell of a point
     fn key(&self, p: Vec3, n: Vec3) -> u64 {
@@ -528,7 +534,7 @@ impl Outside {
                         let back = f.ng.dot(r.dir) > 0.0;
                         let m = if back { -f.ng } else { f.ng };
                         let shell = st.scene.material(h.inst, h.prim).flags & (flag::TWO_SIDED | flag::FOLIAGE) != 0;
-                        if st.scene.lightmap_uv(h.inst, h.prim, f.bary).is_none() && (shell || !back) && !st.scene.occluded(&Ray::segment(offset_origin(f.p, m, f.err), m, 0.004)) {
+                        if self.place(&st.scene, &f).is_none() && (shell || !back) && !st.scene.occluded(&Ray::segment(offset_origin(f.p, m, f.err), m, 0.004)) {
                             out.push((self.key(f.p, m), (y * n + x) as u32 * 16 + i, f.p, m));
                         }
                         break;
@@ -555,7 +561,7 @@ impl Outside {
     /// many texels get up to eight times as many
     fn light(&mut self, st: &Stage, sun: &Map, cache: Option<&Map>, spp: u32) {
         let (w, o) = (st.world(), Options { direct_sun: true, direct_lamps: true, ..options(10) });
-        let none = Outside { lo: self.lo, hi: self.hi, cells: HashMap::new(), points: vec![], seen: vec![], e: vec![] };
+        let none = Outside { lo: self.lo, hi: self.hi, cells: HashMap::new(), points: vec![], seen: vec![], e: vec![], owner: self.owner.clone() };
         self.e = par::map(self.points.len(), |g| {
             let list = &self.points[g];
             let spp = (spp * self.seen[g] / 4).clamp(spp / 2, spp * 8);
@@ -674,7 +680,7 @@ impl Visitor for Gather<'_> {
             self.sum[AO] += self.weight * (sf.p.distance(self.from) / 2.5).min(1.0);
         }
         let w = c.weight * c.albedo * (1.0 / PI);
-        let Some(uv) = self.st.scene.lightmap_uv(sf.inst, sf.prim, sf.bary).filter(|_| c.front) else {
+        let Some(uv) = self.outside.place(&self.st.scene, sf).filter(|_| c.front) else {
             let Some(e) = self.outside.fetch(sf.p, if c.front { sf.ng } else { -sf.ng }) else { return Known::Nothing };
             self.add(w, e);
             return Known::Everything;
@@ -1366,7 +1372,7 @@ pub fn check(args: &Args) -> Result<(), String> {
     let st = Stage::new(&a, &variant, args.text("geo").map(Path::new), !args.flag("empty"))?;
     hide_buried(&mut a, &st.scene);
     let nothing = Map { size: 1, ch: 7, px: vec![0.0; 7], ok: vec![false] };
-    let outside = Outside { lo: Vec3::ZERO, hi: Vec3::ZERO, cells: HashMap::new(), points: vec![], seen: vec![], e: vec![] };
+    let outside = Outside { lo: Vec3::ZERO, hi: Vec3::ZERO, cells: HashMap::new(), points: vec![], seen: vec![], e: vec![], owner: None };
     let (each, spp): (usize, u32) = (args.or("texels", 24)?, args.or("spp", 1024)?);
     let mut rooms: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     // with another layout some surfaces of the map are not there
@@ -1499,6 +1505,22 @@ mod tests {
             let (p, n) = a.point(x, 25, 0, 16, vec2(0.4, 0.5));
             assert!((p.z - away(p.x)).abs() < 5e-5 && n == Vec3::Z, "{x}: {p} instead of {}", away(p.x));
         }
+    }
+    #[test]
+    fn a_texel_is_only_for_its_own_surface() {
+        // a floor of 0.8 x 0.8 m; the last column has no surface
+        let a = Atlas {
+            level: "L01".into(), size: 8, charts: vec![], seams: vec![], joints: vec![], files: vec![], stairs: vec![], lift: vec![],
+            faces: vec![atlas::Face { chart: 0, o: Vec3::ZERO, u: Vec3::X * 0.1, v: Vec3::Z * 0.1, n: Vec3::Y }],
+            face: (0..64).map(|i| (i % 8 < 7) as u16).collect(),
+            cover: vec![u16::MAX; 64],
+        };
+        let (own, uv, p) = (a.owner(), vec2(0.5, 0.25), vec3(0.4, 0.0, 0.2));
+        assert!(own.holds(uv, p, Vec3::Y));
+        assert!(own.holds(uv, p + vec3(0.0, 0.08, 0.0), Vec3::X), "a narrow face beside it");
+        assert!(!own.holds(uv, p + vec3(0.0, 2.97, 0.0), Vec3::Y), "far away");
+        assert!(!own.holds(uv, p, -Vec3::Y), "looks the other way");
+        assert!(!own.holds(vec2(0.95, 0.25), vec3(0.76, 0.0, 0.2), Vec3::Y), "a texel of nobody");
     }
     #[test]
     fn lobes_share_the_light() {

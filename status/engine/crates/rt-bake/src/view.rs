@@ -245,8 +245,8 @@ impl Lit<'_> {
     }
 }
 
-/// A camera in every room: from one corner towards the one that is farthest away
-fn cameras(level: &str) -> Result<Vec<(String, Shot)>, String> {
+/// A camera in every room: from one corner towards the one that is farthest away; where a plant, a column or an open door stands right before it, the next best pair of corners
+fn cameras(level: &str, st: &Stage) -> Result<Vec<(String, Shot)>, String> {
     let ffl = atlas::storey(level)?.1;
     let v = json(&status_dir().join(format!("data/plan/{level}.json")))?;
     let mut out = vec![];
@@ -259,20 +259,30 @@ fn cameras(level: &str) -> Result<Vec<(String, Shot)>, String> {
         let inside = |p: Vec2| (0..q.len()).filter(|&i| { let (a, b) = (q[i], q[(i + 1) % q.len()]); (a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x) }).count() % 2 == 1;
         // corners moved inwards
         let corner = |i: usize| -> Option<Vec2> { let n = q.len(); let (a, b) = ((q[i] - q[(i + n - 1) % n]).normalize_or_zero(), (q[(i + 1) % n] - q[i]).normalize_or_zero()); [1.0, -1.0].iter().map(|s| q[i] + (a.perp() + b.perp()) * 0.45 * *s).find(|p| inside(*p)) };
-        let mut best = (0.0, Vec2::ZERO, Vec2::ZERO);
+        let mut pairs = vec![];
         for i in 0..q.len() {
             for j in 0..q.len() {
                 if let (Some(a), Some(b)) = (corner(i), corner(j)) {
                     // far away, but not only down a narrow strip
                     let l = (b - a).length();
-                    if l > best.0 && (0..=24).all(|k| inside(a.lerp(b, k as f32 / 24.0))) {
-                        best = (l, a, b);
+                    if l > 1.5 && (0..=24).all(|k| inside(a.lerp(b, k as f32 / 24.0))) {
+                        pairs.push((l, a, b));
                     }
                 }
             }
         }
-        if best.0 > 1.5 {
-            out.push((r["id"].as_str().unwrap_or("?").to_string(), Shot::new(best.1.extend(ffl + 1.65), best.2.extend(ffl + 1.1), 78.0)));
+        pairs.sort_by(|p, q| q.0.total_cmp(&p.0));
+        let edge = |p: Vec2| (0..q.len()).map(|i| { let (a, b) = (q[i], q[(i + 1) % q.len()]); p.distance(a.lerp(b, ((p - a).dot(b - a) / (b - a).length_squared().max(1e-9)).clamp(0.0, 1.0))) }).fold(f32::MAX, f32::min);
+        // share of the picture that something within 0.9 m takes, other than the walls
+        let near = |s: &Shot| {
+            let c = s.camera(16, 9);
+            let hit = |i: u32| { let r = c.ray(i % 16, i / 16, vec2(0.5, 0.5), Vec2::ZERO); let h = st.scene.closest(&r); h.is_hit() && h.t < 0.9 && edge(world_to_b(r.org + r.dir * h.t).truncate()) > 0.12 };
+            (0..144).filter(|&i| hit(i)).count() as f32 / 144.0
+        };
+        let far = pairs.first().map_or(0.0, |p| p.0);
+        let shots = pairs.iter().filter(|p| p.0 > 0.5 * far).take(40).map(|p| Shot::new(p.1.extend(ffl + 1.65), p.2.extend(ffl + 1.1), 78.0));
+        if let Some((_, s)) = shots.map(|s| ((near(&s) - 0.1).max(0.0), s)).min_by(|p, q| p.0.total_cmp(&q.0)) {
+            out.push((r["id"].as_str().unwrap_or("?").to_string(), s));
         }
     }
     Ok(out)
@@ -296,7 +306,7 @@ pub fn view(args: &Args) -> Result<(), String> {
     let aa: u32 = args.or("aa", 4)?;
     if args.flag("sheet") {
         // every room, once by day and once with lamps only
-        let list = cameras(&a.level)?;
+        let list = cameras(&a.level, &st)?;
         let (w, h) = (args.or("w", 640)?, args.or("w", 640)? * 9 / 16);
         let across = args.or("across", 3usize)?;
         let mut sheet = vec![0u8; across * w * list.len().div_ceil(across) * h * 3];

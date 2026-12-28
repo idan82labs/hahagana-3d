@@ -342,7 +342,10 @@ class Build:
     def ceilings(s):
         L = s.L; s.on(0)
         lid = mitre(L.clip, 0).difference(s.no_lid).difference(s.shelter)
-        s.flat(s.ceil, "ceiling_gypsum", lid, TOP, up=False, color=(.8, .8, .8, 1)); s.flat(s.ceil, "ceiling_gypsum", lid, TOP + .02); s.edges(s.ceil, "ceiling_gypsum", lid, TOP, TOP + .02)
+        bare = [] if OWN else [g for g in [s.pocket] + [r.poly for r in L.rooms if r.kind == "utility" and r.poly.area <= 3] if not g.is_empty]
+        for g in [lid.intersection(g) for g in bare] + [lid.difference(unary_union(bare)) if bare else lid]:      # cut where it can be seen: only that has a place in the light map, and the rest of a face goes on into the place of other surfaces
+            s.flat(s.ceil, "ceiling_gypsum", g, TOP, up=False, color=(.8, .8, .8, 1))
+        s.flat(s.ceil, "ceiling_gypsum", lid, TOP + .02); s.edges(s.ceil, "ceiling_gypsum", lid, TOP, TOP + .02)
         for r in L.rooms:
             if r.kind == "office": s.on(r); s.office_ceiling(r)
         s.on(0); s.common_ceiling()
