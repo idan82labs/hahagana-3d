@@ -301,6 +301,8 @@ class Kit:
                 if not b["i"]: continue
                 p, n, uv = np.concatenate(b["p"]), np.concatenate(b["n"]), np.concatenate(b["uv"])
                 c, o, pn, idx = np.concatenate(b["c"]), np.concatenate(b["o"]), np.concatenate(b["pane"]), np.concatenate(b["i"])
+                q = p[idx]; idx = idx[np.linalg.norm(np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0]), axis=1) > 1e-9]      # what has no area has no normal either, and nobody sees it
+                if not len(idx): continue
                 yup = lambda q: np.stack([q[:, 0], q[:, 2], -q[:, 1]], 1).astype("<f4")
                 at = {"POSITION": acc(yup(p), 5126, "VEC3", 34962, True), "NORMAL": acc(_norm(yup(n)).astype("<f4"), 5126, "VEC3", 34962),
                       "TEXCOORD_0": acc(uv.astype("<f4"), 5126, "VEC2", 34962)}
