@@ -50,6 +50,7 @@ What is wrong becomes a line in `corrections.json` (all operations: PIPELINE.md 
 
 Run the same command again and look again, until nothing is wrong. Only what has changed is done anew. The same mistake in many places is a fault of the program, not of the building: repair it in `status/pipeline/read` or `recognise`, add a test there, and see that `status/pipeline/plantest` gets no worse.
 Exit code 2 or "WAITS FOR AN ANSWER": the last lines say which question. Read `report/questions.json`, settle what the plans show, ask the person about the rest.
+**The drawings of an office that the program has never seen stop here more often than they pass, and the stop is worth believing.** The last ones tried, a tender set, had 8 of 10 metres of wall and 77 of 81 doors right and stopped because two storeys ended too early: an outer wall had not been found. Look at that place on the sheet, then count what is wrong. A few faults: `corrections.json`. Many of one sort: repair the program with this drawing as the test (the set before went from 302 faults to 3 that way). A storey of the sheets that is not in `read.log` (nobody asks about it): ask for the DXF or for one plan a page. `accept` is no way round a stop: what is missing then is missing in the model. All numbers: `status/pipeline/plantest/README.md`.
 
 ## 4. Build it
 ```

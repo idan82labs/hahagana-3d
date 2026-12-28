@@ -20,7 +20,8 @@ How things are counted
             sill+head = found ones whose two heights are right (6 cm)
   facade    metres of each kind of front found (.4 m, 5 degrees); depth = mean error of its thickness; mullions = stations within 6 cm, posts inside a
             door opening or at its sides do not count (the module and the drawing may differ there)
-  rooms     outlines that cross themselves are named; pairs with IoU >= .5, median area error in % of the exact area (wrong = more than 4 %); numbers, kinds of the matched ones; names exact (in brackets: the name is in there
+  rooms     outlines that cross themselves are named; pairs with IoU >= .5, median area error in % of the exact area (wrong = more than 4 %); numbers, kinds of the matched ones; names exact (a number
+            in a field of its own belongs to the name; in brackets: the name is in there
             with something more, for example both languages in one string); in = extra ones that lie inside an exact office
   columns   pairs up to .3 m; stairs, lifts: pairs with IoU >= .4, r = number of risers, d = direction up; outline: distance of the two outlines in cm
   fittings  pans, urinals, basins, kitchen counters, fridges of the same sort up to .35 m, turn within 14 degrees
@@ -259,11 +260,12 @@ def posts(F, way=False):
 def rooms(T, R):
     A, B = T.rooms, R.rooms; I = np.array([[a["g"].intersection(b["g"]).area for b in B] for a in A]).reshape(len(A), len(B)); ar = lambda L: np.array([q["g"].area for q in L]); J = I / np.maximum(ar(A)[:, None] + ar(B)[None] - I, 1e-9) if A and B else I; M = [(i, j) for i, j in pairs(1 - J, .5)]; err = [abs(B[j]["g"].area / A[i]["g"].area - 1) * 100 for i, j in M]
     named = [(i, j) for i, j in M if A[i].get("name_he") and A[i]["kind"] != "shaft"]; numb = [(i, j) for i, j in M if A[i].get("no") or A[i].get("tag")]; pr = [(i, j) for i, j in M if A[i].get("area_printed")]
-    he = sum(norm(A[i]["name_he"]) in (norm(B[j].get("name_he")), norm(B[j].get("name"))) or norm(B[j].get("name_he")) == norm(A[i].get("name_en")) != "" for i, j in named); en = sum(norm(A[i].get("name_en")) == norm(B[j].get("name_en")) for i, j in named); no = sum(norm(B[j].get("no") or B[j].get("tag")) in (norm(A[i].get("no")), norm(A[i].get("tag"))) and bool(B[j].get("no") or B[j].get("tag")) for i, j in numb)
+    name = lambda q: (norm(q.get("name_he")), norm(q.get("name")), norm(f"{q.get('name_he') or q.get('name') or ''}{q.get('no') or ''}"))      # a number in a field of its own belongs to the name
+    he = sum(norm(A[i]["name_he"]) in name(B[j]) or norm(B[j].get("name_he")) == norm(A[i].get("name_en")) != "" for i, j in named); en = sum(norm(A[i].get("name_en")) == norm(B[j].get("name_en")) for i, j in named); no = sum(norm(B[j].get("no") or B[j].get("tag")) in (norm(A[i].get("no")), norm(A[i].get("tag"))) and bool(B[j].get("no") or B[j].get("tag")) for i, j in numb)
     inside = sum(any(norm(A[i].get(k)) and norm(A[i].get(k)) in norm(B[j].get(q)) for k in ("name_he", "name_en") for q in ("name_he", "name_en", "name")) for i, j in named)
     kd = sum(KIND.get(A[i]["kind"], A[i]["kind"]) == KIND.get(B[j]["kind"], B[j]["kind"]) for i, j in M); ap = sum(abs(float(B[j].get("area_printed") or 0) - A[i]["area_printed"]) < .06 for i, j in pr); hit, got = {i for i, _ in M}, {j for _, j in M}; off = [i for i in range(len(A)) if A[i]["kind"] == "office"]
     return dict(true=len(A), found=len(M), crossing=R.crossing, missed=[A[i]["id"] for i in range(len(A)) if i not in hit], extra=[B[j]["id"] for j in range(len(B)) if j not in got], inside_office=sum(any(A[i]["kind"] == "office" and i in hit and A[i]["g"].intersection(B[j]["g"]).area > .9 * B[j]["g"].area for i in range(len(A))) for j in range(len(B)) if j not in got), area_err_median=round(float(np.median(err)), 2) if err else None, area_err_max=round(max(err), 1) if err else None, area_wrong=sum(v > 4 for v in err), areas=[f"{A[i]['id']}: {A[i]['g'].area:.1f} -> {B[j]['g'].area:.1f}" for (i, j), v in zip(M, err) if v > 4], area_within_2pct=sum(v <= 2 for v in err), names_he=[he, len(named)], names_inside=[inside, len(named)], names_en=[en, len(named)], numbers=[no, len(numb)], kinds=[kd, len(M)], printed_area=[ap, len(pr)], offices=[sum(i in hit for i in off), len(off)],
-                wrong_kind=[f"{A[i]['id']}: {A[i]['kind']} -> {B[j]['kind']}" for i, j in M if KIND.get(A[i]["kind"], A[i]["kind"]) != KIND.get(B[j]["kind"], B[j]["kind"])], wrong_name=[f"{A[i]['name_he']} -> {B[j].get('name_he') or B[j].get('name')}" for i, j in named if norm(A[i]["name_he"]) not in (norm(B[j].get("name_he")), norm(B[j].get("name")))]), [(a["g"], i in hit) for i, a in enumerate(A)], [b["g"] for j, b in enumerate(B) if j not in got]
+                wrong_kind=[f"{A[i]['id']}: {A[i]['kind']} -> {B[j]['kind']}" for i, j in M if KIND.get(A[i]["kind"], A[i]["kind"]) != KIND.get(B[j]["kind"], B[j]["kind"])], wrong_name=[f"{A[i]['name_he']} -> {B[j].get('name_he') or B[j].get('name')}" for i, j in named if norm(A[i]["name_he"]) not in name(B[j])]), [(a["g"], i in hit) for i, a in enumerate(A)], [b["g"] for j, b in enumerate(B) if j not in got]
 
 
 def things(T, R):
@@ -381,7 +383,7 @@ def total(F):
 
 def line(t):
     """one line for all floors"""
-    c = lambda k: f"{k} {t[k][0]:g} of {t[k][1]:g}" + (f" +{t[k][2]}" if len(t[k]) > 2 and t[k][2] else ""); return f"walls {t['iou']:.3f}, missing {t['missing_m']:g} of {t['wall_m']:g} m, extra {t['extra_m']:g} m | " + " | ".join(c(k) for k in ("doors", "windows", "rooms", "columns", "stairs", "lifts", "fittings", "names", "numbers", "front_m", "mullions")) + f" | area {t['area'][0]:g} of {t['area'][1]:g} m2" + (f" | {t['questions']} questions, {sum(v[0] for v in t['faults'].values())} faults, {sum(v[1] for v in t['faults'].values())} of them asked by no question" if "faults" in t else "")
+    c = lambda k: f"{k} {t[k][0]:g} of {t[k][1]:g}" + (f" +{t[k][2]}" if len(t[k]) > 2 and t[k][2] else ""); return f"walls {t['iou']:.3f}, missing {t['missing_m']:g} of {t['wall_m']:g} m, extra {t['extra_m']:g} m | " + " | ".join(c(k) for k in ("doors", "windows", "rooms", "columns", "stairs", "lifts", "fittings", "names", "numbers", "inner_m", "inner_doors", "front_m", "mullions")) + f" | area {t['area'][0]:g} of {t['area'][1]:g} m2" + (f" | {t['questions']} questions, {sum(v[0] for v in t['faults'].values())} faults, {sum(v[1] for v in t['faults'].values())} of them asked by no question" if "faults" in t else "")
 
 
 def compare(truth, result, levels=None, out=None, scale=False, names=None, quiet=False):

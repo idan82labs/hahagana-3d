@@ -7,12 +7,12 @@ main     hadas5_plans.pdf, the real input, with the building.json of Hadas 5 (wh
 ofek3    ofek3_plans.pdf, the real input of the second building, with its building.json
 Other hands and files; they get a building.json that holds the file name and nothing else:
 office   Hadas 5 by "another office" (draw_b.py); permit by a third one, all floors on one long sheet, pages the same with a page for every floor (draw_c.py); plot by a fourth one, letters as strokes, two plans on a page (draw_d.py); dxf as DXF; scan its floor 1 as an old scan
-ofek3_dxf, ofek3_plot, ofek3_permit   Ofek 3 as DXF, by the fourth hand, and as a permit sheet of 3.4 m by a fifth one (draw_e.py)
+ofek3_dxf, ofek3_plot, ofek3_permit, ofek3_tender   Ofek 3 as DXF, by the fourth hand, as a permit sheet of 3.4 m by a fifth one (draw_e.py), as a tender set by a sixth one (draw_f.py)
 library, offices   two real sheets, of which only some numbers are known (real/expect.json)
 FOLDER   any other building whose exact plan is known: building.json, input/ and truth/data/ as in buildings/hadas5; its name is the name of the folder
 A storey that was not recognised counts as missing.  Folders, logs, tables and pictures: DIR/<name>/ (default: work/exam of Hadas 5), DIR/exam.json.  About ten minutes on four free cores.
     --accept  keeps the numbers in exam.json beside this file as the state that must not get worse
-    --min     exit code 1 if something is worse than there (walls by more than .01, a count by more than one)
+    --min     exit code 1 if something is worse than there (walls by more than .01, a count by more than one, walls inside offices by more than 3 m)
 """
 import argparse, hashlib, json, os, shutil, subprocess, sys, time
 from pathlib import Path
@@ -23,7 +23,7 @@ import real_check                                                               
 
 ALT, ALT3 = H5 / "input/alternatives", O3 / "input/alternatives"
 SET = dict(main=H5 / "input/hadas5_plans.pdf", office=ALT / "hadas5_other_office.pdf", permit=ALT / "hadas5_permit_sheet.pdf", pages=ALT / "hadas5_permit_pages.pdf", dxf=ALT / "hadas5_floors.dxf", plot=ALT / "hadas5_plot.pdf",
-           ofek3=O3 / "input/ofek3_plans.pdf", ofek3_dxf=ALT3 / "ofek3_floors.dxf", ofek3_plot=ALT3 / "ofek3_plot.pdf", ofek3_permit=ALT3 / "ofek3_permit_sheet.pdf", scan=ALT / "hadas5_floor1_scan.png", library=HERE / "real" / real_check.E["library"]["file"], offices=HERE / "real" / real_check.E["offices"]["file"])
+           ofek3=O3 / "input/ofek3_plans.pdf", ofek3_dxf=ALT3 / "ofek3_floors.dxf", ofek3_plot=ALT3 / "ofek3_plot.pdf", ofek3_permit=ALT3 / "ofek3_permit_sheet.pdf", ofek3_tender=ALT3 / "ofek3_tender.pdf", scan=ALT / "hadas5_floor1_scan.png", library=HERE / "real" / real_check.E["library"]["file"], offices=HERE / "real" / real_check.E["offices"]["file"])
 OWN = dict(ofek3=O3)                                                                    # name: folder of a building of its own, whose building.json is used
 house = lambda n: OWN.get(n) or (O3 if n.startswith("ofek3_") else H5)                  # the building that a drawing shows
 COUNT = ("doors", "windows", "rooms", "columns", "stairs", "lifts", "fittings", "names", "numbers", "mullions")
@@ -56,7 +56,7 @@ def worse(new, old):
     a, b = new.get("total"), old.get("total")
     if not b: return []
     if not a: return ["no plan"]
-    return [f"{k} {a[k]} (was {b[k]})" for k in ("iou",) if a[k] < b[k] - .01] + [f"{k} {a[k][0]:g} (was {b[k][0]:g})" for k in COUNT if a[k][0] < b[k][0] - 1] + [f"{k}: {a[k][2]} too many (was {b[k][2]})" for k in COUNT if len(a[k]) > 2 and a[k][2] > b[k][2] + 1]
+    return [f"{k} {a[k]} (was {b[k]})" for k in ("iou",) if a[k] < b[k] - .01] + [f"{k} {a[k][0]:g} (was {b[k][0]:g})" for k in COUNT if a[k][0] < b[k][0] - 1] + [f"{k}: {a[k][2]} too many (was {b[k][2]})" for k in COUNT if len(a[k]) > 2 and a[k][2] > b[k][2] + 1] + [f"{n} inside offices {a[k][0]:g} (was {b[k][0]:g})" for k, n, d in (("inner_m", "m of wall", 3), ("inner_doors", "doors", 1)) if k in a and k in b and a[k][0] < b[k][0] - d]
 
 
 def main():
