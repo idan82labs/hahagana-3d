@@ -47,6 +47,9 @@ class Steps(unittest.TestCase):
         L = [s.step("echo c >> ROOT/order", name="c", after=["b"]), s.step("sleep .2; echo a >> ROOT/order", name="a"), s.step("echo b >> ROOT/order", name="b", after=["a"]), s.step("exit 1", name="bad"), s.step(name="late", after=["bad"]), s.step("true", name="free")]
         r = S.graph(L, s.M); s.assertEqual((ROOT / "order").read_text().split(), ["a", "b", "c"]); s.assertIsInstance(r["bad"], S.Stop); s.assertIn("not started", str(r["late"])); s.assertTrue(r["free"])
 
+    def test_what_the_showcase_can_do_without(s):
+        L = [s.step("exit 1", name="extra", spare="a picture"), s.step("echo late > ROOT/late", name="late", after=["extra"])]; r = S.graph(L, s.M); s.assertIs(r["extra"], False); s.assertTrue(r["late"]); s.assertIn("did not finish", S.stale(L[0]))
+
     def test_computing_time(s): S.do(s.step("python3 -c 'sum(range(30000000))'; echo x > ROOT/out.txt"), s.M); s.assertGreater(S.book()["x"]["cpu"], .1)
 
     def test_machine_shares_memory(s):

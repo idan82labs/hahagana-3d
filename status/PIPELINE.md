@@ -184,7 +184,7 @@ Pictures of the whole house (`opening front rear aerial_*`) hold all of it from 
 | `site` | plot, street, planting, cars, people | `assets/geo/site_*.glb`, `data/instances/`, `data/site/` |
 | `views` | opening view, named views, tour, texts | `data/shots.json`, `data/tours.json`, `data/building.json` |
 | `light` | light maps, light volumes, room pictures (Rust) | `assets/bake/`, `assets/rooms/` |
-| `pack` | compressed models; `full` also the light of the sky through the day for phones and the picture behind the loading line | `assets/`, `data/day.json`, `assets/poster/` |
+| `pack` | compressed models; `full` also the light of the sky through the day for phones and the picture behind the loading line (without it the loading screen is plain dark: a failure there does not stop the run) | `assets/`, `data/day.json`, `assets/poster/` |
 | `test` | opens it like a visitor: computer and phone, every floor, an office, a tour; says what went wrong, the pictures still have to be looked at | `report/visit/` |
 | `release` | static folder | `--out` |
 

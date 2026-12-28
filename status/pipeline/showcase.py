@@ -207,7 +207,7 @@ def pack_(S, o):
     L, day = [S.Step("pack", ["node", "tools/pack.mjs", "--building", "--quiet"], inputs=[*own, "work/light/assets/geo/*.glb"], code=["tools/pack.mjs"], out=[], gb=2, lane="batch")], "src/render/sky/bake-day.mjs"
     if o.quality != "full": return L
     if "SHOWCASE_ROOT" in (HOME / day).read_text(): L.append(S.Step("pack:day", ["node", day], inputs=["data/building.json", "data/site/*.json"], code=["src/render/sky"], out=["data/day.json"], after=["pack"], needs=[*NEED, ("data/building.json", "views")], cpus=2, gb=4, lane="look", cap=7200))      # light of the sky through the day of this place, for phones; without it the viewer turns that of STATUS
-    return [*L, S.Step("pack:poster", ["node", "tools/poster.mjs"], inputs=["data/shots.json", "data/building.json", *HOUSE, *own, "assets/bake/*"], code=["src", "tools/poster.mjs"], out=["assets/poster/*"], after=["pack", "pack:day"], cpus=3, gb=5, lane="look", cap=7200)]
+    return [*L, S.Step("pack:poster", ["node", "tools/poster.mjs", "--frames", "12"], spare="the picture behind the loading line", inputs=["data/shots.json", "data/building.json", *HOUSE, *own, "assets/bake/*"], code=["src", "tools/poster.mjs"], out=["assets/poster/*"], after=["pack", "pack:day"], cpus=3, gb=5, lane="look", cap=7200)]
 
 
 def test_(S, o):

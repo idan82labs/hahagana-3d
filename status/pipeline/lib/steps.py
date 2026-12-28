@@ -36,6 +36,7 @@ class Step:
     lane: str = ""                                                                              # for tools/heavy
     cap: int = 3600                                                                             # seconds, then it is stopped
     env: dict = field(default_factory=dict)
+    spare: str = ""                                                                             # what the showcase goes without when this step fails; the stages behind it run all the same. Empty: they need it
     needs: list = field(default_factory=list)                                                   # patterns below ROOT that must be there, with the stage that writes them: [("data/levels.json", "plan")]
 
 
@@ -270,6 +271,7 @@ def graph(steps, machine, force=False, begun=None):
         try: r = Stop(f"not started, because {bad[0]} did not finish") if bad else do(s, machine, force)
         except Stop as e: r = e
         except Exception as e: r = Stop(f"{type(e).__name__}: {e}")
+        if isinstance(r, Exception) and s.spare: say(s.name, f"WITHOUT {s.spare}: {str(r).splitlines()[0]}"); r = False
         with lock: done[s.name] = r; lock.notify_all()
     T = [threading.Thread(target=one, args=(s,), daemon=True) for s in steps]; [t.start() for t in T]
     for t in T:
