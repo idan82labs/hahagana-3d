@@ -211,9 +211,9 @@ def pack_(S, o):
 
 
 def test_(S, o):
-    """first like a visitor with a computer, then like one with a phone: one browser at a time, it needs most of the memory"""
-    k = dict(inputs=["data/**/*.json", "assets/geo/*.glb", "assets/bake/*", "library"], code=["src", "index.html", "style.css", "tools/visit.mjs"], needs=NEED, cpus=2, gb=4, lane="look", cap=7200)
-    return [S.Step(f"test:{w}", ["node", "tools/visit.mjs", "--only", w, *(["--q", "medium"] if w == "desk" and o.quality == "full" else [])], out=[f"report/visit/{w}_*.jpg"], after=["test:desk"] if w == "phone" else [], **k) for w in ("desk", "phone")]
+    """like a visitor with a computer and like one with a phone: one browser at a time (each step takes all cores), and what one of them finds does not keep the other from looking"""
+    k = dict(inputs=["data/**/*.json", "assets/geo/*.glb", "assets/bake/*", "library"], code=["src", "index.html", "style.css", "tools/visit.mjs"], needs=NEED, cpus=99, gb=4, lane="look", cap=7200)
+    return [S.Step(f"test:{w}", ["node", "tools/visit.mjs", "--only", w, *(["--q", "medium"] if w == "desk" and o.quality == "full" else [])], out=[f"report/visit/{w}_*.jpg"], **k) for w in ("desk", "phone")]
 
 
 STAGES = {"read": read_, "plan": plan_, "check": check_, "shell": shell_, "fitout": fitout_, "site": site_, "views": views_, "light": light_, "pack": pack_, "test": test_}

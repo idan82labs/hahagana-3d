@@ -49,7 +49,9 @@ jobs:
         run: python3 status/pipeline/showcase.py run "$ID" $OPTIONS
       - name: How exact it is
         if: always()
-        run: if [ -d "$RUNNER_TEMP/truth/truth" ]; then python3 status/pipeline/plantest/compare.py "$RUNNER_TEMP/truth/truth" "buildings/$ID" --out "$RUNNER_TEMP/out/exact"; fi
+        run: |
+          PY=buildings/.venv/bin/python; [ -x "$PY" ] || PY=python3
+          if [ -d "$RUNNER_TEMP/truth/truth" ]; then "$PY" status/pipeline/plantest/compare.py "$RUNNER_TEMP/truth/truth" "buildings/$ID" --out "$RUNNER_TEMP/out/exact"; fi
       - name: The folder for a web server
         run: python3 status/pipeline/showcase.py release "$ID" --out "$RUNNER_TEMP/out/release"
       - name: Report and logs
