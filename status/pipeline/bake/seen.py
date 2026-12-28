@@ -7,18 +7,19 @@ from shapely.geometry import LineString, Polygon
 from shapely.ops import unary_union
 
 STEP, AWAY = 1.5, .35
+CUPBOARD = .35                                                                                  # half its depth; from there on a closet has a lamp (building/interior_fit.py lights())
 SKIP = ("shaft", "elevator", "lift", "balcony", "void", "terrace", "roof")                      # nobody stands there
 OUT = ("balcony", "terrace", "roof")
 SHARE, AREA, MUCH = .01, .3, .02                                                                # worth a question: 1 % of the looks from a room and 0.3 m2; 2 % of all looks of a storey: something fundamental is wrong
 
 
-def eyes(P, role="", roofed=False):
+def eyes(P, role="", done=False):
     """{"rooms": {room: [[x, y, 1 if it is open to the sky], …]}, "closed": outlines of what is closed all around} of a storey's plan, frame B
-    roofed: without the plant areas of a roof, where the shade between the machines is dark beside a floor in the sun"""
+    done (light): without the plant areas of a roof, where the shade between the machines is dark beside a floor in the sun, and without cupboards one cannot step into, which have no lamp"""
     solid = unary_union([LineString([w["a"], w["b"]]).buffer(max(w.get("t") or .1, .05) / 2, cap_style=3) for w in P.get("walls", []) if math.dist(w["a"], w["b"]) > .01] + [Polygon(q["poly"]).buffer(0) for k in ("solids", "elevators", "structures") for q in P.get(k) or [] if len(q.get("poly") or []) > 2])
     E = {}
     for r in P.get("rooms", []):
-        if len(r.get("poly") or []) < 3 or r["kind"].startswith(SKIP) or roofed and r.get("open_air"): continue
+        if len(r.get("poly") or []) < 3 or r["kind"].startswith(SKIP) or done and (r.get("open_air") or r["kind"] == "utility" and Polygon(r["poly"]).buffer(-CUPBOARD).is_empty): continue
         sky = int(bool(r.get("open_air")))
         free = Polygon(r["poly"]).buffer(0).difference(solid.buffer(.02)); a = next((q for q in (free.buffer(-AWAY), free.buffer(-AWAY / 2)) if not q.is_empty), None)
         if a is None: continue
@@ -39,6 +40,6 @@ def asks(R, stage, kinds):
         for (room, what), L in rooms.items():
             at = [[round(sum(f[k]) / 2, 2) for k in "xy"] for f in L]; m2 = sum(f["area"] for f in L); name = {f["material"] for f in L}
             out.append((sum(f["share"] for f in L), dict(id=f"{stage}-{r['level']}-{room}-{what}", level=r["level"], at=at[0], places=[dict(level=r["level"], at=q, what=f"{f['material']}, height {f['z'][0]:.1f} to {f['z'][1]:.1f} m") for q, f in zip(at, L)],
-                what=f"{room}: about {m2:.1f} m2 of wall, floor or ceiling " + ({"hole": "are missing, one looks through them", "open": "are missing, one looks outside there and it is no window", "black": "will be black"}.get(what, "got no light")) + f" ({', '.join(sorted(name))})", assumed="left as it is", sure=.2,
-                answer=f"look at {room} in report/light/{r['level']}_day.jpg and at this place in report/plan-{r['level']}.jpg. Mostly the outer line or a wall of the plan is wrong there: corrections.json; if the plan is right, it is a fault of the program")))
+                what=f"{room}: the whole room is dark, by day or in the evening" if what == "unlit" else f"{room}: about {m2:.1f} m2 of wall, floor or ceiling " + ({"hole": "are missing, one looks through them", "open": "are missing, one looks outside there and it is no window", "black": "will be black"}.get(what, "got no light")) + f" ({', '.join(sorted(name))})", assumed="left as it is", sure=.2,
+                answer=f"there is no lamp and no window: is {room} drawn and named like this on the sheet (report/plan-{r['level']}.jpg)? If not: corrections.json; if it is, a lamp is missing, a fault of the program" if what == "unlit" else f"look at {room} in report/light/{r['level']}_day.jpg and at this place in report/plan-{r['level']}.jpg. Mostly the outer line or a wall of the plan is wrong there: corrections.json; if the plan is right, it is a fault of the program")))
     return [q for _, q in sorted(out, key=lambda q: -q[0])]

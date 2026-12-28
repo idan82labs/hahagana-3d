@@ -210,6 +210,7 @@ class Fit(Light):
             elif r.kind in WET:
                 k = max(1, round(r.poly.area / 2.4)); s.downlights(r.poly.difference(s.solid_all()), k, .45)
             elif r.kind == "utility" and r.poly.area > 3: s.lamp("lamp_linear_120", r.poly.representative_point().coords[0], 0 if np.ptp(np.array(r.poly.bounds)[[0, 2]]) > np.ptp(np.array(r.poly.bounds)[[1, 3]]) else 90, CEIL, 0, ref=r.id)
+            elif r.kind == "utility" and not OWN and not r.poly.buffer(-.35).is_empty: s.downlights(r.poly.difference(s.solid_all()), 1, .3)      # a closet that one can step into (STATUS has none)
             elif r.kind == "mamad" and r.id not in getattr(s, "batten_rooms", set()):
                 for x0, y0, x1, y1 in rect_cover(r.poly):
                     w, h = x1 - x0, y1 - y0; k = max(1, round(w * h / 8))

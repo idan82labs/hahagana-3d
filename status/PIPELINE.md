@@ -143,7 +143,7 @@ What the viewer needs to know besides the models; made by the stage `views` from
 
 `light:seen`, before any light is computed: a thousand looks in all directions from places 1.5 m apart in every room (`rt-bake seen`). Wall, floor or ceiling that is missing, so that one sees the back of the next one or looks outside where no window is, or that
 lies buried in another wall and would be black, becomes a question `seen-…` from 1 % of the looks of a room and 0.3 m2 on; from 2 % of all looks of a storey on the stage stops. `light:look` does the same once more with the
-finished maps: what got less than 2 % of the light usual in its room becomes a question `light-…`. The test visits do not see this: they stand in few places.
+finished maps: what got less than 2 % of the light usual in its room becomes a question `light-…`, and so does a room that as a whole has less than 2 % of the light usual on its storey, by day or in the evening (cupboards less than 70 cm deep excepted). The test visits do not see this: they stand in few places.
 
 ### 3.7 `report/questions.json`
 `[{"id", "level", "what", "at": [x, y]|null, "assumed": …, "sure": 0..1, "answer": "which line in building.json or corrections.json settles it"}]`, most important first.

@@ -1,6 +1,6 @@
 //! `rt-bake seen`: a look around from every room. Shows what no number of the light tells and a visitor notices at once: before anything is computed, walls that are there only from
 //! behind (a hole, the app draws no backs), places where one looks outside and there is no window (open) and walls whose place in the light map counts as buried (black); with the finished maps
-//! (`--bake DIR`) also walls that stayed dark for any other reason.
+//! (`--bake DIR`) also walls that stayed dark for any other reason, and rooms without light.
 use crate::{args::Args, atlas::{self, Atlas}, bake::{self, Stage}, view::Baked};
 use rt_core::{bvh::Ray, material::flag, math::*, par, scene::Scene};
 use serde_json::{json, Value};
@@ -20,10 +20,18 @@ pub struct Fault {
 
 /// Dark: less than this part of what half of the looks from the same room meet, of all light or of the light of the lamps
 const DARK: f32 = 0.02;
-const KINDS: [&str; 4] = ["hole", "open", "black", "dark"];
+/// Unlit: a room where half of the looks meet no more than this part of what they meet in the middle room of the storey. Its walls are not compared with each other, that would be noise against noise
+const UNLIT: f32 = 0.02;
+const KINDS: [&str; 5] = ["hole", "open", "black", "dark", "unlit"];
 
 /// Where somebody stands: the room, the place (world), and whether the room is open to the sky
 pub type Eye = (String, Vec3, bool);
+
+/// (All light, light of the lamps) at a place, at the middle look of its room, in the middle room of the storey
+fn verdict(l: [f32; 2], room: [f32; 2], storey: [f32; 2]) -> Option<&'static str> {
+    if (0..2).any(|i| room[i] <= storey[i] * UNLIT) { return Some("unlit") }
+    (0..2).any(|i| l[i] < room[i] * DARK).then_some("dark")
+}
 
 /// The distance at which a look leaves the closed part of the storey (rings in frame B), and which side of it
 fn leaves(closed: &[Vec<Vec2>], eye: Vec3, d: Vec3) -> Option<(f32, usize)> {
@@ -41,7 +49,7 @@ fn leaves(closed: &[Vec<Vec2>], eye: Vec3, d: Vec3) -> Option<(f32, usize)> {
 }
 
 /// `before`: the cover of the atlas before `hide_buried`; `closed`: the closed part of the storey; `light`: (all light, light of the lamps) at a place of the finished map. Returns the number
-/// of looks, how many of them met a hole, went outside past the windows, met a black and a dark place, and the faults, largest first
+/// of looks, how many of them met a hole, went outside past the windows, met a black or a dark place or stayed in a room without light, and the faults, largest first
 pub fn around(a: &Atlas, before: &[u16], s: &Scene, eyes: &[Eye], closed: &[Vec<Vec2>], looks: u32, light: Option<&(dyn Fn(Vec2) -> [f32; 2] + Sync)>) -> (usize, [usize; KINDS.len()], Vec<Fault>) {
     type Key<'k> = (&'static str, &'k str, u16, [i32; 4]);
     let mut each = par::map(eyes.len(), |e| {
@@ -94,9 +102,13 @@ pub fn around(a: &Atlas, before: &[u16], s: &Scene, eyes: &[Eye], closed: &[Vec<
         let u = usual.entry(room).or_default();
         for l in &e.2 { u[0].push(l.2[0]); u[1].push(l.2[1]) }
     }
-    let usual: BTreeMap<&str, [f32; 2]> = usual.into_iter().map(|(r, u)| (r, u.map(|mut v| { v.sort_by(f32::total_cmp); v.get(v.len() / 2).map_or(0.0, |m| m * DARK) }))).collect();
+    let middle = |mut v: Vec<f32>| { v.sort_by(f32::total_cmp); v.get(v.len() / 2).copied().unwrap_or(0.0) };
+    let usual: BTreeMap<&str, [f32; 2]> = usual.into_iter().map(|(r, u)| (r, u.map(middle))).collect();
+    let storey = [0, 1].map(|i| middle(usual.values().map(|u| u[i]).collect()));
     for e in &mut each {
-        let dark = e.2.iter().filter(|(k, _, l)| (0..2).any(|i| l[i] < usual[k.1][i])).map(|(k, p, _)| (*k, *p));
+        let dark = e.2.iter().filter_map(|((_, room, mat, plane), p, l)| {
+            verdict(*l, usual[room], storey).map(|what| ((what, *room, *mat, if what == "dark" { *plane } else { [0; 4] }), *p))
+        });
         e.1.extend(dark);
     }
     let mut planes: BTreeMap<Key, (usize, Vec3, Vec3)> = BTreeMap::new();
@@ -130,9 +142,9 @@ pub fn seen(args: &Args) -> Result<(), String> {
     let (n, wrong, all) = around(&a, &before, &st.scene, &eyes, &closed, args.or("looks", 1000)?, if maps.is_some() { Some(&read) } else { None });
     let r = |v: f32| (v as f64 * 100.0).round() / 100.0;
     let list: Vec<Value> = all.iter().filter(|f| f.share > 1e-3).map(|f| json!({ "what": f.what, "material": f.material, "room": f.room, "share": (f.share as f64 * 1e4).round() / 1e4, "area": r(f.area), "x": [r(f.lo.x), r(f.hi.x)], "y": [r(f.lo.y), r(f.hi.y)], "z": [r(f.lo.z - z + 1.5), r(f.hi.z - z + 1.5)] })).collect();
-    let [hole, open, black, dark] = wrong.map(|k| k as f64 / n.max(1) as f64);
-    println!("{}: {n} looks from {} places in {} rooms, {:.2} % of them end at a hole, {:.2} % outside without a window, {:.2} % at a buried and {:.2} % at a dark place", a.level, eyes.len(), rooms.as_object().map_or(0, |o| o.len()), hole * 100.0, open * 100.0, black * 100.0, dark * 100.0);
-    let out = json!({ "level": a.level, "places": eyes.len(), "looks": n, "hole": hole, "open": open, "black": black, "dark": dark, "list": list });
+    let [hole, open, black, dark, unlit] = wrong.map(|k| k as f64 / n.max(1) as f64);
+    println!("{}: {n} looks from {} places in {} rooms, {:.2} % of them end at a hole, {:.2} % outside without a window, {:.2} % at a buried and {:.2} % at a dark place, {:.2} % stay in a room without light", a.level, eyes.len(), rooms.as_object().map_or(0, |o| o.len()), hole * 100.0, open * 100.0, black * 100.0, dark * 100.0, unlit * 100.0);
+    let out = json!({ "level": a.level, "places": eyes.len(), "looks": n, "hole": hole, "open": open, "black": black, "dark": dark, "unlit": unlit, "list": list });
     match args.text("o") {
         Some(f) => std::fs::write(f, out.to_string()).map_err(|e| format!("{f}: {e}")),
         None => { println!("{out}"); Ok(()) }
@@ -143,6 +155,14 @@ pub fn seen(args: &Args) -> Result<(), String> {
 mod tests {
     use super::*;
     use rt_core::{material::{Material, MaterialTable}, scene::{BuildOptions, Mesh, SceneBuilder}};
+    #[test]
+    fn rooms_without_light() {
+        let s = [9.0, 3.0];
+        assert!(verdict(s, s, s).is_none() && verdict([0.1, 3.0], s, s) == Some("dark") && verdict([9.0, 0.01], s, s) == Some("dark"));
+        assert!(verdict([0.02, 0.0], [0.02, 0.01], s) == Some("unlit") && verdict([5.0, 0.01], [5.0, 0.01], s) == Some("unlit"), "by day and in the evening");
+        assert!(verdict([5.0, 0.3], [5.0, 0.3], s).is_none(), "the lamps of the room next door shine in");
+        assert!(verdict([0.0; 2], [0.0; 2], [0.0; 2]) == Some("unlit"), "a storey without a lamp");
+    }
     /// a room of 4 x 4 x 3 m: as it should be; with a wall that shows its back; without this wall; with a floor taken for buried; with a floor that got no light
     #[test]
     fn holes_and_black_walls() {

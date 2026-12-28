@@ -178,13 +178,13 @@ def baker(args, log, jobs, name, cap=7200): S.call([program(), *args, "--threads
 def look_round(L, jobs, log, done):
     """looks from every room; done: with the finished light, else what will be missing or black. Open questions, and a stop if there is much of it"""
     import seen
-    stage, kinds = ("light", ("dark",)) if done else ("seen", ("hole", "open", "black")); t, R = LIGHT / "seen", []; roof = {q["id"] for q in json.loads((ROOT / "data/levels.json").read_text())["levels"] if q["role"] == "roof"}; shutil.rmtree(t, ignore_errors=True); t.mkdir(parents=True)
+    stage, kinds = ("light", ("dark", "unlit")) if done else ("seen", ("hole", "open", "black")); t, R = LIGHT / "seen", []; roof = {q["id"] for q in json.loads((ROOT / "data/levels.json").read_text())["levels"] if q["role"] == "roof"}; shutil.rmtree(t, ignore_errors=True); t.mkdir(parents=True)
     for l, v in L:
         E = seen.eyes(json.loads((ROOT / f"data/plan/{l}.json").read_text()), "roof" if l in roof else "", done)
         if not E["rooms"]: continue
         (t / f"{l}.eyes").write_text(json.dumps(E)); baker(["seen", "--level", l, "--variant", v, "--eyes", t / f"{l}.eyes", "--o", t / f"{l}.json", *(["--bake", ROOT / "assets/bake"] if done else [])], log, jobs, f"light:{stage}", 1800); R.append(json.loads((t / f"{l}.json").read_text()))
     Q = seen.asks(R, stage, kinds); S.keep(WORK / stage / "ask.json", Q); shutil.rmtree(t); say = "; ".join(f"{q['level']} {q['what']}" for q in Q[:4])
-    if bad := [r["level"] for r in R if sum(r[k] for k in kinds) > seen.MUCH]: raise Stop(f"walls or floors are {'dark' if done else 'missing or would be black'} in {', '.join(bad)}: {say}", f"the places are in work/{stage}/ask.json; put the plan right in corrections.json (report/index.html shows it), then once more")
+    if bad := [r["level"] for r in R if sum(r[k] for k in kinds if k != "unlit") > seen.MUCH]: raise Stop(f"walls or floors are {'dark' if done else 'missing or would be black'} in {', '.join(bad)}: {say}", f"the places are in work/{stage}/ask.json; put the plan right in corrections.json (report/index.html shows it), then once more")
     with open(log, "a") as h: h.write(f"{sum(r['looks'] for r in R)} looks from {sum(r['places'] for r in R)} places: " + (f"warning, {say}" if Q else "light on all walls, floors and ceilings" if done else "all walls, floors and ceilings are there") + "\n")
 
 
