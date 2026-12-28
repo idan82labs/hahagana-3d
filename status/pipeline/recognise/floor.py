@@ -508,7 +508,7 @@ class Floor:
                 d = np.diff(b["st"])
                 b["module"] = float(np.median(d)) if len(d) else None
                 even = lambda d: np.percentile(np.abs(d - b["module"]), 60) < .12
-                b["strong"] = b["u1"] - b["u0"] > 1.0 and (b["how"] == "solid" and len(b["st"]) >= 2 or b["how"] == "line" and b["n"] >= 2 and len(d) > 1 and .55 < b["module"] < 4.5 and (even(d) or len(d) > 4 and even(d[1:-1]) or b.get("boxes") and (d > .3).mean() > .7 and s.band_box(b).intersection(fat).area < .1 * s.band_box(b).area))      # (posts tell more than their distance: doors stand between them; the last pane at either end is as wide as what is left)
+                b["strong"] = b["u1"] - b["u0"] > 1.0 and (b["how"] == "solid" and len(b["st"]) >= 2 or b["how"] == "line" and b["n"] >= 2 and len(d) > 1 and .55 < b["module"] < 4.5 and (even(d) or (len(d) > 4 and even(d[1:-1]) or b.get("boxes") and (d > .3).mean() > .7) and s.band_box(b).intersection(fat).area < .1 * s.band_box(b).area))      # (posts tell more than their distance: doors stand between them; the last pane at either end is as wide as what is left)
                 if b["strong"] and len(b["st"]) >= 4 and glass.chain_of_dims(b, long):
                     b["strong"], b["how"], b["st"], b["module"], b["dims"] = False, None, np.zeros(0), None, True
             return B
