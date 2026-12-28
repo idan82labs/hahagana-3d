@@ -129,7 +129,7 @@ export function createExposure(gfx) {
   const STEPS = [0, 1.5, 3, 5];
   function ahead(wall) {
     const w = ctx.pipeline.grade.white, c = ctx.camera?.matrixWorld.elements, at = ctx.materials?.lightAt; if (!c || !at || !(w.level >= 0)) return null; const l = Math.max(Math.hypot(c[8], c[10]), .3); let s = 0, n = 0;
-    for (const m of STEPS) { const q = at(w.level, c[12] - c[8] / l * m, c[10] / l * m - c[14]), E = q ? q[0] + q[1] * w.dim : 0; if (E > 1e-6) { s += Math.log2(E); n++; } } return n ? Math.log2(wall / .27) - s / n + self.settings.hall * w.common : null;
+    for (const m of STEPS) { const x = c[12] - c[8] / l * m, y = c[10] / l * m - c[14]; if (m && w.level > (ctx.house?.at.last ?? 99) && !ctx.materials.light.inside(w.level, x, y)) break; /* a room on the roof: behind its wall is the terrace */ const q = at(w.level, x, y), E = q ? q[0] + q[1] * w.dim : 0; if (E > 1e-6) { s += Math.log2(E); n++; } } return n ? Math.log2(wall / .27) - s / n + self.settings.hall * w.common : null;
   }
   function adapt(dt, snap) {
     const S = self.settings, n = indoors(), bias = +ctx.store?.get('ev') || 0, top = ceiling(), key = self.key(self.mean), dark = self.night(self.mean), free = Math.log2(key) - self.mean, open = free + sunny(free); let e0 = open;

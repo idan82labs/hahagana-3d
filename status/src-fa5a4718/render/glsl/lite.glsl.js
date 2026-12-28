@@ -22,7 +22,7 @@ import { ROOM_SEEN, ROOM_QUICK } from './probes.glsl.js';
 import { direct } from '../../core/quality.js';
 
 /** light outside from sky, ground and lamps, the short form (that of QUALITY 0 in uber_light.glsl.js); for corners and for pixels */
-const OUTSIDE = /* glsl */`
+export const OUTSIDE = /* glsl */`
 uniform sampler2D uOutTex; uniform vec4 uOutXf; uniform vec3 uOutCol[3];
 vec4 outdoorMap(vec3 p) { return textureLod(uOutTex, p.xz * uOutXf.xy + uOutXf.zw, 0.); }
 vec3 lampsAt(vec4 m, float h) { return uOutCol[0] * (m.r * uLampB.x * exp(-h * .12)) + uOutCol[1] * (m.g * uLampB.y * exp(-h * .3)) + uOutCol[2] * (m.b * uLampA.z * exp(-h * .15)); }

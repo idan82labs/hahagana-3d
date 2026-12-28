@@ -1,6 +1,6 @@
 // The ground in reflections: not triangles but a picture from straight above. Meshes named `ground/…` are drawn once in their material colours (ALB) and once as
 // heights; the first is then lit into a small HDR picture (uRtGround) whenever sun, lamps or the outer shadow cascade change, so road markings, shadows and
-// pools of lamp light appear in the facade for one texture lookup. Two layers: the whole square and, almost three times as fine, the streets around the building. Without such meshes assets/geo/site_albedo_top.json { file, x0, y0, x1, y1 } (B frame, metres) is used.
+// pools of lamp light appear in the facade for one texture lookup. Two layers: the whole square and, almost three times as fine, the streets around the building.
 import * as THREE from 'three';
 import { G } from '../render/globals.js';
 import { COMMON } from '../render/glsl/common.glsl.js';
@@ -16,11 +16,10 @@ const TOP = /* glsl */`uniform vec4 uTop; in float aMat; in vec4 color; flat out
 export function createGround(ctx, { call, heights, job, middle }) {
   const X0 = middle[0] - SIZE / 2, Z0 = middle[1] - SIZE / 2, { facts, extent: { box, c } } = houseOf(ctx), [sx, sy] = facts.light?.street || c, near = Math.max(128, Math.min(SIZE, Math.max(box[2] - box[0], box[3] - box[1]) + 50)); U.uRtGroundXf.value.set(1 / SIZE, 1 / SIZE, -X0 / SIZE, -Z0 / SIZE);
   const PLACES = [[X0, Z0, SIZE], [sx - near / 2, -sy - near / 2, near]]; // layers of the picture: corner and side (m), in the world. The second holds the streets that one sees in the façades (light.street of building.json, plan metres; here the junction, the zebra crossings and the plaza)
-  const { renderer, assets, pipeline } = ctx, gl = renderer.getContext(), float = !!gl.getExtension('EXT_color_buffer_float'), gfx = pipeline?.gfx, meshes = new Map(), top = new THREE.Scene(), cam = new THREE.Camera(); top.matrixWorldAutoUpdate = false;
-  let N = 0, alb = null, lit = null, dirty = true, band = -1, picture = null, version = 0, done = 0, sig = ''; const bands = () => (ctx.deterministic ? 1 : N > 1024 ? 6 : 3);
+  const { renderer, pipeline } = ctx, gl = renderer.getContext(), float = !!gl.getExtension('EXT_color_buffer_float'), gfx = pipeline?.gfx, meshes = new Map(), top = new THREE.Scene(), cam = new THREE.Camera(); top.matrixWorldAutoUpdate = false;
+  let N = 0, alb = null, lit = null, dirty = true, band = -1, version = 0, done = 0, sig = ''; const bands = () => (ctx.deterministic ? 1 : N > 1024 ? 6 : 3);
   const pass = (name, out) => new THREE.ShaderMaterial({ name: 'rt:' + name, glslVersion: THREE.GLSL3, vertexShader: TOP, fragmentShader: `uniform highp sampler2D uMatTex; uniform highp usampler2D uRtTex; flat in int vMat; in vec3 vCol; in float vY; layout(location=0) out vec4 o; void main() { ${out} }`, uniforms: { uMatTex: G.uMatTex, uRtTex: U.uRtTex, uTop: { value: new THREE.Vector4(X0, Z0, 1 / SIZE, 0) } }, side: THREE.DoubleSide, toneMapped: false });
   const colour = pass('ground-colour', `float relief = vMat < ${PAINT_ROW} ? unpackHalf2x16(texelFetch(uRtTex, ivec2(vMat * 2 + 1, 0), 0).z).x : 1.; o = vec4(sqrt(clamp(texelFetch(uMatTex, ivec2(5, vMat), 0).rgb * vCol, 0., 1.)), .5 + .5 * relief);`), height = pass('ground-height', 'o = vec4(vY, 1., 0., 1.);');
-  const flat = new THREE.MeshBasicMaterial({ toneMapped: false, side: THREE.DoubleSide });
   const full = new THREE.Mesh(new THREE.BufferGeometry()); full.geometry.setDrawRange(0, 3); // no vertex buffers: drawn outside of renderer.render() nobody would upload them
   let light = null;
 
@@ -71,18 +70,11 @@ export function createGround(ctx, { call, heights, job, middle }) {
   });
 
   let due = Infinity; const soon = () => { due = performance.now() + (ctx.deterministic ? 0 : 250); };
-  assets.jsonOpt('assets/geo/site_albedo_top.json').then(async j => { if (!j?.file) return; const map = await assets.tex('assets/geo/' + j.file, { srgb: true, repeat: false }); picture = { ...j, map }; if (!meshes.size) soon(); }).catch(e => ctx.report?.('rt: ground picture', e));
   return {
     zone: { x0: X0, z0: Z0, size: SIZE },
     add(mesh) { const g = mesh.geometry; if (!g?.attributes.aMat || meshes.has(mesh)) return; const m = new THREE.Mesh(g, colour); m.frustumCulled = m.matrixAutoUpdate = m.matrixWorldAutoUpdate = false; if (!meshes.size) pipeline?.ahead?.([m, new THREE.Mesh(g, height)], { flat: true }); meshes.set(mesh, m); top.add(m); soon(); },
-    update() { if (performance.now() < due || !gfx || !gfx.there(/^rt:/)) return; due = Infinity; for (const [s, m] of meshes) { s.updateWorldMatrix(true, false); m.matrixWorld.copy(s.matrixWorld); } job('ground', async () => { if (meshes.size) await capture(); else if (picture) await fromPicture(); }); },
-    restore() { N = 0; if (meshes.size || picture) soon(); }, /** colours changed */ refresh() { if (meshes.size) soon(); },
+    update() { if (performance.now() < due || !gfx || !gfx.there(/^rt:/)) return; due = Infinity; for (const [s, m] of meshes) { s.updateWorldMatrix(true, false); m.matrixWorld.copy(s.matrixWorld); } job('ground', async () => { if (meshes.size) await capture(); }); },
+    restore() { N = 0; if (meshes.size) soon(); }, /** colours changed */ refresh() { if (meshes.size) soon(); },
     get stats() { return { meshes: meshes.size, size: N, lit: done }; },
   };
-  /** no meshes, only a picture of the ground: flat at the level of the street unless data/site/levels.json knows better */
-  async function fromPicture() {
-    const now = ++version; targets(1024); const { x0, y0, x1, y1, map } = picture, q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), flat); flat.map = map; q.frustumCulled = false; const put = ([X, Z, S]) => { const u = x => (x - X) / S * 2 - 1, v = z => (z - Z) / S * 2 - 1; q.position.set((u(x0) + u(x1)) / 2, (v(-y0) + v(-y1)) / 2, 0); q.scale.set((u(x1) - u(x0)) / 2, (v(-y1) - v(-y0)) / 2, 1); q.updateMatrixWorld(true); };
-    const s = new THREE.Scene(); s.add(q); s.matrixWorldAutoUpdate = false; flat.onBeforeCompile = f => { f.fragmentShader = f.fragmentShader.replace('#include <dithering_fragment>', 'gl_FragColor = vec4(sqrt(max(diffuseColor.rgb, 0.)), 1.);'); }; const old = renderer.getRenderTarget(); PLACES.forEach((place, i) => { put(place); renderer.setRenderTarget(alb, i); renderer.setClearColor(0, 0); renderer.clear(true, true, false); renderer.render(s, cam); }); renderer.setRenderTarget(old); light = null;
-    const L = await assets.jsonOpt('data/site/levels.json'), px = new Float32Array(HN * HN * 4); for (let j = 0; j < HN; j++) for (let i = 0; i < HN; i++) { const x = X0 + (i + .5) / HN * SIZE, y = -(Z0 + (j + .5) / HN * SIZE), a = L ? Math.round((x - L.x0) / L.step) : 0, b = L ? Math.round((y - L.y0) / L.step) : 0, z = L ? L.z[b]?.[a] : -.82; if (z !== undefined && z !== null) { px[(j * HN + i) * 4] = z; px[(j * HN + i) * 4 + 1] = 1; } } if (now === version) await field(px, now);
-  }
 }

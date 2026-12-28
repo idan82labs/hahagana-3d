@@ -2,7 +2,7 @@
 // heights that a file gives as absolute are made relative to the floor, and the triangles are sorted at the height of the cutaway, so that one draw range shows
 // the closed floor and another one the open floor.
 import * as THREE from 'three';
-import { named } from '../../render/mat_geometry.js';
+import { named, floats } from '../../render/mat_geometry.js';
 
 const NAME = /^([^/]+)\/(.+)$/, _b = new THREE.Box3();
 /** [{ name, chunk, part, rt, prims, box }] of a GLB scene; prims keep their world transform in `matrixWorld` */
@@ -15,8 +15,6 @@ export function nodesOf(scene) {
   });
   return [...map.values()];
 }
-/** true when the heights of a floor's nodes are absolute (ground, roof, façade parts) and not relative to its finished floor */
-export const isAbsolute = (nodes, ffl) => ffl > 3 && Math.max(...nodes.map(n => n.box.max.y)) > ffl;
 
 /** one root with one named node that holds all `prims`: input of materials.prepare */
 export function bundle(name, prims, { shift = 0, rt } = {}) {
@@ -43,15 +41,15 @@ export const indexCount = p => (p.geometry.index ? p.geometry.index.count : p.ge
 
 /**
  * The light volume of the interiors is read per vertex: edges longer than `max` metres are cut in the middle, again and again, where inside(x, y) says that the middle lies in a room. The edge decides and not the triangle,
- * so neighbours stay closed. Triangles with a baked light map (uv1) stay whole. In place, for a geometry of a loaded GLB in metres, before its triangles are counted: materials.prepare must then get `refined: true`
+ * so neighbours stay closed. Triangles with a baked light map (uv1) stay whole. An edge that runs past a corner of the room has its middle outside and pieces inside: the cuts beside it would never end, so they do after 20. In place, for a geometry of a loaded GLB in metres, before its triangles are counted: materials.prepare must then get `refined: true`
  */
 export function cutLong(g, max, inside) {
-  const A = g.attributes.position, uv1 = g.attributes.uv1, n0 = A.count, m2 = max * max, X = [], from = [], mid = new Map(), keep = [], todo = [], I = g.index ? g.index.array : Uint32Array.from({ length: n0 }, (_, i) => i), baked = v => uv1 && uv1.getX(v) < .9999;
-  const at = (v, c) => (v < n0 ? A.getComponent(v, c) : X[(v - n0) * 3 + c]), long = (a, b) => { let l = 0; for (let c = 0; c < 3; c++) l += (at(a, c) - at(b, c)) ** 2; return l > m2 && inside((at(a, 0) + at(b, 0)) / 2, -(at(a, 2) + at(b, 2)) / 2) ? l : 0; };
+  const A = g.attributes.position, uv1 = g.attributes.uv1, n0 = A.count, m2 = max * max, X = [], from = [], mid = new Map(), cuts = [], keep = [], todo = [], I = g.index ? g.index.array : Uint32Array.from({ length: n0 }, (_, i) => i), baked = v => uv1 && uv1.getX(v) < .9999;
+  const at = (v, c) => (v < n0 ? A.getComponent(v, c) : X[(v - n0) * 3 + c]), cut = v => (v < n0 ? 0 : cuts[v - n0]), long = (a, b) => { let l = 0; if (cut(a) > 19 || cut(b) > 19) return 0; for (let c = 0; c < 3; c++) l += (at(a, c) - at(b, c)) ** 2; return l > m2 && inside((at(a, 0) + at(b, 0)) / 2, -(at(a, 2) + at(b, 2)) / 2) ? l : 0; };
   for (let i = 0; i < I.length; i += 3) (baked(I[i]) || baked(I[i + 1]) || baked(I[i + 2]) || !(long(I[i], I[i + 1]) || long(I[i + 1], I[i + 2]) || long(I[i + 2], I[i])) ? keep : todo).push(I[i], I[i + 1], I[i + 2]); if (!todo.length) return 0;
   while (todo.length) {
     const c = todo.pop(), b = todo.pop(), a = todo.pop(), ab = long(a, b), bc = long(b, c), ca = long(c, a), l = Math.max(ab, bc, ca); if (!l) { keep.push(a, b, c); continue; }
-    const [p, q, r] = l === ab ? [a, b, c] : l === bc ? [b, c, a] : [c, a, b], key = Math.min(p, q) * 67108864 + Math.max(p, q); let m = mid.get(key); if (m === undefined) { m = n0 + from.length / 2; const x = [0, 1, 2].map(k => Math.fround((at(p, k) + at(q, k)) / 2)); from.push(p, q); X.push(...x); mid.set(key, m); } todo.push(p, m, r, m, q, r);
+    const [p, q, r] = l === ab ? [a, b, c] : l === bc ? [b, c, a] : [c, a, b], key = Math.min(p, q) * 67108864 + Math.max(p, q); let m = mid.get(key); if (m === undefined) { m = n0 + from.length / 2; const x = [0, 1, 2].map(k => Math.fround((at(p, k) + at(q, k)) / 2)); from.push(p, q); X.push(...x); cuts.push(1 + Math.max(cut(p), cut(q))); mid.set(key, m); } todo.push(p, m, r, m, q, r);
   }
   const n = n0 + from.length / 2; for (const [k, a] of Object.entries(g.attributes)) {
     const s = a.itemSize, src = a.isInterleavedBufferAttribute ? a.data : null, step = src ? src.stride : s, first = src ? a.offset : 0, D = src ? src.array : a.array, B = new D.constructor(n * s), id = /office|mat/i.test(k), whole = !(B instanceof Float32Array); for (let i = 0; i < n0; i++) for (let c = 0; c < s; c++) B[i * s + c] = D[i * step + first + c];
@@ -138,13 +136,14 @@ export function cutGeometry(g, h, { caps = 0, top = Infinity } = {}) {
   for (let i = caps, t = caps / 3; i < N; i += 3, t++) if (side[t] === 0) { J[l++] = I[i]; J[l++] = I[i + 1]; J[l++] = I[i + 2]; } else if (side[t] === 1) { J[u++] = I[i]; J[u++] = I[i + 1]; J[u++] = I[i + 2]; }
   J.set(lowX, l); J.set(highX, u); g.setIndex(new THREE.BufferAttribute(J, 1)); return { caps, open };
 }
-/** appends interpolated vertices add = [a, b, t …] to every attribute; ids (material, office) are taken from a */
+/** appends interpolated vertices add = [a, b, t …] to every attribute. The ids (material, office, the mark "in a room") are those of the nearer corner: a wall that runs through the line of the glass has one corner in the room and one in the open air, and a cut close to the outer one must not take that along into the room.
+ *  The 4th number of a normal are bits, where a corner can be seen from (phones, render/mat_geometry.js): from a, which has those of all its triangles */
 function extend(g, add) {
   const m = add.length / 3, done = new Set();
-  const grow = (A, s, mix) => { const n = A.length / s, B = new A.constructor(A.length + m * s); B.set(A); const f = A.BYTES_PER_ELEMENT === 4 && A instanceof Float32Array; for (let i = 0; i < m; i++) { const a = add[i * 3] * s, b = add[i * 3 + 1] * s, t = add[i * 3 + 2], o = (n + i) * s; for (let c = 0; c < s; c++) { const v = mix ? A[a + c] + (A[b + c] - A[a + c]) * t : A[a + c]; B[o + c] = f ? v : Math.round(v); } } return B; };
+  const grow = (A, s, mix, bits = -1) => { const n = A.length / s, B = new A.constructor(A.length + m * s); B.set(A); const f = A.BYTES_PER_ELEMENT === 4 && A instanceof Float32Array; for (let i = 0; i < m; i++) { const a = add[i * 3] * s, b = add[i * 3 + 1] * s, t = add[i * 3 + 2], o = (n + i) * s; for (let c = 0; c < s; c++) { const v = !mix ? A[(t > .5 ? b : a) + c] : c === bits ? A[a + c] : A[a + c] + (A[b + c] - A[a + c]) * t; B[o + c] = f ? v : Math.round(v); } } return B; };
   for (const [name, a] of Object.entries({ ...g.attributes })) {
     if (a.isInterleavedBufferAttribute) { const d = a.data; if (!done.has(d)) { done.add(d); d.array = grow(d.array, d.stride, false); d.count = d.array.length / d.stride; } a.data = d; continue; }
-    const q = new THREE.BufferAttribute(grow(a.array, a.itemSize, name !== 'aPane'), a.itemSize, a.normalized); if (a.onUploadCallback) q.onUploadCallback = a.onUploadCallback; g.setAttribute(name, q);
+    const q = new THREE.BufferAttribute(grow(a.array, a.itemSize, name !== 'aPane', name === 'normal' ? 3 : -1), a.itemSize, a.normalized); if (a.onUploadCallback) q.onUploadCallback = a.onUploadCallback; g.setAttribute(name, q);
   }
 }
 /** undersides of the slabs only show in the exploded view: they get the light of the open air instead of that of the room below them (which has its own ceiling). wells: boxes [x0, x1, y0, y1] of the stairs, there one looks at the slab from inside */
@@ -158,6 +157,47 @@ export function openUndersides(g, wells = []) {
   }
   return n;
 }
+/** drops the corners that the index does not use, into a geometry of its own */
+export function compact(g) {
+  const I = g.index.array, n = g.attributes.position.count, map = new Int32Array(n).fill(-1); let m = 0; for (const i of I) if (map[i] < 0) map[i] = m++; if (m === n) return g; const J = m > 65535 ? new Uint32Array(I.length) : new Uint16Array(I.length); for (let i = 0; i < I.length; i++) J[i] = map[I[i]];
+  const pick = (A, s) => { const B = new A.constructor(m * s); for (let i = 0; i < n; i++) if (map[i] >= 0) for (let c = 0; c < s; c++) B[map[i] * s + c] = A[i * s + c]; return B; }, q = new THREE.BufferGeometry(); let ib = null;
+  for (const [k, a] of Object.entries(g.attributes)) { if (a.isInterleavedBufferAttribute) { ib ??= new THREE.InterleavedBuffer(pick(a.data.array, a.data.stride), a.data.stride); q.setAttribute(k, new THREE.InterleavedBufferAttribute(ib, a.itemSize, a.offset, a.normalized)); } else q.setAttribute(k, new THREE.BufferAttribute(pick(a.array, a.itemSize), a.itemSize, a.normalized)); } q.setIndex(new THREE.BufferAttribute(J, 1)); return q;
+}
+/** a mesh in two: the triangles whose middle lies in one of the boxes [x0, x1, y0, y1] of the plan, and the rest; null where there is none of it */
+export function halves(p, boxes, slack = .1) {
+  const g = p.geometry, I = g.index?.array, v = new THREE.Vector3(), J = [[], []]; if (!I) return [null, p]; const F = floats(g.attributes.position, 3), P = new Float32Array(F.length); for (let i = 0; i < F.length; i += 3) v.fromArray(F, i).applyMatrix4(p.matrixWorld).toArray(P, i);
+  for (let t = 0; t < I.length; t += 3) { const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3, x = (P[a] + P[b] + P[c]) / 3, y = -(P[a + 2] + P[b + 2] + P[c + 2]) / 3; J[boxes.some(w => x > w[0] - slack && x < w[1] + slack && y > w[2] - slack && y < w[3] + slack) ? 0 : 1].push(I[t], I[t + 1], I[t + 2]); }
+  if (!J[0].length || !J[1].length) return J[0].length ? [p, null] : [null, p];
+  return J.map(j => { const q = new THREE.BufferGeometry(); Object.assign(q.attributes, g.attributes); q.setIndex(new THREE.BufferAttribute(new I.constructor(j), 1)); const m = new THREE.Mesh(compact(q), p.material); m.matrixWorld.copy(p.matrixWorld); return m; });
+}
+/**
+ * A storey of open air with houses on it (the roof): what belongs to their rooms gets the light of rooms and everything else that of the sky, so the two have to be meshes of their own. prims: the solid meshes of one model;
+ * rooms: housed() of mat_light.js; shift: from their heights to those above the floor; high: up to where a room reaches at most, m. A triangle belongs to a room when more of its places have the room 12 cm before them
+ * than the open air (one that has neither, in a joint or a reveal: when the room is nearer) and when it is below the ceiling: the lowest face above the heads that covers half of the room. In steps; returns Map(mesh -> [its part in the rooms, the rest], null where there is none of it)
+ */
+export function* apart(prims, rooms, shift, high) {
+  const v = new THREE.Vector3(), size = rooms.list.map(p => Math.abs(p.reduce((s, a, i) => { const b = p[(i + 1) % p.length]; return s + a[0] * b[1] - b[0] * a[1]; }, 0)) / 2), over = rooms.list.map(() => new Map()), all = [], out = new Map(), WALL = 126, near = (x0, x1, y0, y1) => rooms.box.some(b => x1 > b[0] - .4 && x0 < b[1] + .4 && y1 > b[2] - .4 && y0 < b[3] + .4); let k = 0;
+  const room = (x, y) => { const r = rooms.at(x, y); return r >= 0 ? r + 1 : rooms(x, y) ? WALL : 0; }, places = n => { const q = []; for (let i = 0; i < n; i++) for (let j = 0; j < n - i; j++) for (const d of j < n - i - 1 ? [1, 2] : [1]) q.push([(i + d / 3) / n, (j + d / 3) / n, 1 - (i + j + d / 3 * 2) / n]); return q; }, SPOTS = [places(1), places(3), places(7)]; /* the middles of 1, 9 and 49 equal parts of a triangle */
+  /** the room that is nearer to (x, y) than the open air, 0: none within 30 cm */ const beside = (x, y) => { for (let d = .06; d < .31; d += .06) { let n = 0, r = 0; for (let w = 0; w < 8; w++) { const u = x + Math.cos(w * Math.PI / 4) * d, v = y + Math.sin(w * Math.PI / 4) * d, q = rooms.at(u, v); if (q >= 0) { n++; r = q + 1; } else if (rooms.open(u, v)) n--; } if (n) return n > 0 ? r : 0; } return 0; };
+  for (const p of prims) {
+    const g = p.geometry; if (!g.boundingBox) g.computeBoundingBox(); _b.copy(g.boundingBox).applyMatrix4(p.matrixWorld); if (!near(_b.min.x, _b.max.x, -_b.max.z, -_b.min.z)) { out.set(p, [null, p]); continue; }
+    const F = floats(g.attributes.position, 3), n = F.length / 3, P = new Float32Array(F.length), I = g.index ? g.index.array : Uint32Array.from({ length: n }, (_, i) => i), of = new Uint8Array(I.length / 3) /* number of its room + 1 */, H = new Float32Array(I.length / 3); for (let i = 0; i < F.length; i += 3) v.fromArray(F, i).applyMatrix4(p.matrixWorld).toArray(P, i); yield;
+    for (let t = 0; t < of.length; t++) {
+      if (!(++k & 4095)) yield; const a = I[t * 3] * 3, b = I[t * 3 + 1] * 3, c = I[t * 3 + 2] * 3, x = (P[a] + P[b] + P[c]) / 3, y = (P[a + 1] + P[b + 1] + P[c + 1]) / 3 + shift, z = (P[a + 2] + P[b + 2] + P[c + 2]) / 3; if (!near(Math.min(P[a], P[b], P[c]), Math.max(P[a], P[b], P[c]), -Math.max(P[a + 2], P[b + 2], P[c + 2]), -Math.min(P[a + 2], P[b + 2], P[c + 2]))) continue;
+      const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], wx = P[c] - P[a], wy = P[c + 1] - P[a + 1], wz = P[c + 2] - P[a + 2], l = Math.hypot(uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx) || 1, nx = (uy * wz - uz * wy) / l, ny = (uz * wx - ux * wz) / l, nz = (ux * wy - uy * wx) / l;
+      let r = 0, m = 0; for (const [i, j, q] of SPOTS[l > 1 ? 2 : l > .02 ? 1 : 0]) { const X = P[a] * i + P[b] * j + P[c] * q + nx * .12, Y = -(P[a + 2] * i + P[b + 2] * j + P[c + 2] * q + nz * .12), at = room(X, Y); if (at) { m++; if (!r || r === WALL) r = at; } else if (rooms.open(X, Y)) m--; }
+      if (!r && !m && (r = beside((Math.min(P[a], P[b], P[c]) + Math.max(P[a], P[b], P[c])) / 2, -(Math.min(P[a + 2], P[b + 2], P[c + 2]) + Math.max(P[a + 2], P[b + 2], P[c + 2])) / 2))) m = 1; /* from the middle of its box: both halves of a rectangle have the same */ if (!r || m < 1) continue;
+      of[t] = r; H[t] = Math.abs(ny) > .5 ? y + ny * .12 : Math.min(P[a + 1], P[b + 1], P[c + 1]) + shift + .02 /* a wall that begins below the ceiling and ends above it */; if (ny < -.9 && y > 1.8 && y < high + 1 && r < WALL) { const h = Math.round(y * 20); over[r - 1].set(h, (over[r - 1].get(h) || 0) + l / 2); }
+    }
+    all.push([p, I, of, H]); yield;
+  }
+  const top = [0, ...rooms.list.map((_, r) => { const c = [...over[r]].filter(([, a]) => a > size[r] / 2).map(([h]) => h / 20 + .08); return c.length ? Math.min(...c) : high; })]; top[WALL] = high;
+  for (const [p, I, of, H] of all) {
+    const J = [[], []]; for (let t = 0; t < of.length; t++) J[of[t] && H[t] < top[of[t]] ? 0 : 1].push(I[t * 3], I[t * 3 + 1], I[t * 3 + 2]); yield; if (!J[0].length || !J[1].length) { out.set(p, J[0].length ? [p, null] : [null, p]); continue; }
+    const two = []; for (const j of J) { const g = new THREE.BufferGeometry(); Object.assign(g.attributes, p.geometry.attributes); g.setIndex(new THREE.BufferAttribute(new I.constructor(j), 1)); const m = new THREE.Mesh(j.length > I.length * .95 ? g : compact(g), p.material); m.matrixWorld.copy(p.matrixWorld); two.push(m); yield; } out.set(p, two);
+  }
+  return out;
+}
 /** same buffers, own draw range */
 export function shareGeometry(g) { const q = new THREE.BufferGeometry(); Object.assign(q.attributes, g.attributes); q.index = g.index; q.boundingBox = g.boundingBox; q.boundingSphere = g.boundingSphere; q.userData = g.userData; return q; }
 
@@ -169,6 +209,22 @@ export function tagOffices(g, find) {
 }
 
 // what is too thin or too small to be seen from the street: seals, joints, skirting, handrails and lift gear in the cores, goods on the shelves
+/** Phones: panes in one plane with a joint between them no wider than `most` m are made to meet in its middle, and at the seams to the storeys below and above. From nearby nobody sees that, for the seal lies in the joint and a bar in front of it. But the model for the
+ *  distance has no seals, and single pixels, others in every picture, would look through the gap into the dark room */
+export function closeJoints(g, seams = [], most = .06) {
+  const P = g.attributes.position.array, N = g.attributes.normal.array, I = g.index.array, f = 1 / (N instanceof Int8Array ? 127 : 32767), step = g.attributes.normal.itemSize, up = Int32Array.from({ length: P.length / 3 }, (_, i) => i), root = i => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; }, panes = new Map(), planes = new Map(), OPEN = 5e-4 /* m: they do not meet yet */, OVER = 2e-4 /* m: a hair more, for two edges with other corners never fit exactly */;
+  for (let i = 0; i < I.length; i += 3) { const r = root(I[i]); up[root(I[i + 1])] = r; up[root(I[i + 2])] = r; }
+  for (const v of new Set(I)) {
+    const r = root(v), nx = N[v * step] * f, nz = N[v * step + 2] * f; if (Math.hypot(nx, nz) < .99) continue; let p = panes.get(r); if (!p) { panes.set(r, p = { nx, nz, a: [Infinity, Infinity], b: [-Infinity, -Infinity], v: [] }); const k = [nx * 50, nz * 50, (P[v * 3] * nx + P[v * 3 + 2] * nz) * 200].map(Math.round).join(); if (!planes.has(k)) planes.set(k, []); planes.get(k).push(p); }
+    const q = [P[v * 3] * p.nz - P[v * 3 + 2] * p.nx, P[v * 3 + 1]]; p.v.push([v, q]); for (let k = 0; k < 2; k++) { p.a[k] = Math.min(p.a[k], q[k]); p.b[k] = Math.max(p.b[k], q[k]); } // along the wall, and up
+  }
+  let n = 0; for (const p of panes.values()) { p.A = [...p.a]; p.B = [...p.b]; for (const h of seams) { if (Math.abs(p.a[1] - h) < most) p.A[1] = h - OVER; if (Math.abs(p.b[1] - h) < most) p.B[1] = h + OVER; } }
+  for (const l of planes.values()) for (const p of l) for (const q of l) for (let k = 0; k < 2; k++) { // q comes after p, along the wall or upwards
+    const gap = q.a[k] - p.b[k], o = 1 - k; if (gap > OPEN && gap < most && Math.min(p.b[o], q.b[o]) - Math.max(p.a[o], q.a[o]) > .5 * Math.min(p.b[o] - p.a[o], q.b[o] - q.a[o])) { p.B[k] = p.b[k] + gap / 2 + OVER; q.A[k] = q.a[k] - gap / 2 - OVER; n++; } }
+  for (const p of panes.values()) for (const [v, q] of p.v) { const [s, y] = [0, 1].map(k => (q[k] - p.a[k] < .002 ? p.A[k] - q[k] : p.b[k] - q[k] < .002 ? p.B[k] - q[k] : 0)); P[v * 3] += s * p.nz; P[v * 3 + 2] -= s * p.nx; P[v * 3 + 1] += y; }
+  return n;
+}
+
 const THIN = /^(\w+_gasket|\w+_joint(_\w+)?|skirting)$/, GEAR = /^(handrail_steel|steel_\w+|metal_\w+|plastic_\w+|rubber_\w+|elevator_steel|alu_\w+|gold_brushed)$/, GOODS = /^(bld_(label|bread|wicker|glass_\w+)|ceramic_\w+)$/;
 const FINE = { // kind of the file -> part of the node -> materials
   facade: { frames: /^(handrail_steel|steel_galv|alu_silver)$/ },
