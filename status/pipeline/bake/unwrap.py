@@ -63,7 +63,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib")); import roo
 from root import HOME, OWN, ROOT
 
 cv2.setNumThreads(1); warnings.filterwarnings("ignore", category=RuntimeWarning, module="shapely")
-VERSION = NEWEST = 5 if OWN else 6            # raise it when the result changes. New ids need new light: in the project a level keeps the version of its atlas, the copy for a new bake (--out) gets the newest
+VERSION = NEWEST = 5 if OWN else 7            # raise it when the result changes. New ids need new light: in the project a level keeps the version of its atlas, the copy for a new bake (--out) gets the newest
 SIZE, CELL = 2048, 4
 STOREYS = {l["id"]: l for l in house.levels()}
 DRAWN = [l for l in STOREYS.values() if l["plan"] == l["id"]]                  # the others show the maps of the storey whose plan they use
@@ -461,7 +461,7 @@ def edges(S, charts, strict, apart):
         n, u, v = S.dirs[k]; h = VV @ n; h0, h1 = np.minimum.reduceat(h, st), np.maximum.reduceat(h, st); P = np.c_[VV @ u, VV @ v]; q, t = STRtree([charts[x].region for x in ks]).query(shapely.points(np.c_[S.mid[rest] @ u, S.mid[rest] @ v]), predicate="dwithin", distance=.012); lo, hi, fit = (np.array(z) for z in zip(*[(charts[x].layers[-1][0], charts[x].layers[0][0], S.fit[charts[x].main]) for x in ks]))
         m = (h0[q] > lo[t] - EDGE) & (h1[q] < hi[t] + EDGE) & (fit[t] == S.fit[rest[q]]); q, t = q[m], t[m]
         if not len(q): continue
-        near = np.array([mitre(charts[x].region, .03) for x in ks], object); shapely.prepare(near); m = shapely.covers(near[t], whole(shapely.multipoints(shapely.points(P), indices=own))[q]); q, t = q[m], t[m]      # all of it, else the light of other charts would show
+        near = np.array([mitre(charts[x].region, .03 if OWN else .065) for x in ks], object); shapely.prepare(near); m = shapely.covers(near[t], whole(shapely.multipoints(shapely.points(P), indices=own))[q]); q, t = q[m], t[m]      # all of it, else the light of other charts would show
         for a, b, w in zip(q, t, 1 - S.n[rest[q]] @ n + np.abs((h0 + h1)[q] / 2 - hi[t]) * 4):
             if w < best[a] - 1e-9: best[a], who[a] = w, ks[b]
     for a in np.where(who >= 0)[0]: charts[who[a]].edges.append(int(rest[a]))

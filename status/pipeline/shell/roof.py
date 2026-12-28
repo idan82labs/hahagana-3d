@@ -322,17 +322,23 @@ class Roof:
         if wd: it["wd"] = [round(float(q), 4) for q in wd]
         s.items.append({**it, "v": len(s.items) % 8, "office": 0, "part": part, **({"ref": ref} if ref else {})})
 
-    def lamp(s, c, z, size, mat, rot, kind, dirn=None):
+    def lamp(s, c, z, size, mat, rot, kind, dirn=None, area=None):
         e = LIB[mat]["emit"]; r = [int(e["color"][i:i + 2], 16) / 255 for i in (1, 3, 5)]; lin = [v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4 for v in r]; lum = .2126 * lin[0] + .7152 * lin[1] + .0722 * lin[2]
-        s.lamps.append({"office": 0, "c": [round(float(c[0]), 3), round(float(c[1]), 3), round(float(z), 3)], "size": [round(float(v), 3) for v in size], "rot": round(float(rot) % 360, 2), "klm": round(math.pi * e["knits"] * size[0] * size[1] * lum, 3), "color": e["color"], "kind": kind, **({"dir": [round(float(v), 4) for v in dirn]} if dirn is not None else {})})
+        s.lamps.append({"office": 0, "c": [round(float(c[0]), 3), round(float(c[1]), 3), round(float(z), 3)], "size": [round(float(v), 3) for v in size], "rot": round(float(rot) % 360, 2), "klm": round(math.pi * e["knits"] * (area or size[0] * size[1]) * lum, 3), "color": e["color"], "kind": kind, **({"dir": [round(float(v), 4) for v in dirn]} if dirn is not None else {})})
 
     def wall_lamps(s):
-        """flat lamp beside every door of a head house, shining down"""
-        T, D = s.g.part("trim"), s.g.part("led")
-        for c, e, d in s.doors:
-            x = d["s1"] + .35 if d["s1"] + .6 < e.L else d["s0"] - .35
-            if not .15 < x < e.L - .15: continue
-            q = e.xy(x, -.05); a = math.degrees(math.atan2(e.t[1], e.t[0])); s.g.box(T, (*q, 2.08), (.14, .10, .16), "alu_dark", a, .004); v = [(*e.xy(x + i * .05, -.05 + j * .032), 2.078 + s.z0) for i, j in ((-1, -1), (-1, 1), (1, 1), (1, -1))]; D.quad("led_warm", *(v if np.cross(np.subtract(v[1], v[0]), np.subtract(v[2], v[0]))[2] < 0 else v[::-1])); s.lamp(q, 2.077, (.10, .064), "led_warm", a, "wall lamp")
+        """flat lamps on the walls of the head houses, shining down: beside every door, and every three metres where a wall stands at the terrace"""
+        T, D = s.g.part("trim"), s.g.part("led"); open_ = mit(s.terr, .3)
+        for e, doors in [(Run(f), f["doors"]) for h in s.H for f in h["facade"]]:
+            at = [x for x in (d["s1"] + .35 if d["s1"] + .6 < e.L else d["s0"] - .35 for d in doors) if .15 < x < e.L - .15]; n = max(1, round(e.L / 3))
+            at += [x for x in (e.L * (i + .5) / n for i in range(n)) if e.L > 1.6 and open_.contains(Point(*e.xy(x, -.6))) and all(abs(x - q) > 1.5 for q in at) and not any(d["s0"] - .3 < x < d["s1"] + .3 for d in doors)]
+            for x in at:
+                q = e.xy(x, -.05); a = math.degrees(math.atan2(e.t[1], e.t[0])); s.g.box(T, (*q, 2.08), (.14, .10, .16), "alu_dark", a, .004); v = [(*e.xy(x + i * .05, -.05 + j * .032), 2.078 + s.z0) for i, j in ((-1, -1), (-1, 1), (1, 1), (1, -1))]; D.quad("spot_warm", *(v if np.cross(np.subtract(v[1], v[0]), np.subtract(v[2], v[0]))[2] < 0 else v[::-1])); s.lamp(q, 2.077, (.10, .064), "spot_warm", a, "wall lamp")
+
+    def bulbs(s, c, rot, r=.045):
+        """ring of bulbs on a cable under the eight ribs of a parasol, one at every rib and one between"""
+        g = s.g; T, D = g.part("trim"), g.part("led"); P = [(float(c[0] + k * math.cos(a)), float(c[1] + k * math.sin(a)), z) for i in range(16) for a in [math.radians(rot + 22.5 * (i + 1))] for k, z in [((.97, 2.24) if i % 2 else (1.05, 2.27))]]; g.tube(T, P + P[:1], .004, "rubber_black", 4)
+        for q in P: g.bulb(T, D, q, r); s.lamp(q, q[2] - .05 - r, (2 * r, 2 * r), "bulb_festoon", 0, "bulb", None, 4 * math.pi * r * r)
 
     def furnish(s):
         """terrace: planting along the balustrades, a long table under parasols, a group to sit in"""
@@ -354,9 +360,9 @@ class Roof:
             else: x0 = L / 2
             while x0 < L - 1.4:                                          # a table wherever there is room, the ways from the doors stay open
                 y = next((y for y in (mid, mid - .3, mid + .3, mid - .6, mid + .6) if put("roof_dining_set", x0, y, 0, (1.35, 1.12))), None)
-                if y is not None: s.add("parasol_white", T(x0, y), 0, an + 22); x0 += 3.2
+                if y is not None: s.add("parasol_white", T(x0, y), 0, an + 22); s.bulbs(T(x0, y), an + 22); x0 += 3.2
                 x0 += .2
-            for x, y in ((.45, side), (L - .45, side)): put("bollard_light", x, y, 0 if side < W / 2 else 180, (.1, .1), part="lights") and s.lamp(T(x, y), .62, (.075, .07), "led_warm", an, "bollard_light", n * (1 if side < W / 2 else -1) @ np.eye(2, 3))
+            for x, y in ((.45, side), (L - .45, side)): put("bollard_light", x, y, 0 if side < W / 2 else 180, (.1, .1), part="lights") and s.lamp(T(x, y), .62, (.075, .07), "led_warm", an, "bollard_light", n * (1 if side < W / 2 else -1) @ np.eye(2, 3), .0437)
 
     def proxy(s):
         """coarse stand-in for the ray tracer"""
