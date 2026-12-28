@@ -20,7 +20,7 @@ export function fill(gl, target, bytes, pieces) {
 /** one array into a buffer that is there already, in pieces: as many per picture as core/brake.js lets through while the model is on show. Nobody may draw from it before the promise is kept */
 export async function pour(gl, target, b, offset, A) {
   for (let k = 0, n = Math.floor(PIECE / A.BYTES_PER_ELEMENT); k < A.length; k += n) {
-    const q = A.length > n ? A.subarray(k, k + n) : A, w = flow.room(q.byteLength); if (w) await w; const vao = gl.getParameter(gl.VERTEX_ARRAY_BINDING); if (vao) gl.bindVertexArray(null); gl.bindBuffer(target, b); gl.bufferSubData(target, offset + k * A.BYTES_PER_ELEMENT, q); gl.bindBuffer(target, null); if (vao) gl.bindVertexArray(vao);
+    const q = A.length > n ? A.subarray(k, k + n) : A, w = flow.room(q.byteLength, true); if (w) await w; const vao = gl.getParameter(gl.VERTEX_ARRAY_BINDING); if (vao) gl.bindVertexArray(null); gl.bindBuffer(target, b); gl.bufferSubData(target, offset + k * A.BYTES_PER_ELEMENT, q); gl.bindBuffer(target, null); if (vao) gl.bindVertexArray(vao);
   }
 }
 /** 2 bytes each where that is enough */ const narrow = A => { if (!(A instanceof Uint32Array)) return A; let top = 0; for (let i = 0; i < A.length; i++) if (A[i] > top) top = A[i]; return top < 65535 ? Uint16Array.from(A) : A; };
