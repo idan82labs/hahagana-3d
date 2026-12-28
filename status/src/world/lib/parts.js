@@ -15,8 +15,6 @@ export function nodesOf(scene) {
   });
   return [...map.values()];
 }
-/** true when the heights of a floor's nodes are absolute (ground, roof, façade parts) and not relative to its finished floor */
-export const isAbsolute = (nodes, ffl) => ffl > 3 && Math.max(...nodes.map(n => n.box.max.y)) > ffl;
 
 /** one root with one named node that holds all `prims`: input of materials.prepare */
 export function bundle(name, prims, { shift = 0, rt } = {}) {

@@ -106,7 +106,7 @@ Glass ids (special shader): `glass_facade glass_spandrel glass_retail glass_balu
 `{ "asset":"assets/plants/olive_a.glb", "items":[[x,y,z,rotDeg,scale,variant],…] }` (B frame).
 
 ## 4. GLB conventions
-- glTF 2.0 binary, world = section 1, real metres. **Architecture per floor is authored relative to its FFL (z=0)** and placed by the runtime; ground, roof, site and full-height façade trims are absolute.
+- glTF 2.0 binary, world = section 1, real metres. **Architecture per floor is authored relative to its FFL (z=0)** and placed by the runtime; ground, roof, site and full-height façade trims are absolute. The viewer and the light baker go by the kind of the file and the role of the storey, never by the heights in it: the handrails of a floor may end above the next one.
 - Node name `<chunk>/<part>`: chunks `L00…L11`, `facade_typ`, `ground`, `site`, … ; parts `floor, slab, walls, ceiling, lights, doors, core, stairs, glass, frames, trim, led, signs`. The app hides/offsets parts by name (cutaway = hide `ceiling`,`lights`, everything above).
 - One primitive per material, **material name = material id** (no textures inside architecture GLBs).
 - `TEXCOORD_0` in metres (1 uv = 1 m; walls: u along, v = height; floors: u=x, v=y). `TEXCOORD_1` = lightmap UV (written by the bake step). `COLOR_0` (optional, linear): rgb = tint multiplier, a = ambient occlusion.

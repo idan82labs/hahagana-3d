@@ -187,7 +187,7 @@ if (process.argv.length > 2) {
   const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js'); globalThis.self ??= globalThis;
   for (const f of process.argv.slice(2)) await test(`${f.split('/').pop()}`, async () => {
     const b = fs.readFileSync(f), scene = (await new GLTFLoader().parseAsync(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), '')).scene, nodes = P.nodesOf(scene), res = [];
-    for (const q of nodes) { const abs = P.isAbsolute([q], 44.9), root = P.bundle(q.name, q.prims, { shift: abs ? -44.9 : 0 }); root.updateMatrixWorld(true); const t0 = performance.now(), g = merged(q.prims), t1 = performance.now(), A = area({ geometry: g }), n = g.index.count / 3, c = P.cutGeometry(g, 3.12), t2 = performance.now(); assert.ok(Math.abs(area({ geometry: g }) - A) < A * 1e-3 + .02, `${q.name}: area`); res.push(`${q.name}${q.rt ? '(rt)' : ''}${abs ? ' abs' : ''} ${n} -> ${c.open / 3}+${(g.index.count - c.open) / 3} merge ${(t1 - t0).toFixed(0)} cut ${(t2 - t1).toFixed(0)} ms`); }
+    for (const q of nodes) { const abs = q.box.max.y > 44.9 /* the roof of STATUS and what belongs to no storey count from the ground */, root = P.bundle(q.name, q.prims, { shift: abs ? -44.9 : 0 }); root.updateMatrixWorld(true); const t0 = performance.now(), g = merged(q.prims), t1 = performance.now(), A = area({ geometry: g }), n = g.index.count / 3, c = P.cutGeometry(g, 3.12), t2 = performance.now(); assert.ok(Math.abs(area({ geometry: g }) - A) < A * 1e-3 + .02, `${q.name}: area`); res.push(`${q.name}${q.rt ? '(rt)' : ''}${abs ? ' abs' : ''} ${n} -> ${c.open / 3}+${(g.index.count - c.open) / 3} merge ${(t1 - t0).toFixed(0)} cut ${(t2 - t1).toFixed(0)} ms`); }
     return '\n      ' + res.join('\n      ') + '\n     ';
   });
 }

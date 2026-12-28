@@ -11,7 +11,7 @@
 // one of them, the one that somebody visits (`guest`): skirting and rails, doors, sanitary ware, signs, and in interiors.js partitions and furniture. When another one is visited, it goes first, buffers and all.
 import * as THREE from 'three';
 import { createQueue } from './lib/queue.js';
-import { nodesOf, bundle, isAbsolute, cutGeometry, shareGeometry, tagOffices, openUndersides, indexCount, capMesh, isFine, sortByRise, riseCount, sortByBay, drawOnce, cutLong, cutWells, placesBelow } from './lib/parts.js';
+import { nodesOf, bundle, cutGeometry, shareGeometry, tagOffices, openUndersides, indexCount, capMesh, isFine, sortByRise, riseCount, sortByBay, drawOnce, cutLong, cutWells, placesBelow } from './lib/parts.js';
 import { offsets, floorState, peel, standIns, officeShift, inPoly, toSegments, deepLimit, reachOf, longest, sightSlope, depthIn, baysOf, baysFrom, runOf } from './lib/levels.js';
 import { createDoors, leavesOf, findLeaves, liftsOf, findCarDoors, CUBICLE } from './lib/doors.js';
 import { coarse, sourceOf } from './lib/coarse.js'; import { afar, mark, nearby, region, HOUSE } from './lib/afar.js';
@@ -76,8 +76,8 @@ export async function create(ctx) {
   function give(c, q) { q.w = shareGeometry(c.g); if (c.low) { q.all = c.all; q.l = shareGeometry(c.low); q.lEnds = c.lowEnds; q.near = c.near; } q.wEnds = c.ends; q.o = c.o; if (c.ring) q.w.setDrawRange(0, riseCount(c.ends, q.f.slope)); stamp++; ctx.pipeline?.pair?.touch(); }
   const copyOf = (r, o) => Object.assign(r.place(o), { fine: r.fine, front: r.front }), showsFine = (f, q, k = 1) => (q.kind === 'shell' ? f.near : f.far * k < REACH[q.kind]) || (f.state.open && f.far * k < REACH.open);
   /** gathers the nodes of one chunk into as few meshes as possible. Nodes that lie completely above 2 m (ceilings, lamps, sign band) and everything above the section height vanish when the floor is open. kind: what counts as fine detail (lib/parts.js) */
-  function* assemble(nodes, name, level, kind, { caps = [], swing = [], bays = null, lifts = [], lightmap, outline = null, pick = '' /* 'main' | 'fine': only these */, panes = false /* the windows get office numbers in put() */ } = {}) { // lightmap: { level id: id of the atlas } from the file, a baked map only fits the atlas it was made for
-    const d = defs[level], shift = isAbsolute(nodes, d.ffl) ? -d.ffl : 0, out = [], solid = nodes.filter(n => !n.rt), high = n => level !== ROOF && n.box.min.y + shift > 2, flags = p => materials.table.defs[p.material?.name]?.flags, two = p => !!flags(p)?.includes('two_sided'), small = new Set(), depth = level !== ROOF && outline && materials.bake?.manifest?.volume ? depthIn(outline) : null, behind = depth && ((x, y) => depth(x, y) > .05);
+  function* assemble(nodes, name, level, kind, { caps = [], swing = [], bays = null, lifts = [], lightmap, outline = null, pick = '' /* 'main' | 'fine': only these */, panes = false /* the windows get office numbers in put() */, site = kind === 'roof' /* its heights count from the ground: the roof and what belongs to no storey; all others count from their own floor (CONTRACT section 4). Never guessed from the heights: the handrails of a floor end above the next one */ } = {}) { // lightmap: { level id: id of the atlas } from the file, a baked map only fits the atlas it was made for
+    const d = defs[level], shift = site ? -d.ffl : 0, out = [], solid = nodes.filter(n => !n.rt), high = n => level !== ROOF && n.box.min.y + shift > 2, flags = p => materials.table.defs[p.material?.name]?.flags, two = p => !!flags(p)?.includes('two_sided'), small = new Set(), depth = level !== ROOF && outline && materials.bake?.manifest?.volume ? depthIn(outline) : null, behind = depth && ((x, y) => depth(x, y) > .05);
     const unlit = new Set(nodes.filter(n => (kind === 'shell' ? /^(slab|ceiling|lights)/ : kind === 'shop' ? /^slab/ : /^$/).test(n.part)).flatMap(n => n.prims)); // nobody sees the slabs and the upper side of the hung ceilings, their lower side has a light map
     const primsOf = part => nodes.filter(n => n.part === part && !n.rt).flatMap(n => n.prims), wells = (kind === 'shell' && floors[level].wells) || [], slabs = new Set(wells.length ? primsOf('slab') : []), flights = slabs.size ? primsOf('core') : [], below = placesBelow(flights.map(p => p.geometry), slabs.size ? wells : []);
     for (const n of nodes) if (n.rt === 'proxy') { if (lean && !ctx.wg) continue; out.push(materials.prepare(bundle(`${name}/proxy`, n.prims, { shift, rt: 'proxy' }), { level: d.id, lightmap })); yield; } else for (const p of n.prims) if (isFine(kind, n.part, p.material?.name)) small.add(p);
@@ -116,7 +116,7 @@ export async function create(ctx) {
   /** what belongs to no kind of storey: base, canopy, sign, parapet, and the whole front of a ground floor that has no façade of its own */
   async function exterior() {
     const own = BASE >= 0 && !defs[BASE].facade, plan = own ? defs[BASE].plan : null, [s, caps, swing, ground] = await Promise.all([glb(`${GEO}bld_exterior.glb`), own ? section(plan, BASE) : [], own ? portals(plan) : [], own ? planOf(plan) : null]); if (!s) return;
-    for (const [chunk, nodes] of byChunk(s)) { const i = at[chunk] ?? Math.max(BASE, 0); for (const r of await work(`exterior ${chunk}`, PRIO.envelope, () => assemble(nodes, `${chunk}/exterior`, i, 'facade', { ...(i === BASE && own ? { caps, swing, outline: ground?.outline } : {}), lightmap: s.userData.lightmap }))) put(floors[i], r, false, i === BASE); }
+    for (const [chunk, nodes] of byChunk(s)) { const i = at[chunk] ?? Math.max(BASE, 0); for (const r of await work(`exterior ${chunk}`, PRIO.envelope, () => assemble(nodes, `${chunk}/exterior`, i, 'facade', { site: true, ...(i === BASE && own ? { caps, swing, outline: ground?.outline } : {}), lightmap: s.userData.lightmap }))) put(floors[i], r, false, i === BASE); }
     used(s); if (own) hinge(floors[BASE], swing);
   }
   /** the façades by name: [{ name, list: the storeys that wear it, lowest first }], the one of the usual storey last. That one is drawn in bays, and storeys whose own façade is missing borrow it */
@@ -161,7 +161,7 @@ export async function create(ctx) {
     if (f.i !== ROOF || !f.ring) place(f, j.items, from === f.id, null, g); else late.push(work('roof', PRIO.near, () => {}).then(() => sizesOf(j.items.map(i => i.id))).then(sizes => place(f, j.items, true, sizes)));
   }
   function place(f, items, own, sizes = null, g = null) {
-    const edge = f.mid && f.poly ? edgeOf(f) : null, sets = new Map(), absolute = f.def.ffl > 3 && Math.min(...items.map(i => i.z || 0)) > f.def.ffl * .7,
+    const edge = f.mid && f.poly ? edgeOf(f) : null, sets = new Map(), absolute = f.i === ROOF && f.def.ffl > 3 && Math.min(...items.map(i => i.z || 0)) > f.def.ffl * .7,
       rooms = items.some(i => i.office) && own ? [] : (ctx.offices || []).filter(o => o.level === f.id && o.poly); // a file without office numbers: look them up
     for (const q of items) {
       const it = absolute ? { ...q, z: (q.z || 0) - f.def.ffl } : q, part = it.part || 'furniture'; if (lean && f.mid && (part === 'lights') === !!g) continue; const office = rooms.length ? rooms.find(o => inPoly(o.poly, it.p[0], it.p[1]))?.index || 0 : it.office || 0; if (office) officesSeen.set(office, f.id);
