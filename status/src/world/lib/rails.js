@@ -3,12 +3,13 @@
 // view moves at all. More pixels only make the dashes shorter. So the bars are taken out of the coarse model (afar.js) and kept as what they are: a box with an axis, two half widths and the colours of its four sides. render/rails.js
 // draws every one as a single ribbon that takes of each pixel exactly the share that the bar covers.
 // Found by their shape alone, so it works for every house: two or more long, narrow faces that meet along their long sides. A narrow face that belongs to something wide (the edge of a slab) stays where it is.
+// Light strips are bars, too, of a single face if need be: at dusk nothing else on the house is as bright, so their dashes were the last ones to be seen.
 import * as THREE from 'three';
 
 /** widest face of a bar, m; a face is long when it is so many times as long as wide; single faces narrower than TINY (seals, joints) are dark lines next to a bar that nobody misses from afar */
 const WIDE = .17, LONG = 5, TINY = .013, NEAR = .005 /* m: long sides closer together than this meet */, /** triangles of one face, at most */ PARTS = 24, /** m: what is narrower than this is no wide face, whatever its shape */ EDGE = .05;
 
-/** more neighbours than this, closer than so many times its own size: slats and louvres. They hide each other in part, ribbons do not */ const CROWD = 2, CLOSE = 2.5, /** m: a side that something else stands against, with no more than this in between, cannot be looked at */ SEAM = .012, /** m in front of the façade: balconies */ OUT = .25, /** m: frames that hold the panes from inside. Faces no wider than this are not missed when none of them stands outside as a whole */ BEHIND = .1;
+/** more neighbours than this, closer than so many times its own size: slats and louvres. They hide each other in part, ribbons do not */ const CROWD = 2, CLOSE = 2.5, /** m: narrower ones do not count there: the trims of a light strip */ TRIM = .03, /** m: a side that something else stands against, with no more than this in between, cannot be looked at */ SEAM = .012, /** m in front of the façade: balconies */ OUT = .25, /** m: frames that hold the panes from inside. Faces no wider than this are not missed when none of them stands outside as a whole */ BEHIND = .1, /** m: longer ones are cut, their light is found at the ends only */ PIECE = 8;
 
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3();
 /** the long sides by the place of their middle, so that two of them that meet find each other */
@@ -28,10 +29,10 @@ function sides(P) {
 
 /**
  * generator -> { bars, takes(corner) }: takes = this corner belongs to a face that a bar stands for, or that is too narrow to be seen.
- * g: a coarse geometry with its arrays. keep(row): faces of this material stay as they are (lamps). outside(corner): not in a room. seams: heights at which the next storey stands against this one. depth(x, y): metres inside the outline of the house (plan)
- * bar: { a, b: the ends of its axis, d: its direction, u, v, U, V: directions and sizes of its two widths, sides: [+u, -u, +v, -v] each { row, tint, ao } or null: none that could be seen; seam: the next storey covers it; back: the side that looks into the house or -1; out: it stands in front of the façade }
+ * g: a coarse geometry with its arrays. keep(row): faces of this material stay as they are. lamp(row): it shines; a bar of such faces has no others. outside(corner): not in a room. seams: heights at which the next storey stands against this one. depth(x, y): metres inside the outline of the house (plan)
+ * bar: { a, b: the ends of its axis, d: its direction, u, v, U, V: directions and sizes of its two widths, sides: [+u, -u, +v, -v] each { row, tint, ao } or null: none that could be seen; seam: the next storey covers it; back: the side that looks into the house or -1; out: it stands in front of the façade; lamp: its material if it shines, or -1 }
  */
-export function* findBars(g, { keep = () => false, outside = () => true, seams = [], depth = null } = {}) {
+export function* findBars(g, { keep = () => false, lamp = () => false, outside = () => true, seams = [], depth = null } = {}) {
   const P = g.attributes.position.array, N = g.attributes.normal.array, I = g.index.array, A = g.attributes.aMat, M = A.data?.array ?? A.array, step = A.data?.stride ?? A.itemSize, C = g.attributes.color?.array, nv = P.length / 3;
   const up = new Int32Array(nv), root = i => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; }, far = (a, b) => Math.hypot(P[a * 3] - P[b * 3], P[a * 3 + 1] - P[b * 3 + 1], P[a * 3 + 2] - P[b * 3 + 2]); for (let i = 0; i < nv; i++) up[i] = i; let n = 0;
   for (let i = 0; i < I.length; i += 3) { const r = root(I[i]); up[root(I[i + 1])] = r; up[root(I[i + 2])] = r; } yield;
@@ -44,30 +45,31 @@ export function* findBars(g, { keep = () => false, outside = () => true, seams =
     if (count[r] < 2 || count[r] > PARTS) continue; if (++n % 1000 === 0) yield; ids.length = 0; for (let i = head[r]; i >= 0; i = next[i]) ids.push(i); const q = quad(P, N, ids, area[r]), made = [];
     for (const [a, b, c, d] of q ? [q] : corners(I, r, headT, nextT, far)) {
       const l0 = far(a, b), l1 = far(b, c), l2 = far(c, d), l3 = far(d, a), s = l0 + l2 > l1 + l3, L = s ? Math.min(l0, l2) : Math.min(l1, l3), W = s ? Math.max(l1, l3) : Math.max(l0, l2); if (W > WIDE || L < LONG * W || L < .7 * (s ? Math.max(l0, l2) : Math.max(l1, l3)) || keep(M[a * step])) { made.length = 0; break; }
-      const f = { r, c: s ? [a, b, d, c] : [b, c, a, d] /* one long side, then the other, in the same direction */, L, W, wide: false, up: null, of: null }; f.up = f; made.push(f);
+      const f = { r, c: s ? [a, b, d, c] : [b, c, a, d] /* one long side, then the other, in the same direction */, L, W, wide: false, up: null, of: null, lamp: lamp(M[a * step]) ? M[a * step] : -1 }; f.up = f; made.push(f);
     }
     if (made.length) slim[r] = 1; for (const f of made) { f.of = made; faces.push(f); long.add(f.c[0], f.c[1], f); long.add(f.c[2], f.c[3], f); }
   } yield;
   // narrow faces that meet along a long side belong together, unless a wide one has that side, too
   const top = f => { while (f.up !== f) f = f.up = f.up.up; return f; }; n = 0;
-  for (const f of faces) { const join = o => { if (o !== f) top(o).up = top(f); }; long.meet(f.c[0], f.c[1], join); long.meet(f.c[2], f.c[3], join); if (++n % 1000 === 0) yield; } yield; const wide = f => { f.wide = true; };
+  for (const f of faces) { const join = o => { if (o !== f && o.lamp === f.lamp) top(o).up = top(f); }; long.meet(f.c[0], f.c[1], join); long.meet(f.c[2], f.c[3], join); if (++n % 1000 === 0) yield; } yield; const wide = f => { f.wide = true; };
   for (let i = 0; i < I.length; i += 3) { if (!slim[root(I[i])]) { const A = minus(_a, I[i + 1], I[i]).cross(minus(_b, I[i + 2], I[i])).length(); for (let k = 0; k < 3; k++) if (A > EDGE * far(I[i + k], I[i + (k + 1) % 3])) long.meet(I[i + k], I[i + (k + 1) % 3], wide); } if (i % 9000 === 8997) yield; } yield;
   const groups = new Map(); for (const f of faces) { const t = top(f), l = groups.get(t); if (l) l.push(f); else groups.set(t, [f]); }
   let bars = []; const left = [], taken = new Set(), at = i => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]]; n = 0;
   for (const G of groups.values()) {
-    if (++n % 400 === 0) yield; if (G.some(f => f.wide)) { left.push(...G); continue; } if (G.every(f => f.W < TINY || (f.W < BEHIND && f.c.filter(outside).length < 3))) { for (const f of G) taken.add(f); continue; } const b = G.length > 1 && box(G, at, N); if (!b) { left.push(...G); continue; } b.faces = G; bars.push(b);
+    if (++n % 400 === 0) yield; if (G.some(f => f.wide)) { left.push(...G); continue; } const shines = G[0].lamp; if (shines < 0 && G.every(f => f.W < TINY || (f.W < BEHIND && f.c.filter(outside).length < 3))) { for (const f of G) taken.add(f); continue; } const b = (G.length > 1 || shines >= 0) && box(G, at, N); if (!b) { left.push(...G); continue; } b.faces = G; b.lamp = shines; bars.push(b);
   } yield;
   neighbours(bars, seams); yield; const sized = (b, k) => (k < 2 ? b.V : b.U), stays = b => { left.push(...b.faces); for (const f of b.faces) taken.delete(f); };
   for (const b of bars) for (const f of b.faces) taken.add(f); bars = bars.filter(b => b.crowd <= CROWD || stays(b)); for (let all = false; !all;) { all = true; bars = bars.filter(b => b.faces.every(f => f.of.length < 2 || f.of.every(q => taken.has(q))) || (stays(b), all = false)); } // a piece that goes round corners goes as a whole or not at all
   for (const f of taken) if (f.of.length < 2 || f.of.every(q => taken.has(q))) gone[f.r] = 1; yield;
   bars = bars.filter(b => {
-    const seen = b.sides.map(f => f && f.c.some(outside)); if (!seen.some(Boolean)) return false; // behind the glass: too thin to be missed
+    const seen = b.sides.map(f => f && (b.lamp >= 0 || f.c.some(outside))); if (!seen.some(Boolean)) return false; // behind the glass: too thin to be missed
     const look = f => { const t = [0, 0, 0, 0]; for (const v of f.c) for (let i = 0; i < 4; i++) t[i] += (C ? C[v * 4 + i] : 255) / 1020; return { row: M[f.c[0] * step], tint: t.slice(0, 3), ao: t[3] }; }, any = b.sides.find((f, k) => f && seen[k]);
-    b.sides = b.sides.map((f, k) => (b.covered[k] ? null : f ? (seen[k] ? look(f) : null) : sized(b, k) < TINY ? look(any) /* the edge of a sheet, too thin for the coarse model */ : null)); if (!b.sides.some(Boolean)) return false;
-    const x = (b.a[0] + b.b[0]) / 2, y = -(b.a[2] + b.b[2]) / 2, D = depth ? depth(x, y) : 0; b.out = D < -OUT; if (depth && !b.out) b.back = [[b.u, 1], [b.u, -1], [b.v, 1], [b.v, -1]].findIndex(([n, s]) => Math.abs(n[1]) < .5 && depth(x + n[0] * s * .05, y - n[2] * s * .05) - D > .035);
+    b.sides = b.sides.map((f, k) => (b.covered[k] ? null : f ? (seen[k] ? look(f) : null) : sized(b, k) < TINY && b.lamp < 0 ? look(any) /* the edge of a sheet, too thin for the coarse model */ : null)); if (!b.sides.some(Boolean)) return false;
+    const x = (b.a[0] + b.b[0]) / 2, y = -(b.a[2] + b.b[2]) / 2, D = depth ? depth(x, y) : 0; b.out = D < -OUT; if (depth && !b.out && b.lamp < 0) b.back = [[b.u, 1], [b.u, -1], [b.v, 1], [b.v, -1]].findIndex(([n, s]) => Math.abs(n[1]) < .5 && depth(x + n[0] * s * .05, y - n[2] * s * .05) - D > .035);
     for (const k of ['a', 'b']) { const e = b[k]; if (Math.abs(b.d[1]) > .99) for (const h of seams) if (Math.abs(e[1] - h) < SEAM) e[1] = h; } return true; // the posts of two storeys meet
   });
-  return { bars, takes: v => gone[root(v)] === 1, /** narrow faces that stay, for tests */ left };
+  const cut = b => { const n = b.L > PIECE * 1.5 ? Math.ceil(b.L / PIECE) : 1, at = t => b.a.map((x, i) => x + (b.b[i] - x) * t); return n < 2 ? [b] : Array.from({ length: n }, (_, i) => ({ ...b, a: at(i / n), b: at((i + 1) / n), L: b.L / n })); };
+  return { bars: bars.flatMap(cut), takes: v => gone[root(v)] === 1, /** narrow faces that stay, for tests */ left };
 }
 
 /** corners of a flat piece -> the four of its outline, in order round it; null: it has another shape */
@@ -93,7 +95,7 @@ function box(G, at, N) {
   const big = G.reduce((a, f) => (f.L * f.W > a.L * a.W ? f : a)), way = f => { const a = at(f.c[0]), b = at(f.c[1]); return _a.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize(); }, d = way(big).clone(), v = new THREE.Vector3(N[big.c[0] * 4], N[big.c[0] * 4 + 1], N[big.c[0] * 4 + 2]).normalize(); v.addScaledVector(d, -v.dot(d)).normalize(); const u = d.clone().cross(v);
   let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity, e0 = Infinity, e1 = -Infinity; const S = [[], [], [], []], o = new THREE.Vector3(...at(big.c[0]));
   for (const f of G) {
-    if (Math.abs(way(f).dot(d)) < .998) return null; const m = _b.set(N[f.c[0] * 4], N[f.c[0] * 4 + 1], N[f.c[0] * 4 + 2]).normalize(), x = m.dot(u), y = m.dot(v), k = x > .94 ? 0 : x < -.94 ? 1 : y > .94 ? 2 : y < -.94 ? 3 : -1; if (k < 0) return null;
+    if (Math.abs(way(f).dot(d)) < .998) return null; const m = _b.set(N[f.c[0] * 4], N[f.c[0] * 4 + 1], N[f.c[0] * 4 + 2]).normalize(), x = m.dot(u), y = m.dot(v), k = x > .94 ? 0 : x < -.94 ? 1 : y > .94 ? 2 : y < -.94 ? 3 : -1; if (k < 0) { if (f.W < TINY) continue; /* a bevel */ return null; }
     let A = 0, B = 0; for (const i of [f.c[0], f.c[2]]) { _c.set(...at(i)).sub(o); const s = _c.dot(u), t = _c.dot(v); u0 = Math.min(u0, s); u1 = Math.max(u1, s); v0 = Math.min(v0, t); v1 = Math.max(v1, t); A += s / 2; B += t / 2; } S[k].push({ f, at: k < 2 ? A : B });
     if (f === big) for (const i of f.c) { const t = _c.set(...at(i)).sub(o).dot(d); e0 = Math.min(e0, t); e1 = Math.max(e1, t); }
   }
@@ -109,7 +111,7 @@ function neighbours(bars, seams) {
     b.w = w; b.x = dot(b.a, w.e); b.y = dot(b.a, w.h); const s0 = dot(b.a, w.d), s1 = dot(b.b, w.d); b.s0 = Math.min(s0, s1); b.s1 = Math.max(s0, s1); const c = key(Math.floor(b.x / R), Math.floor(b.y / R), 0); if (!w.at.has(c)) w.at.set(c, []); w.at.get(c).push(b); }
   for (const b of bars) {
     const X = Math.floor(b.x / R), Y = Math.floor(b.y / R), size = Math.max(b.U, b.V); for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const o of b.w.at.get(key(X + i, Y + j, 0)) || []) {
-      if (o === b || Math.min(b.s1, o.s1) - Math.max(b.s0, o.s0) < .5 * b.L) continue; const D = [0, 1, 2].map(k => (o.a[k] + o.b[k] - b.a[k] - b.b[k]) / 2), du = dot(D, b.u), dv = dot(D, b.v), turned = Math.abs(dot(o.u, b.u)) < .7, OU = turned ? o.V : o.U, OV = turned ? o.U : o.V; if (Math.hypot(du, dv) < CLOSE * size) b.crowd++;
+      if (o === b || Math.min(b.s1, o.s1) - Math.max(b.s0, o.s0) < .5 * b.L) continue; const D = [0, 1, 2].map(k => (o.a[k] + o.b[k] - b.a[k] - b.b[k]) / 2), du = dot(D, b.u), dv = dot(D, b.v), turned = Math.abs(dot(o.u, b.u)) < .7, OU = turned ? o.V : o.U, OV = turned ? o.U : o.V; if (Math.hypot(du, dv) < CLOSE * size && Math.max(o.U, o.V) > Math.min(size / 2, TRIM)) b.crowd++;
       const gu = Math.abs(du) - (b.U + OU) / 2, gv = Math.abs(dv) - (b.V + OV) / 2; if (gu > -.004 && gu < SEAM && Math.abs(dv) + (b.V - OV) / 2 < .4 * b.V) b.covered[du > 0 ? 0 : 1] = true; if (gv > -.004 && gv < SEAM && Math.abs(du) + (b.U - OU) / 2 < .4 * b.U) b.covered[dv > 0 ? 2 : 3] = true;
     }
     [[b.u, b.U, 0], [b.v, b.V, 2]].forEach(([n, w, k]) => { if (Math.abs(n[1]) < .99) return; const up = n[1] > 0 ? k : k + 1, y = (b.a[1] + b.b[1]) / 2; for (const h of seams) { if (Math.abs(y + w / 2 - h) < SEAM) b.seam[up] = b.pair = true; if (Math.abs(y - w / 2 - h) < SEAM) b.seam[k * 2 + 1 - up] = true; } });
