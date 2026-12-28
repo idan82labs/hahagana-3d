@@ -1,4 +1,4 @@
-// What stands around the building (data/site/objects.json): obstacles for pedestrians, and a height field that lifts moving cameras over the
+// What stands around the building (data/site/obstacles.json and the lists of data/instances): obstacles for pedestrians, and a height field that lifts moving cameras over the
 // neighbours' roofs, the yard and parked cars. Pure (runs in node tests too).
 import { bbox, clamp, D2R, pip, sdPoly, segHit } from './math.js';
 
@@ -11,23 +11,25 @@ const top = p => Math.max(num(p.z1, -1e9), ...Object.entries(p.roof || {}).filte
 // Set up beyond the survey: models of the plaza that are not in the furniture catalogue (width, depth, height), trees at scale 1 (crown, height), bushes, and what lies flat on the ground
 const PIECE = { plaza_bench: [1.8, .44, .46], plaza_bin: [.44, .44, .94], plaza_block: [2.6, .52, .45], plaza_box: [.68, .46, .36], plaza_chair_wood: [.44, .55, .81], plaza_hoop: [.82, .1, .8], plaza_pot_tall: [.36, .36, .9], plaza_pot_tree: [.94, .94, 1.82], plaza_table_round: [1, 1, .75], plaza_parasol_ring: [2.9, 2.9, 2.7], plaza_parasol_dark: [2.64, 2.64, 2.6], bicycle: [.4, 1.75, 1], kick_scooter: [.2, 1.08, 1.1], scooter: [.5, 2, 1.2] };
 const TREE = { cypress: [2.4, 8.9], date_palm: [7.1, 9], ficus: [5.6, 6.3], olive: [4.6, 4.5], jacaranda: [7.4, 8.1] }, TREES = Object.keys(TREE), BUSH = /shrub|scrub|broadleaf|phormium|salvia|rosemary|lavender|topiary|hedge/, FLAT = /uplight|spot$|manhole|drain|stone_/;
-/** the survey O with the furniture, plants and goods of data/instances (items = [{id, p, z, rot, s}]) in its own terms, so that they count in the same way. sizes = furniture catalogue */
+/** rows of numbers by kind ({olive: [[x, y, height, crown], …]}) → one object each */
+const rows = (o, make) => (Array.isArray(o) ? o : Object.entries(o || {}).flatMap(([k, l]) => arr(l).map(r => make(k, r))));
+/** the survey O with the furniture, plants and goods of data/instances (items = [{id, p, z, rot, s}]) in its own terms, so that they count in the same way. sizes = furniture catalogue and, for a survey without a list of the street, those of the street and of the trees */
 export function dressed(O, items, sizes, ground) {
   const street = [], trees = []; for (const it of items) {
-    if (!isP(it?.p)) continue; const id = String(it.id).replace(/^.*\/|\.glb$/g, ''), s = num(it.s, 1), t = TREES.find(k => id.startsWith(k)), bush = !t && BUSH.test(id); if (FLAT.test(id) || (!t && !bush && /plants\//.test(it.id))) continue; // lies flat, grass, ground cover
+    if (!isP(it?.p)) continue; const id = String(it.id).replace(/^.*\/|\.glb$/g, ''), s = num(it.s, 1), known = sizes?.[id], own = known?.species && known.size, t = own ? known.species : TREES.find(k => id.startsWith(k)), bush = !t && BUSH.test(id); if (FLAT.test(id) || (!t && !bush && /plants\//.test(it.id))) continue; // lies flat, grass, ground cover
     const up = num(it.z, 0) - ground(it.p[0], it.p[1]); if (up > (/^yard_/.test(id) ? 3 : .3)) continue; // on a table or in a pot, which is in the way itself; goods are stacked
-    if (t || bush) { const [w, h] = TREE[t] || [1.1, 1]; trees.push({ species: t || 'shrub', p: it.p, h: h * s, crown_d: w * s }); continue; }
+    if (t || bush) { const [w, h] = own ? [Math.max(own[0], own[1]), own[2]] : TREE[t] || [1.1, 1]; trees.push({ species: t || 'shrub', p: it.p, h: h * s, crown_d: w * s }); continue; }
     if (/lantern|lamp_|_pole|_mast|ped_signal|ped_button/.test(id)) { street.push({ asset: id, p: it.p, h: 3.8 }); continue; }
-    const z = PIECE[id] || sizes?.[id]?.size || (/^plaza_/.test(id) ? [.5, .5, .8] : null); if (!z) continue; street.push({ asset: id, p: it.p, rot: it.rot, size: [z[0] * s, z[1] * s, Math.max(0, up) + z[2] * s] }); if (/parasol/.test(id)) street.push({ asset: 'foot', p: it.p, h: z[2] * s });
+    if (known?.bbox?.[0][2] > 1.9) continue; /* hangs overhead */ const z = PIECE[id] || known?.size || (/^plaza_/.test(id) ? [.5, .5, .8] : null); if (!z) continue; street.push({ asset: id, p: it.p, rot: it.rot, size: [z[0] * s, z[1] * s, Math.max(0, up) + z[2] * s] }); if (/parasol/.test(id)) street.push({ asset: 'foot', p: it.p, h: z[2] * s });
   }
-  return { ...O, street: [...arr(O?.street), ...street], trees: [...arr(O?.trees), ...trees] };
+  return { ...O, street: [...arr(O?.street), ...street], trees: [...rows(O?.trees, (k, r) => ({ species: k, p: r.slice(0, 2), h: r[2], crown_d: r[3] })), ...trees], vehicles_parked: rows(O?.vehicles_parked, (k, r) => ({ type: k, p: r.slice(0, 2), rot: r[2], size: r.slice(3) })) };
 }
 
 /** C, reach: the height field covers this circle (further out the orbit stays higher anyway)
  *  → { obstacles: [{id, poly | c, r | a, b, t, top}] (top = height above the ground there), rise(x, y) → m a camera has to stay above the ground there,
  *  over(x, y) → the same with the crowns of the trees, for flights (an orbit may pass below them),
  *  hit(o, d) → distance at which a ray meets a neighbouring building, Infinity = free sight } or null */
-export function around(O, C = [33, 16], reach = 230) {
+export function around(O, C, reach = 230) {
   if (!O || !(arr(O.buildings).length || arr(O.street).length || arr(O.trees).length)) return null; const obstacles = [], roofs = [], crowns = [], vols = [], put = (o, cam = true) => { obstacles.push(o); if (cam) roofs.push(o); };
   for (const b of arr(O.buildings)) {
     const g = num(b.ground_dz, 0), parts = arr(b.parts).filter(p => polyOK(p.poly) && top(p) > -1e8); if (!parts.length) { if (polyOK(b.poly)) { const h = num(b.z_top - g, num(b.h, 6)); put({ id: b.id, poly: b.poly, top: h }); vols.push({ P: b.poly, z0: g - 1, z1: g + h }); } continue; }

@@ -3,10 +3,10 @@
 // - which room it is in and which pictures of that room are nearest (roomSeen() in glsl/probes.glsl.js went through up to 32 boxes and 12 pictures): uPlanRoom, one layer for the ground floor and one for the storey that is visited.
 // Both cover the same piece of ground with the same cells. Pure arithmetic but for create(); test: test/plans.mjs
 import * as THREE from 'three';
-import { GLASS_LINE } from './glsl/uber_light.glsl.js';
+import { G } from './globals.js';
 
-/** metres: size of a cell, corner of the table (x, -z of three.js = y of the plan), its size */
-export const CELL = .16, X0 = -2, Y0 = -4, W = 476, H = 292; const REACH = .25 /* the table holds distances from the line up to here, both ways */;
+/** metres: size of a cell, corner of the table (x, -z of three.js = y of the plan); cells. place(): another house may need another corner or larger cells */
+export let CELL = .16, X0 = -2, Y0 = -4; export const W = 476, H = 292, place = house => { ({ cell: CELL, x: X0, y: Y0 } = house.fit({ x: -2, y: -4, cell: .16, w: W, h: H })); }; const REACH = .25 /* the table holds distances from the line up to here, both ways */;
 
 /** cells whose middle lies in a closed outline: call(j, first, last) for every piece of a line of cells */
 export function spans(poly, call) {
@@ -14,15 +14,15 @@ export function spans(poly, call) {
   for (let j = j0; j <= j1; j++) { const y = Y0 + (j + .5) * CELL; cut.length = 0; for (let i = 0; i < n; i++) { const a = poly[i], b = poly[(i + 1) % n]; if ((a[1] > y) !== (b[1] > y)) cut.push((b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]); }
     cut.sort((a, b) => a - b); for (let i = 0; i + 1 < cut.length; i += 2) { const f = Math.max(0, Math.ceil((cut[i] - X0) / CELL - .5)), l = Math.min(W - 1, Math.floor((cut[i + 1] - X0) / CELL - .5)); if (l >= f) call(j, f, l); } }
 }
-/** signed distance to the glass line of an outline, 0 outside .. 255 inside, 127.5 on the line; out: W x H bytes */
-export function edges(poly, out) {
-  const D = new Float32Array(W * H).fill(1e9), inside = new Uint8Array(W * H), R = GLASS_LINE + REACH + CELL, n = poly.length; spans(poly, (j, f, l) => inside.fill(1, j * W + f, j * W + l + 1));
+/** signed distance to the glass line of an outline (`line` metres inside of it), 0 outside .. 255 inside, 127.5 on the line; out: W x H bytes */
+export function edges(poly, out, line = .157) {
+  const D = new Float32Array(W * H).fill(1e9), inside = new Uint8Array(W * H), R = line + REACH + CELL, n = poly.length; spans(poly, (j, f, l) => inside.fill(1, j * W + f, j * W + l + 1));
   for (let i = 0; i < n; i++) {
     const a = poly[i], b = poly[(i + 1) % n], dx = b[0] - a[0], dy = b[1] - a[1], k = 1 / (dx * dx + dy * dy || 1e-9), clip = (v, m) => Math.min(m, Math.max(0, v));
     const i0 = clip(Math.floor((Math.min(a[0], b[0]) - R - X0) / CELL), W - 1), i1 = clip(Math.ceil((Math.max(a[0], b[0]) + R - X0) / CELL), W - 1), j0 = clip(Math.floor((Math.min(a[1], b[1]) - R - Y0) / CELL), H - 1), j1 = clip(Math.ceil((Math.max(a[1], b[1]) + R - Y0) / CELL), H - 1), far = R * Math.sqrt(dx * dx + dy * dy);
     for (let j = j0; j <= j1; j++) for (let q = i0; q <= i1; q++) { const wx = X0 + (q + .5) * CELL - a[0], wy = Y0 + (j + .5) * CELL - a[1]; if (Math.abs(wx * dy - wy * dx) > far) continue; const t = Math.min(1, Math.max(0, (wx * dx + wy * dy) * k)), x = wx - t * dx, y = wy - t * dy, d = x * x + y * y, o = j * W + q; if (d < D[o]) D[o] = d; }
   }
-  for (let o = 0; o < out.length; o++) { const d = (inside[o] ? 1 : -1) * Math.sqrt(D[o]) - GLASS_LINE; out[o] = Math.round(Math.min(1, Math.max(0, d / (2 * REACH) + .5)) * 255); }
+  for (let o = 0; o < out.length; o++) { const d = (inside[o] ? 1 : -1) * Math.sqrt(D[o]) - line; out[o] = Math.round(Math.min(1, Math.max(0, d / (2 * REACH) + .5)) * 255); }
   return out;
 }
 /** rooms of a storey. offices: [{ poly, rooms }], common: rooms (the smallest first, both); a room: { box: [x0, y0, x1, y1] of the plan, at: its line in the table of probes.js, pics: [[line, x, y], …] } → per cell line of the room | nearest
@@ -56,7 +56,7 @@ export function createPlans(U) {
     /** the outlines are known (or have changed) */
     outlines(list) {
       const s = JSON.stringify(list); if (s === sig) return; sig = s; const done = new Map(); E.minFilter = E.magFilter = THREE.LinearFilter; if (E.image.width !== W) grow(E, Uint8Array, 12); else E.needsUpdate = true;
-      list.slice(0, 12).forEach((o, i) => { const k = JSON.stringify(o), part = E.image.data.subarray(i * W * H, (i + 1) * W * H), old = done.get(k); if (old) part.set(old); else done.set(k, edges(o, part)); });
+      list.slice(0, 12).forEach((o, i) => { const k = JSON.stringify(o), part = E.image.data.subarray(i * W * H, (i + 1) * W * H), old = done.get(k); if (old) part.set(old); else done.set(k, edges(o, part, G.uHouseBay?.value.w)); });
     },
     /** slot 0: the ground floor, 1: the storey that is visited */
     rooms(slot, offices, common) { if (R.image.width !== W) { grow(R, Uint32Array, 2); whole = true; } else if (!whole) R.addLayerUpdate(slot); rooms(offices, common, R.image.data.subarray(slot * W * H, (slot + 1) * W * H)); R.needsUpdate = true; },

@@ -10,6 +10,7 @@ import * as FILTER from './glsl/rtfx_filter.glsl.js';
 import * as GATHER from './glsl/rtfx_gather.glsl.js';
 import { LADDER, TIER, GOAL, createGovernor, order } from './rtfx_density.js';
 import { createGuide } from './rtfx_guide.js';
+import { climb } from './glsl/house.glsl.js'; import { houseOf } from '../core/house.js';
 
 /** one ray for a cell of 1, 2, 4, 8 or 16 pixels: size of the cell as shifts */
 const CELL = [[0, 0], [1, 0], [1, 1], [2, 1], [2, 2]], modeOf = r => (r > .75 ? 0 : r > .37 ? 1 : r > .18 ? 2 : r > .09 ? 3 : 4), raysOf = r => Math.max(1, Math.round(r));
@@ -132,12 +133,12 @@ export async function create(ctx) {
     } else own.uMix.value.set(0, 0, 0, 0);
     own.uContact.value.set(contact ? 1 : 0, steps, ...s.contactLength); pass(M.compose, S.out, 2);
   }
-  const remove = pipeline.addPass('afterPrepass', render); let removeView = null;
+  const remove = pipeline.addPass('afterPrepass', render); let removeView = null, storey = -1 /* whose stairwells the shaders know */;
   /** before every frame: what is switched on, how dense, whose interior may be traced */
   function update(dt = 0) {
     tock(); const q = ctx.quality, name = q.name, rays = ctx.store?.get('rays') ?? 'auto', rung = ctx.ladder?.on ? ctx.ladder.rung : null /* core/climb.js */, wish = able && self.enabled && !!TIER[name] && (rays !== 'off' || forced !== null) && (forced ?? (rung ? rung.rays[1] + 1 : 1)) > 0, scene = rt.rtUniforms.uRtPar.value.x >= 1; state.on = wish && scene && compiled('mirror'); pipeline.gloss = wish; let rate = 0, gather = 0;
     if (state.on) { if (tq) readClock(); if (!ctx.deterministic) { readCover(); const calm = (ctx.resolution?.state.calm ?? 0) > 7; if (calm !== state.calm) { state.calm = calm; gov = govs[calm ? 1 : 0]; gov.resume(); } if (rung) gov.hold(Math.max(0, rung.rays[calm ? 1 : 0]), dt); else gov.step(dt, name, rays === 'dense', calm || (ctx.resolution?.enough ?? true)); } [rate, gather] = LADDER[ctx.deterministic ? TIER[name].fixed : gov.state.step]; rate = settings.rate ?? forced ?? rate; gather = settings.gather && (!rung || rung.gather) ? settings.gatherRate ?? gather : 0; }
-    state.rate = rate; state.gather = gather; const room = ctx.rt?.stats?.room; G.uRtfxOn.value.set(state.on ? 1 : 0, 0, 0, state.on && room >= 0 ? room : -1); if (!wish && S) free();
+    state.rate = rate; state.gather = gather; const room = ctx.rt?.stats?.room; G.uRtfxOn.value.set(state.on ? 1 : 0, 0, 0, state.on && room >= 0 ? room : -1); if (G.uRtfxOn.value.w !== storey) climb(houseOf(ctx), ctx.materials?.light?.plans, storey = G.uRtfxOn.value.w); if (!wish && S) free();
     if (!state.on) time.gpu = time.frame = 0; // no rays, no clock: main.js would size the picture by the last value there was
     const px = S ? S.w * S.h : 0, s = stats; s.rate = rate; s.gatherRate = gather; s.step = state.on ? gov.state.step : -1; s.gpu = time.gpu; s.frame = time.frame; s.raysPerFrame = state.on ? Math.round(px * (rate * cover.mirror + 2 * gather * cover.gather)) : 0; s.perPixel = px ? s.raysPerFrame / px : 0; s.collected = Math.round(state.g); s.mraysPerSecond = s.raysPerFrame / Math.max(gov.state.ms, 1) / 1000; if (state.on && state.n % 8 === 7) tick('frame');
   }

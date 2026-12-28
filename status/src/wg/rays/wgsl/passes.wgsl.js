@@ -3,7 +3,7 @@
 //   list    one word per ray: small pixel x | y << 12, which of its big pixels << 24, bit 26 if it begins in a room. Tile after tile, so that the rays of a group run side by side
 //   px      two words per small pixel. First the hit: cell * 2 + triangle (NONE, GROUND) and cell of the instance (for the ground: the way), bit 31 if the ray has left the building through a pane. Then the light: rgb9e5 and way (half float) with the bits OWN, TRACED …
 //   image   rgb = mirrored radiance (kilonits), a = way along the axis of view of the surface it belongs to, in the middle of the small pixel, 0 = nothing here; its last three bits count the frames in the average
-import { CELLS, LEAVES, GROUND_WAY, walk, persistent } from './trace.wgsl.js'; import { FRAME_WGSL, TEXTURES } from './frame.wgsl.js'; import { LIGHT, SURFACE } from './shade.wgsl.js'; import { GLASS_LINE } from '../../../render/glsl/uber_light.glsl.js';
+import { CELLS, LEAVES, GROUND_WAY, walk, persistent } from './trace.wgsl.js'; import { FRAME_WGSL, TEXTURES } from './frame.wgsl.js'; import { LIGHT, SURFACE } from './shade.wgsl.js';
 
 const G = '@group(0) @binding', NAMES = { uniform: '<uniform> F: Frame', cells: '<storage, read> cells: array<vec4u>', nodes: '<storage, read> nodes: array<vec4u>', attr: '<storage, read> attr: array<vec4u>', px: '<storage, read_write> px: array<vec2u>', pxIn: '<storage, read> px: array<vec2u>', listOut: '<storage, read_write> list: array<u32>', list: '<storage, read> list: array<u32>', tilesOut: '<storage, read_write> tiles: array<u32>', tiles: '<storage, read> tiles: array<u32>', argsOut: '<storage, read_write> args: Args', args: '<storage, read> args: array<vec4u>',
   rays: '<storage, read> rays: array<vec4f>', hitsOut: '<storage, read_write> hits: array<vec4u>', hits: '<storage, read> hits: array<vec4u>', next: '<storage, read_write> next: atomic<u32>', result: '<storage, read_write> result: array<vec4f>',
@@ -60,12 +60,12 @@ fn floorOf(y: f32) -> i32 { var l = 0; for (var i = 1; i < 12; i++) { if (y > F.
 fn rimPoint(i: u32) -> vec2f { let r = F.rim[i >> 1u]; return select(r.xy, r.zw, (i & 1u) == 1u); }
 /// how far behind the outline of its storey a point lies (m, negative: outside)
 fn depthIn(p: vec3f) -> f32 {
-  let l = floorOf(p.y); if (l > 10) { return -1e9; } let r = F.rimAt[l >> 2u][l & 3]; let first = r & 0xffffu; let n = r >> 16u; if (n == 0u) { return -1e9; } let q = vec2f(p.x, -p.z); var a = rimPoint(first + n - 1u); var side = -1.0; var d = 1e9;
+  let l = floorOf(p.y); if (l > F.atLast) { return -1e9; } let r = F.rimAt[l >> 2u][l & 3]; let first = r & 0xffffu; let n = r >> 16u; if (n == 0u) { return -1e9; } let q = vec2f(p.x, -p.z); var a = rimPoint(first + n - 1u); var side = -1.0; var d = 1e9;
   for (var i = 0u; i < n; i++) { let b = rimPoint(first + i); let e = b - a; let w = q - a; let o = w - e * clamp(dot(w, e) / max(dot(e, e), 1e-9), 0.0, 1.0); d = min(d, dot(o, o)); if ((a.y > q.y) != (b.y > q.y) && q.x < e.x * w.y / e.y + a.x) { side = -side; } a = b; } return side * sqrt(d);
 }
 /// the storey in whose rooms the big pixel p with the words m lies, -1: outside. As in the main pass: 10 cm in front of the surface, behind the glass line
 fn homeOf(m: vec2u, p: vec2u) -> i32 {
-  let kind = m.y & 7u; if (kind == 2u) { return -1; } let e = eye(placeOf(p)); let x = F.cam + e * wayOf(m) + 0.1 * normalize(directionOf(m) - normalize(e)); if (kind != 3u && depthIn(x) < ${GLASS_LINE}) { return -1; } return min(floorOf(x.y), 10);
+  let kind = m.y & 7u; if (kind == 2u) { return -1; } let e = eye(placeOf(p)); let x = F.cam + e * wayOf(m) + 0.1 * normalize(directionOf(m) - normalize(e)); if (kind != 3u && depthIn(x) < F.bay.w) { return -1; } return min(floorOf(x.y), F.atLast);
 }
 `;
 /** where the rays come from: 'mirror' the picture of the main pass, 'list' a buffer of two vec4f per ray (tests, bench.js) */
@@ -148,7 +148,7 @@ export function shadeKernel({ source = 'mirror', wg = 64 } = {}) {
   const s = RAYS[source], list = source === 'list'; return kernel(['uniform', 'cells', 'attr', ...(list ? ['hits', 'result'] : ['px']), 'lin', 'rep', 'wide', 'cmp', ...TEXTURES.map(t => t[0]), ...s.names], `${LEAVES}${s.code}${list ? '' : ROOMS}${LIGHT}${SURFACE}
 @compute @workgroup_size(${wg}) fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) lane: u32) {
   let i = ${NTH} * ${wg}u + lane; if (i >= ${list ? 'min(rayCount(), arrayLength(&hits))' : 'rayCount()'}) { return; } let r = rayOf(i); let q = ${list ? 'hits[i].yz' : 'px[r.place]'}; var L: vec3f; ${list ? 'var way = 60000.0;' : 'let word = (r.k << 16u) | OWN | select(0u, ROUGH, r.rough > 0.0); let place = r.place; var way = 0x7b53u; var drives = 0u;'} let tint = select(0u, select(1u, 2u, shopAt(r.o.y)), (q.y >> 31u) != 0u); // drives: moves right now (src/rt/index.js), the average may not keep it
-  ${list ? '' : 'var lost = r.inner && (q.y >> 31u) == 0u && (r.d.y <= 0.0 || F.level[min(floorOf(r.o.y), 10)].y < 0.5); // looked into from above there is no ceiling\n  if (lost && q.x < GROUND) { lost = depthIn(r.o + r.d * again(q.x, q.y, r.o, r.d).t) < -0.6; } if (lost) { px[place] = vec2u(HOLE, word); return; }'}
+  ${list ? '' : 'var lost = r.inner && (q.y >> 31u) == 0u && (r.d.y <= 0.0 || F.level[min(floorOf(r.o.y), F.atLast)].y < 0.5); // looked into from above there is no ceiling\n  if (lost && q.x < GROUND) { lost = depthIn(r.o + r.d * again(q.x, q.y, r.o, r.d).t) < -0.6; } if (lost) { px[place] = vec2u(HOLE, word); return; }'}
   if (q.x == NONE) { L = ${list ? 'skyHD(r.d)' : 'miss(r.d, r.glass)'}; } else {
     let f = again(q.x, ${list ? 'select(q.y, hits[i].x | (q.y & 0x80000000u), q.x == GROUND)' : 'q.y'}, r.o, r.d); let h = surface(f, r.o, r.d); ${list ? 'way = min(f.t, 60000.0);' : 'way = pack2x16float(vec2f(clamp(f.t, 0.01, 60000.0), 0.0)); if (q.x != GROUND && f.inst != 0u && (attr[2u * f.inst].z & 65536u) != 0u) { drives = DRIVES; }'} L = shade(h, r.o, r.d); }
   if (tint != 0u) { L *= paneTint(tint == 2u); }

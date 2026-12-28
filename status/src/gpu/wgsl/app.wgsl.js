@@ -19,8 +19,8 @@ fn seams(p: vec3f, y: f32, level: i32, ng: vec3f, v: vec3f, width: f32) -> f32 {
   for (var i = 0u; i < 6u; i += 3u) {
     let a = S.seam[i]; let b = S.seam[i + 1u]; let w = S.seam[i + 2u]; if (a.w <= 0.0 || abs(dot(p.xz, w.xy) + w.z) > 0.008 || dot(ng.xz, w.xy) < 0.95) { continue; }
     let s = (dot(p.xz, a.xy) + a.z) / a.w; var row: f32; var dy: f32; // row: number of the panel from the ground up
-    if (level < 1) { row = floor(y / b.w); dy = abs(fract(y / b.w + 0.5) - 0.5) * b.w; } else if (level > 10) { row = 40.0 + step(b.z, y); dy = abs(y - b.z); }
-    else { row = f32(level * 2) + step(b.y, y) - step(y, b.x); dy = min(min(abs(y - b.x), abs(y - b.y)), abs(y - b.x - 3.8)); }
+    if (f32(level) <= S.house.x) { row = floor(y / b.w); dy = abs(fract(y / b.w + 0.5) - 0.5) * b.w; } else if (f32(level) > S.house.y) { row = 40.0 + step(b.z, y); dy = abs(y - b.z); }
+    else { row = f32(level * 2) + step(b.y, y) - step(y, b.x); dy = min(min(abs(y - b.x), abs(y - b.y)), abs(y - b.x - S.house.z)); }
     // how long the footprint is along the wall and upwards; line: is this point in the joint? The paths of a pixel average it
     let hl = max(length(v.xz), 0.05); let c = clamp(dot(ng.xz, v.xz) / hl, 0.03, 1.0); let f = vec2f(1.0 / c, (1.0 + abs(v.y) * sqrt(1.0 - c * c) / c) / hl) * width;
     let line = smoothstep(vec2f(0.008), vec2f(0.025), f) * (vec2f(1.0) - step(clamp(f * 0.36, vec2f(0.006), vec2f(0.024)) * 0.5, vec2f(abs(fract(s + 0.5) - 0.5) * a.w, dy)));

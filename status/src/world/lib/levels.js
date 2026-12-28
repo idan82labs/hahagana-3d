@@ -2,22 +2,22 @@
 export const GAP = 5; // metres between two floors when fully exploded (navigation uses the same value)
 const ease = t => t * t * (3 - 2 * t), sat = t => Math.min(1, Math.max(0, t));
 
-/** lift of every floor in metres for explode = 0..1. The gaps open from the top, never close below zero, so floors cannot run into each other. */
-export function offsets(n, explode, { gap = GAP, stagger = .6, out = new Float64Array(n) } = {}) {
-  const e = sat(explode); let y = 0; out[0] = 0;
-  for (let i = 1; i < n; i++) { y += gap * ease(sat(e * (1 + stagger) - stagger * (n - 1 - i) / Math.max(1, n - 2))); out[i] = y; }
+/** lift of every floor in metres for explode = 0..1. The gaps open from the top, never close below zero, so floors cannot run into each other. from: position of the ground floor; it stays where it is, and so do the basements */
+export function offsets(n, explode, { gap = GAP, stagger = .6, from = 0, out = new Float64Array(n) } = {}) {
+  const e = sat(explode); let y = 0; out.fill(0, 0, from + 1);
+  for (let i = from + 1; i < n; i++) { y += gap * ease(sat(e * (1 + stagger) - stagger * (n - 1 - i) / Math.max(1, n - 2 - from))); out[i] = y; }
   return out;
 }
-/** per floor: visible, open = seen from above without its ceiling. `cutaway` = id of the last visible floor or null */
-export function floorState(ids, { cutaway = null, explode = 0, limit } = {}, out = []) {
-  const c = cutaway ? ids.indexOf(cutaway) : -1, apart = explode > .5, last = ids.length - 1, shown = limit ?? (c < 0 ? last : c);
-  ids.forEach((id, i) => { const s = out[i] ??= {}; s.visible = i <= shown; s.open = i < last && ((i === c && shown <= c) || apart); });
+/** per floor: visible, open = seen from above without its ceiling. `cutaway` = id of the last visible floor or null, roof: position of the storey that has no ceiling (-1 = none) */
+export function floorState(ids, { cutaway = null, explode = 0, limit, roof = ids.length - 1 } = {}, out = []) {
+  const c = cutaway ? ids.indexOf(cutaway) : -1, apart = explode > .5, shown = limit ?? (c < 0 ? ids.length - 1 : c);
+  ids.forEach((id, i) => { const s = out[i] ??= {}; s.visible = i <= shown; s.open = i !== roof && ((i === c && shown <= c) || apart); });
   return out;
 }
 /** next value of `limit` on its way to `goal`: storeys go one after the other from the top (and come back from below), about .4 s for the whole building */
 export const peel = (limit, goal, dt) => { const d = goal - limit, s = dt * (9 + 3.5 * Math.abs(d)); return Math.abs(d) <= s ? goal : limit + Math.sign(d) * s; };
-/** plans to try for a floor, best first: its own, then the nearest one (lower floors first) of the same family: 2..6 stand in for each other, never for ground, first floor or roof */
-export function standIns(plan, plans = ['L02', 'L03', 'L04', 'L05', 'L06']) {
+/** plans to try for a floor, best first: its own, then the nearest one (lower floors first) of the same family (plans: those of the storeys with the usual façade, from below) */
+export function standIns(plan, plans = []) {
   if (!plans.includes(plan)) return [plan]; const i = plans.indexOf(plan); return [...plans].sort((a, b) => Math.abs(plans.indexOf(a) - i) - Math.abs(plans.indexOf(b) - i) || plans.indexOf(a) - plans.indexOf(b));
 }
 /** what has to be added to the office indices of plan `from` to get those of floor `to` (floors 6-10 share one shell) */

@@ -2,15 +2,15 @@
 import { h, mem, framed } from './dom.js';
 import { icon } from './icons.js';
 import { heading, range, segmented } from './controls.js';
-import { t, num, nameOf, officeName, clock, ltr, dirName } from './i18n.js';
-import { buildCode, buildLink, read, show } from './share.js';
+import { t, num, nameOf, officeName, clock, ltr, dirName, said } from './i18n.js';
+import { buildCode, buildLink, read, show, sign } from './share.js';
 import { RAYS, rayStats, gathered, cardOf } from './rays.js';
 import { benchGroup } from './benchmark.js';
 import { picture } from '../core/picture.js';
 import { phone, release } from '../core/version.js'; import { BASE, stories } from '../core/guard.js';
 
 export function sectionPanel(app, S) {
-  const { store, data } = app, L = data.levels.filter(l => l.id !== 'L11'), whole = L.length, idx = v => { const i = L.findIndex(l => l.id === v); return i < 0 ? whole : i; };
+  const { store, data } = app, L = data.levels.filter(l => l.role !== 'roof'), whole = L.length, idx = v => { const i = L.findIndex(l => l.id === v); return i < 0 ? whole : i; };
   const cut = range({ label: t('section.cut'), min: 0, max: whole, step: 1, value: idx(store.get('cutaway')), format: v => (v >= whole ? t('section.whole') : t('section.upTo', { floor: nameOf(L[v]) })), oninput: v => store.set({ cutaway: v >= whole ? null : L[v].id }) });
   const exp = range({ label: t('section.explode'), min: 0, max: 100, step: 1, value: Math.round(store.get('explode') * 100), format: v => (v ? ltr(`${v}%`) : t('section.closed')), oninput: v => store.set({ explode: v / 100 }) });
   S.on(store, 'cutaway', v => cut.set(idx(v))); S.on(store, 'explode', v => exp.set(Math.round(v * 100)));
@@ -37,10 +37,10 @@ function versionGroup({ ctx, toast }) {
 export function qualityPanel(app, S) {
   const { store, ui, ctx, toast } = app, now = h('small'), rows = new Map(), list = h('div.radios', { role: 'radiogroup', 'aria-label': t('quality') });
   const again = k => !!ctx.broke && /medium|high|ultra/.test(k), name = k => t(`q.${k}`); // phones, after a visit that was broken off: everything above low takes a new start (core/guard.js)
-  for (const k of ['auto', 'low', 'medium', ...(phone ? [] : ['high', 'ultra'])]) { const b = h('label.rad', null, h('input', { type: 'radio', name: 'quality', value: k, 'data-k': `q${k}`, onchange: () => { mem.set('status.quality', k); if (again(k)) ctx.full(); else store.set({ quality: k }); } }), h('span', null, name(k))); rows.set(k, b.firstChild); list.append(b); }
+  for (const k of ['auto', 'low', 'medium', ...(phone ? [] : ['high', 'ultra'])]) { const b = h('label.rad', null, h('input', { type: 'radio', name: 'quality', value: k, 'data-k': `q${k}`, onchange: () => { mem.set('quality', k); if (again(k)) ctx.full(); else store.set({ quality: k }); } }), h('span', null, name(k))); rows.set(k, b.firstChild); list.append(b); }
   /** phones: live rays are a wish of their own, and the page starts again for them (`live` in core/version.js) */ const live = ctx.version?.live, own = !!live?.can;
-  const rays = segmented({ label: t('rays'), cls: 'wide rays', options: own ? ['on', 'off'].map(id => ({ id, label: t(`rays.${id}`) })) : RAYS.map(id => ({ id, label: t(`rays.${id}`) })), value: own ? (live.on ? 'on' : 'off') : store.get('rays'), onpick: v => { if (!own) { store.set({ rays: v }); mem.set('status.rays', v); } else if ((v === 'on') !== live.on && live.pick(v === 'on') === false) { rays.set(live.on ? 'on' : 'off'); toast(t('rays.fixed')); } } }), about = h('p.hint.one');
-  const paths = ctx.gpu?.state && segmented({ label: t('paths'), cls: 'wide paths', options: ['auto', 'off'].map(id => ({ id, label: t(`paths.${id}`) })), value: store.get('paths'), onpick: v => { store.set({ paths: v }); mem.set('status.paths', v); } }), light = h('p.hint.one'); // phones have no ctx.gpu
+  const rays = segmented({ label: t('rays'), cls: 'wide rays', options: own ? ['on', 'off'].map(id => ({ id, label: t(`rays.${id}`) })) : RAYS.map(id => ({ id, label: t(`rays.${id}`) })), value: own ? (live.on ? 'on' : 'off') : store.get('rays'), onpick: v => { if (!own) { store.set({ rays: v }); mem.set('rays', v); } else if ((v === 'on') !== live.on && live.pick(v === 'on') === false) { rays.set(live.on ? 'on' : 'off'); toast(t('rays.fixed')); } } }), about = h('p.hint.one');
+  const paths = ctx.gpu?.state && segmented({ label: t('paths'), cls: 'wide paths', options: ['auto', 'off'].map(id => ({ id, label: t(`paths.${id}`) })), value: store.get('paths'), onpick: v => { store.set({ paths: v }); mem.set('paths', v); } }), light = h('p.hint.one'); // phones have no ctx.gpu
   const mark = () => {
     const q = store.get('quality'), r = store.get('rays'), tier = ctx.quality?.name || 'high'; for (const [k, b] of rows) b.checked = k === q; const l = ctx.ladder?.on ? ctx.ladder : null, say = t('q.now', { q: l ? t('q.step', { q: name(l.rung.group), n: l.n, of: l.of }) : name(tier) }), moves = ctx.motion?.fps || 0 /* phones: at rest they leave out every other picture on purpose */, fps = moves || (l && !ctx.motion ? l.fps : 0), line = fps > 0 ? `${say} · ${t(moves ? 'q.moving' : 'bench.fps', { n: num(fps) })}` : say; if (now.textContent !== line) now.textContent = line; const b = rows.get(q)?.parentNode; if (b && now.parentNode !== b) b.append(now); // under the one that is picked
     about.textContent = t(own ? (live.on ? 'rays.onHint' : 'rays.ask') : ctx.wg && l ? (r === 'off' ? 'rays.offHint' : l.rung.extra.rays < 0 ? 'rays.low' : 'rays.autoHint') : !ctx.rtfx?.stats ? (ctx.version?.own && ctx.version.fast ? 'rays.full' : live?.old ? 'rays.old' : 'rays.none') : r !== 'off' && !ui.get('traced') && (ctx.ladder?.on ? ctx.ladder.rung.rays[0] < 0 : tier === 'low') ? 'rays.low' : `rays.${r}Hint`); if (paths) light.textContent = pathsLine(ctx);
@@ -56,7 +56,7 @@ export function qualityPanel(app, S) {
   return [list, heading(t('rays')), rays.el, about, ...(paths ? [heading(t('paths')), ctx.gpu.state !== 'none' && paths.el, light] : []), ...versionGroup(app), heading(t('q.measured')), wait, dl, h('dl.kv', null, card && h('div', null, h('dt', null, t('q.card')), card === 'soft' ? h('dd', null, t('q.soft')) : h('dd', { dir: 'ltr' }, card)), inner, release && h('div', null, h('dt', null, t('q.release')), h('dd', { dir: 'ltr' }, `${release}${ctx.quality?.lean ? ` · ${ctx.broke + (phone ? BASE : 0)}` : ''}`))), h('p.hint', null, t(phone ? 'q.hintPhone' : 'q.hint')), ...(phone ? stories().map(s => h('p.hint', { dir: 'ltr' }, s)) : []) /* visits that broke off: core/guard.js */, ...benchGroup(app, S)];
 }
 
-const fileName = app => `STATUS${app.store.get('office') ? `-${app.store.get('office')}` : app.store.get('level') ? `-${app.store.get('level')}` : ''}-${clock(app.store.get('time')).replace(':', '')}.png`;
+const fileName = app => `${app.data.short.replace(/[^\p{L}\p{N}_-]+/gu, '-')}${app.store.get('office') ? `-${app.store.get('office')}` : app.store.get('level') ? `-${app.store.get('level')}` : ''}-${clock(app.store.get('time')).replace(':', '')}.png`;
 /** a picture for the visitor: a file, or, where a page may not start downloads, the picture itself to copy or to save by hand */
 function hand(app, blob) {
   if (framed) { app.picture = blob; app.act.sheet('picture'); return; } const a = h('a', { href: URL.createObjectURL(blob), download: fileName(app) }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); app.toast(t('photo.saved'));
@@ -92,29 +92,32 @@ export function photoPanel(app, S) {
 
 /** a link, or a short code where the page has no address of its own; and a field for a code (or a link) that somebody sent */
 export function sharePanel(app, S) {
-  const { store, act } = app, kind = framed ? 'code' : 'link', box = h('input.link', { type: 'text', readonly: true, dir: 'ltr', 'aria-label': t(`share.${kind}`), 'data-k': 'link', onfocus: e => e.target.select() }), inc = h('ul.inc.col'), parcel = () => ({ title: 'STATUS Business House', [framed ? 'text' : 'url']: box.value });
+  const { store, act } = app, kind = framed ? 'code' : 'link', box = h('input.link', { type: 'text', readonly: true, dir: 'ltr', 'aria-label': t(`share.${kind}`), 'data-k': 'link', onfocus: e => e.target.select() }), inc = h('ul.inc.col'), parcel = () => ({ title: app.data.name(), [framed ? 'text' : 'url']: box.value });
   const paint = () => { box.value = (framed ? buildCode : buildLink)(app); const s = store.get(), o = app.data.byId.get(s.office), fits = act.counts(); inc.replaceChildren(...[t('share.view', { dir: dirName(app.cam.bearing()) }), clock(s.time), o ? `${officeName(o)}, ${nameOf(app.data.level(o.level))}` : s.level && nameOf(app.data.level(s.level)), fits, s.weather !== 'clear' && t(`weather.${s.weather}`), s.lights !== 'auto' && `${t('lights')}: ${t(`lights.${s.lights}`)}`].filter(Boolean).map(x => h('li', null, x))); };
   let raf = 0; S.on(store, '*', () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(paint); }); S.add(() => cancelAnimationFrame(raf)); paint();
   const copy = async () => { paint(); const ok = t(`share.copied.${kind}`); try { await navigator.clipboard.writeText(box.value); app.toast(ok); } catch { box.focus(); box.select(); app.toast(document.execCommand?.('copy') ? ok : t('share.manual')); } };
-  const bad = h('p.bad', { id: 'badcode', role: 'alert' }), field = h('input.link.in', { type: 'text', dir: 'ltr', placeholder: 'STATUS-…', 'aria-label': t('share.paste'), 'aria-describedby': 'badcode', 'data-k': 'paste', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
+  const bad = h('p.bad', { id: 'badcode', role: 'alert' }), field = h('input.link.in', { type: 'text', dir: 'ltr', placeholder: `${sign(app.data)}…`, 'aria-label': t('share.paste'), 'aria-describedby': 'badcode', 'data-k': 'paste', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
   const open = () => { const v = read(app, field.value); if (!v) { field.setAttribute('aria-invalid', 'true'); bad.textContent = t('share.bad'); field.focus(); return; } const was = show(app, v); app.toast(t('share.opened'), { label: t('undo'), run: () => show(app, was) }); };
   field.addEventListener('input', e => { field.removeAttribute('aria-invalid'); bad.textContent = ''; if (e.inputType === 'insertFromPaste' && read(app, field.value)) open(); }); field.addEventListener('keydown', e => { if (e.key === 'Enter') open(); });
   return [h('p.lead', null, t(`share.intro.${kind}`)), box, h('div.acts', null, h('button.btn', { type: 'button', 'data-k': 'copy', onclick: copy }, icon('link', 18), t(`share.copy.${kind}`)), typeof navigator.share === 'function' && (!framed || navigator.canShare?.(parcel())) && h('button.btn.line', { type: 'button', 'data-k': 'send', onclick: () => { paint(); navigator.share(parcel()).catch(() => {}); } }, icon('share', 18), t('share.send'))),
     heading(t('share.includes')), inc, h('details.got', { open: framed }, h('summary', null, t('share.got')), h('div.duo', null, field, h('button.btn.line', { type: 'button', 'data-k': 'opencode', onclick: open }, t('share.open'))), bad)];
 }
 
-// minutes by car and building facts as published by the developer
-const DRIVE = [['checkpost', 4], ['yagur', 4], ['technion', 5], ['tunnels', 6], ['central', 6], ['denya', 6], ['uni', 7], ['port', 10]], GROSS = 26000, SITE = 'https://status-nesher.co.il/';
-export function placePanel(app) {
-  const floors = app.data.levels.filter(l => /^L(0[1-9]|10)$/.test(l.id)).length; return [
-    h('p.lead', null, t('place.where')), heading(t('place.drive')), h('ul.drive', null, ...DRIVE.map(([k, m]) => h('li', { 'aria-label': `${t(`place.${k}`)}, ${t('place.min', { n: m })}` }, h('b', { dir: 'ltr' }, String(m)), h('span', null, t(`place.${k}`)), h('i', { style: { width: `${m * 10}%` } })))), h('p.hint', null, t('place.note')),
-    heading(t('place.building')), h('dl.cells.two', null, h('div', null, h('dt', null, t('place.f1')), h('dd', { dir: 'ltr' }, num(GROSS))), h('div', null, h('dt', null, t('place.f2')), h('dd', { dir: 'ltr' }, String(floors)))), h('ul.inc.col', null, ...[1, 2, 3, 4].map(i => h('li', null, t(`place.b${i}`)))),
-    h('a.btn.line', { href: SITE, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `${t('place.site')} (${t('place.newTab')})` }, framed ? ltr(new URL(SITE).host) : t('place.site'), icon('out', 16)), // in a frame the link may be dead: then at least the address can be read
-  ];
+/** where the building stands, minutes by car and its facts, all from data/building.json: what it does not say has no heading and no line here */
+export function placePanel({ data }) {
+  const F = data.facts, given = l => (Array.isArray(l) ? l : []).filter(x => said(x)), drive = given(F.drive).filter(d => d.min > 0), far = Math.max(10, ...drive.map(d => d.min)), facts = given(F.facts), cells = facts.filter(f => Number.isFinite(f.n)), lines = facts.filter(f => !Number.isFinite(f.n));
+  const out = (url, k) => url && h('a.btn.line', { href: url.href, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `${t(k)} (${t('place.newTab')})` }, framed ? ltr(url.host) : t(k), icon('out', 16)); // in a frame the link may be dead: then at least the address can be read
+  const tel = F.links?.phone && h('a.btn.line', { href: `tel:${String(F.links.phone).replace(/[^\d+*#]/g, '')}`, 'aria-label': `${t('place.phone')}: ${F.links.phone}` }, ltr(F.links.phone)), links = [tel, out(data.link('maps'), 'place.map'), out(data.link('website'), 'place.site')].filter(Boolean);
+  return [
+    ...[F.tagline, F.address].map(x => said(x)).filter(Boolean).map(x => h('p.lead', null, x)),
+    ...(drive.length ? [heading(t('place.drive')), h('ul.drive', null, ...drive.map(d => h('li', { 'aria-label': `${said(d)}, ${t('place.min', { n: d.min })}` }, h('b', { dir: 'ltr' }, String(d.min)), h('span', null, said(d)), h('i', { style: { width: `${d.min * 100 / far}%` } })))), said(F.drive_note) && h('p.hint', null, said(F.drive_note))] : []),
+    ...(facts.length ? [heading(t('place.building')), cells.length > 0 && h('dl.cells.two', null, ...cells.map(f => h('div', null, h('dt', null, said(f)), h('dd', { dir: 'ltr' }, num(f.n, 1))))), lines.length > 0 && h('ul.inc.col', null, ...lines.map(f => h('li', null, said(f))))] : []),
+    ...(links.length > 1 ? [h('div.acts', null, ...links)] : links),
+  ].filter(Boolean);
 }
 
 /** phones: everything that does not deserve a tab of its own */
 export function morePanel(app) {
-  const { act } = app, row = (k, ic, label, run, small) => h('button.row', { type: 'button', 'data-k': `more${k}`, onclick: run }, icon(ic, 22), h('span.row-t', null, h('b', null, label), small && h('small', null, small)), icon('chevron', 16));
-  return [h('div.rows', null, row('walk', 'walk', t('views.walk'), () => act.walk()), row('photo', 'camera', t('photo'), () => act.tab('photo')), row('share', 'share', t('share'), () => act.tab('share')), row('place', 'pin', t('place'), () => act.tab('place')), row('q', 'gauge', t('quality'), () => act.tab('quality')), row('help', 'help', t('help'), () => act.sheet('help')), row('about', 'info', t('about'), () => act.sheet('about')), row('hide', 'hide', t('hide'), () => act.hide(true)))];
+  const { act, data } = app, row = (k, ic, label, run, small) => h('button.row', { type: 'button', 'data-k': `more${k}`, onclick: run }, icon(ic, 22), h('span.row-t', null, h('b', null, label), small && h('small', null, small)), icon('chevron', 16));
+  return [h('div.rows', null, row('walk', 'walk', t('views.walk'), () => act.walk()), row('photo', 'camera', t('photo'), () => act.tab('photo')), row('share', 'share', t('share'), () => act.tab('share')), data.hasPlace && row('place', 'pin', t('place'), () => act.tab('place')), row('q', 'gauge', t('quality'), () => act.tab('quality')), row('help', 'help', t('help'), () => act.sheet('help')), row('about', 'info', t('about'), () => act.sheet('about')), row('hide', 'hide', t('hide'), () => act.hide(true)))];
 }

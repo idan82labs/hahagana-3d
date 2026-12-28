@@ -11,13 +11,13 @@ import { G } from './globals.js';
 import { TYPES, TYPE_OF } from './glsl/glass_optics.glsl.js';
 import './glsl/glass_caustics.glsl.js';
 import { glassVertex, glassGbuffer, glassTrace, glassMain, glassLayer, glassLite } from './glsl/glass_shade.glsl.js';
-import { lean, lite } from '../core/quality.js'; import { shown } from './direct.js';
+import { lean, lite } from '../core/quality.js'; import { shown } from './direct.js'; import { houseOf } from '../core/house.js';
 
 const TEXELS = 6, ROWS = 1024, OFFICES = 256, MARK = { none: 0, dots: 1, lines: 2, band: 3 }, BLIND = { roller: 0, curtain: 1 }, QN = { low: 0, medium: lean ? 1 : 2 /* computers: a change of quality compiles nothing */, high: 2, ultra: 2 }, VIEWS = ['', 'mirror', 'through', 'normal', 'reflectance', 'slopes'];
 const _c = new THREE.Color();
 
 export async function create(ctx, { U, chunks, matIndex, uberVertex }) {
-  const { renderer, params } = ctx; let rt = null, far = null; try { rt = await import('../rt/trace.glsl.js'); } catch (e) { ctx.report?.('glass: no ray tracing', e); }
+  const { renderer, params } = ctx, house = houseOf(ctx); let rt = null, far = null; try { rt = await import('../rt/trace.glsl.js'); } catch (e) { ctx.report?.('glass: no ray tracing', e); }
   try { far = (await import('../world/far_pano.glsl.js')).FAR_PANO; } catch { /* the far view brings its sharp panorama later */ }
 
   // ---------------------------------------------------------------- table: one line per material row
@@ -34,7 +34,8 @@ export async function create(ctx, { U, chunks, matIndex, uberVertex }) {
 
   // ---------------------------------------------------------------- facades that throw sunlight back, for facadeGlints(): [{ a, b (plan, outside on the right), y0, y1, first (m to the first mullion) }]
   function setGlints(list) { G.uGlintN.value = Math.min(6, list.length); list.slice(0, 6).forEach(({ a, b, y0, y1, first = 0 }, i) => { const l = Math.hypot(b[0] - a[0], b[1] - a[1]), nx = (b[1] - a[1]) / l * -.15, ny = (a[0] - b[0]) / l * -.15; G.uGlint.value[i].set(a[0] + nx, -a[1] - ny, b[0] + nx, -b[1] - ny); G.uGlintY.value[i].set(y0, y1, first); }); }
-  ctx.assets?.jsonOpt('data/plan/common.json', null).then(p => { const L = ctx.levels, y = L?.facade?.roof_band?.[0] ?? 44.4, up = L?.levels.find(l => l.id === 'L02')?.ffl ?? 10.7; if (p && !G.uGlintN.value) setGlints(p.facade.filter(w => w.kind === 'curtain').map(w => ({ a: w.a, b: w.b, y0: up, y1: y, first: w.stations[1] }))); });
+  { const { typical, low } = house.at, y1 = ctx.levels?.facade?.roof_band?.[0] ?? house.roofAt - .5, y0 = house.levels[low]?.ffl ?? 0, long = w => Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]); // the glazed fronts of the typical storey; the outline that all storeys share, where the plans have one
+    ctx.assets?.jsonOpt('data/plan/common.json', null).then(p => p || (house.levels[typical] && ctx.assets.jsonOpt(`data/plan/${house.levels[typical].plan}.json`, null).then(p => p && { facade: (p.facade || []).filter(w => !w.screen).sort((a, b) => long(b) - long(a)) }))).then(p => { if (p && !G.uGlintN.value) setGlints(p.facade.filter(w => w.kind === 'curtain').map(w => ({ a: w.a, b: w.b, y0, y1, first: w.stations?.[1] }))); }); }
 
   // ---------------------------------------------------------------- blinds and curtains per office: r closed share, g mean drop, b kind, a tone. Office 0 = everything without a number
   const bl = new Uint8Array(OFFICES * 4), blTex = new THREE.DataTexture(bl, OFFICES, 1, THREE.RGBAFormat), byte = x => Math.round(255 * Math.min(1, Math.max(0, x)));
@@ -45,10 +46,10 @@ export async function create(ctx, { U, chunks, matIndex, uberVertex }) {
   }
   for (let i = 0; i < OFFICES; i++) { const h = k => (Math.sin(i * 12.9898 + k * 78.233) * 43758.5453) % 1 * .5 + .5, half = i && h(700) < 1 / 6; // one tenant in six has light screens half down in most windows (700: spread over the floors, not in the corner office of the indoor picture)
     bl.set(half ? [byte(.8), byte(.4 + .15 * h(5)), 0, byte(.825 + .045 * h(4))] : [byte(.23 * (i ? .4 + 1.2 * h(1) : 1)), byte(.2), i && h(3) > .78 ? 1 : 0, byte(.35 + .6 * h(4))], i * 4); } // the others: 3 % of the panes closed, 20 % between 5 and 35 % down
-  const plan = new Uint8Array(160 * 88 * 12), planTex = new THREE.DataTexture(plan, 160, 88 * 12, THREE.RedFormat); // office behind every half metre of the plan, for panes without a number of their own
+  const plan = new Uint8Array(160 * 88 * 12), planTex = new THREE.DataTexture(plan, 160, 88 * 12, THREE.RedFormat), { x: gx, y: gy, z: gk } = G.uHouseGrid.value; // office behind every half metre of the plan (house.glsl.js, GRID), for panes without a number of their own
   for (const o of ctx.offices || []) { const l = ctx.levels?.levels.findIndex(v => v.id === o.level) ?? -1, P = o.poly; if (l < 0 || !(P?.length > 2)) continue; const X = P.map(p => p[0]), Y = P.map(p => p[1]);
-    for (let j = Math.max(0, Math.floor(Math.min(...Y) * 2) + 4), je = Math.min(87, Math.ceil(Math.max(...Y) * 2) + 4); j <= je; j++) for (let i = Math.max(0, Math.floor(Math.min(...X) * 2) + 4), ie = Math.min(159, Math.ceil(Math.max(...X) * 2) + 4); i <= ie; i++) {
-      const x = (i - 3.5) / 2, y = (j - 3.5) / 2; let a = false; for (let k = 0, m = P.length - 1; k < P.length; m = k++) if (P[k][1] > y !== P[m][1] > y && x < (P[m][0] - P[k][0]) * (y - P[k][1]) / (P[m][1] - P[k][1]) + P[k][0]) a = !a; if (a) plan[(l * 88 + j) * 160 + i] = o.index; } }
+    for (let j = Math.max(0, Math.floor(Math.min(...Y) * gk) + gy), je = Math.min(87, Math.ceil(Math.max(...Y) * gk) + gy); j <= je; j++) for (let i = Math.max(0, Math.floor(Math.min(...X) * gk) + gx), ie = Math.min(159, Math.ceil(Math.max(...X) * gk) + gx); i <= ie; i++) {
+      const x = (i + .5 - gx) / gk, y = (j + .5 - gy) / gk; let a = false; for (let k = 0, m = P.length - 1; k < P.length; m = k++) if (P[k][1] > y !== P[m][1] > y && x < (P[m][0] - P[k][0]) * (y - P[k][1]) / (P[m][1] - P[k][1]) + P[k][0]) a = !a; if (a) plan[(l * 88 + j) * 160 + i] = o.index; } }
   for (const t of [tabTex, blTex, planTex]) { t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; }
 
   // ---------------------------------------------------------------- materials

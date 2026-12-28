@@ -1,7 +1,7 @@
 // Vertex side of the uber shader family. Main, prepass and shadow variants share this text, so positions match bit for bit.
 // Defines: INSTANCED (+ MULTI_DRAW), WIND, LIGHTMAP, VOLUME (+ INTERIOR, FOLIAGE, QUALITY on the fragment side)
 // Computers: what a thing does without of these stands in the bits of uObj.w instead of a define, so that far fewer programs are made (materials.js, uber(); on Windows the large ones take seconds each). Phones keep their own text by the letter: their WebGPU programs are found by it
-import { UBER_ROOMS } from './uber_light.glsl.js'; import { direct } from '../../core/quality.js';
+import { HOUSE } from './house.glsl.js'; import { UBER_ROOMS } from './uber_light.glsl.js'; import { direct } from '../../core/quality.js';
 /** light of the probes of a storey at a place: SH-L1 of r, g, b, r.x -9: there is none. day: share of the daylight, 0 = only the lamps.
  *  uVol: daylight of r, g, b, lamps rgb; uVolDir: where the light of the lamps comes from (c1 / c0); phones have the five parts one above the other in one texture (uVolAll, mat_bake.js): their shaders read it per pixel too, and those have 16 places for textures */
 export const PROBES = /* glsl */`uniform vec4 uVolXf, uVolH; uniform float uVolLevel[12], uVolOn; uniform vec2 uVolZ[12]; /* per storey: height of the lowest probes, 1 / their step */
@@ -66,7 +66,7 @@ float stretch1(float x, float h, float d, float b) { float a = abs(x), i = max(h
 
 #ifdef VOLUME
 uniform float uFurnOn[13]; /* 1: furniture stands on this storey */ out vec4 vVolR, vVolG, vVolB;
-${UBER_ROOMS}${PROBES}void sampleVolume(vec3 loc, int level, vec3 dim, float day) { probesAt(loc, level, dim, day, vVolR, vVolG, vVolB); }
+${HOUSE}${UBER_ROOMS}${PROBES}void sampleVolume(vec3 loc, int level, vec3 dim, float day) { probesAt(loc, level, dim, day, vVolR, vVolG, vVolB); }
 #endif
 
 void main() {
@@ -112,7 +112,7 @@ ${desk ? '' : `  #else
   vUv1 = uv1;
 #endif
 #ifdef VOLUME
-  bool probes = vInside > .3, roof = !probes && level == 11; // parts with a lightmap do not need them. What stands on the roof terrace takes the light of its lamps from them, sky and sun come from outdoorLight(); balconies: balcony.glsl.js, which knows whose lamps are on
+  bool probes = vInside > .3, roof = !probes && level == uHouseAt.w; // parts with a lightmap do not need them. What stands on the roof terrace takes the light of its lamps from them, sky and sun come from outdoorLight(); balconies: balcony.glsl.js, which knows whose lamps are on
 ${desk ? `  int has = int(uObj.w); if ((has & ${HAS.probes}) == 0) probes = roof = false;
 #ifdef LIGHTMAP
   if ((has & ${HAS.map}) != 0 && uv1.x < .9999) probes = false;
@@ -126,9 +126,9 @@ ${desk ? `  int has = int(uObj.w); if ((has & ${HAS.probes}) == 0) probes = roof
 #endif
   int room = min(office, uOfficeCount - 1); float lamp = vInst.x;
 #ifndef INSTANCED
-  if (room == 0 && probes && level > 0 && level < 11 && distance(wp, uCamPos) < 40.) { vec3 q = vLoc + normalize(n) * .12; room = officeBehind(vec2(q.x, -q.z), uOfficeCount + level); if (room > 0) lamp = od(10, room).a; } // frames of the facade: the lamps of the room behind them
+  if (room == 0 && probes && level >= 0 && level != uHouseAt.x && level <= uHouseAt.z && distance(wp, uCamPos) < 40.) { vec3 q = vLoc + normalize(n) * .12; room = officeBehind(vec2(q.x, -q.z), uOfficeCount + level); if (room > 0) lamp = od(10, room).a; } // frames of the facade: the lamps of the room behind them
 #endif
-  vec3 lamps = roof ? vec3(max(uLampB.x, uLampA.z)) : room > 0 ? (level == 0 ? uLampB.y : uLampA.x * lamp) * od(12, room).rgb : vec3(level == 0 ? max(uLampA.y, uLampB.y) : uLampA.y);
+  vec3 lamps = roof ? vec3(max(uLampB.x, uLampA.z)) : room > 0 ? (level == uHouseAt.x ? uLampB.y : uLampA.x * lamp) * od(12, room).rgb : vec3(level == uHouseAt.x ? max(uLampA.y, uLampB.y) : uLampA.y);
   sampleVolume(vLoc + normalize(n) * .1, probes || roof ? level : -1, lamps, day); // thin parts, door frames and pictures sit in the walls: ask the room in front of them
 #ifdef LITE
   gLamp = lamps;

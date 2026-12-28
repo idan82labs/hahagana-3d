@@ -1,5 +1,6 @@
 // The little DOM that navigation needs: a veil for hard cuts, the ring that shows where a click walks to, the touch joystick, and a plain list
 // of floors in front of a lift (only when the interface does not show its own, see event 'elevator').
+import { shortName } from './storeys.js';
 const css = `#nav-layer{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:1;font:inherit}
 #nav-layer .veil{position:absolute;inset:0;background:#0c0e11;opacity:0;transition:opacity .28s ease}
 #nav-layer svg{position:absolute;inset:0;width:100%;height:100%}#nav-layer path{fill:rgba(255,255,255,.16);stroke:#fff;stroke-width:2;filter:drop-shadow(0 0 3px rgba(0,0,0,.45));opacity:0;transition:opacity .16s}#nav-layer path.on{opacity:.92}
@@ -20,10 +21,10 @@ export function createOverlay(ctx) {
     ring(P) { const d = P && ctx.ui ? `M${P.map(p => `${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join('L')}Z` : ''; if (d) path.setAttribute('d', d); if (!!d !== !!last) path.classList.toggle('on', !!d); last = d; },
     stick(x, y, kx = 0, ky = 0) { stick.classList.toggle('on', x !== null); if (x === null) return; stick.style.left = `${x}px`; stick.style.top = `${y}px`; knob.style.transform = `translate(${kx}px,${ky}px)`; stick.classList.remove('hint'); },
     stickHint(on) { stick.classList.toggle('hint', on); if (on) { stick.style.left = '92px'; stick.style.top = `${innerHeight - 200}px`; knob.style.transform = ''; } },
-    /** floors: [{id, name_he, name_en}] or null */
+    /** floors: storeys of the house or null */
     lift(floors, now, go) {
       panel?.remove(); panel = null; if (!floors || !ctx.ui) return; const he = ctx.store.get('lang') !== 'en'; panel = mk('div', 'lift'); panel.dir = he ? 'rtl' : 'ltr'; panel.setAttribute('role', 'group'); panel.setAttribute('aria-label', he ? 'מעלית' : 'Elevator'); mk('p', '', panel).textContent = he ? 'מעלית: לאיזו קומה?' : 'Elevator: which floor?'; const row = mk('div', '', panel);
-      for (const f of floors) { const b = mk('button', '', row), n = +f.id.slice(1); b.type = 'button'; b.textContent = f.id === 'L00' ? (he ? 'קרקע' : 'G') : f.id === 'L11' ? (he ? 'גג' : 'Roof') : String(n); b.setAttribute('aria-label', (he ? f.name_he : f.name_en) || f.id); if (f.id === now) b.setAttribute('aria-current', 'true'); b.onclick = () => go(f.id); } root.append(panel);
+      for (const f of floors) { const b = mk('button', '', row); b.type = 'button'; b.textContent = shortName(f, he, ctx.house); b.setAttribute('aria-label', (he ? f.name_he : f.name_en) || f.id); if (f.id === now) b.setAttribute('aria-current', 'true'); b.onclick = () => go(f.id); } root.append(panel);
     },
     dispose() { root.remove(); },
   };

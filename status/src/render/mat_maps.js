@@ -17,12 +17,14 @@ import { G } from './globals.js';
 import { macroNoise, macroTexture, gritNoise, waveNoise } from './mat_textures.js';
 import { helper } from '../core/native.js';
 import { direct, lean, snug } from '../core/quality.js';
-import { free } from '../core/unpack.js'; import { PIECE, flow } from '../core/brake.js';
+import { free } from '../core/unpack.js'; import { PIECE, flow } from '../core/brake.js'; import { houseOf } from '../core/house.js';
 
-export const MW = 768, MH = 512, MAX_H = 2.55; /** texels of a layer on the graphics card (MAP in glsl/uber_wear.glsl.js) */ export const GW = snug ? MW / 2 : MW, GH = snug ? MH / 2 : MH; const SITE = 12, LAYERS = snug ? 14 : 13, AWAY = 12 /* layer of the lamps outside */, IN = { x: -3, y: -4, w: 76.8, h: 51.2 }, OUT = { x: -125, y: -145, w: 320, h: 320 }; // B frame, metres
+export const MW = 768, MH = 512, MAX_H = 2.55; /** texels of a layer on the graphics card (MAP in glsl/uber_wear.glsl.js) */ export const GW = snug ? MW / 2 : MW, GH = snug ? MH / 2 : MH; const SITE = 12, LAYERS = snug ? 14 : 13, AWAY = 12 /* layer of the lamps outside */;
 
 export function createMaps(ctx, U) {
   const { renderer } = ctx, gl = renderer.getContext(), T = gl.TEXTURE_2D_ARRAY, ext = new THREE.ExternalTexture(null), heights = [], pending = new Map(), rects = []; let tex = null; ext.isDataArrayTexture = true;
+  /** the piece of the plan (metres) that the maps of the storeys show, and the one outside: 10 and 42 cm per texel, more for a house that is longer than 75 m */
+  const house = houseOf(ctx), f = house.fit({ x: -3, y: -4, cell: .1, w: MW, h: MH }), mm = v => Math.round(v * 1e3) / 1e3, IN = { x: f.x, y: f.y, w: mm(f.cell * MW), h: mm(f.cell * MH) }, OUT = { x: house.extent.c[0] - 160, y: house.extent.c[1] - 158, w: 320, h: 320 };
   U.uMapArr = { value: ext }; U.uFurnXf = { value: new THREE.Vector4(1 / IN.w, -1 / IN.h, -IN.x / IN.w, -IN.y / IN.h) }; U.uSiteXf = { value: new THREE.Vector4(1 / OUT.w, -1 / OUT.h, -OUT.x / OUT.w, -OUT.y / OUT.h) }; U.uFurnOn = { value: new Float32Array(13) }; // levels 0-11, 12 = outside; u from X, v from y_B = -Z
   const layerOf = l => (l === SITE ? 5 : 2 + (l >> 2)), chan = l => (l === SITE ? 0 : l & 3), bind = () => {
     const S = renderer.state; S.activeTexture(gl.TEXTURE0); if (!tex) { tex = gl.createTexture(); S.bindTexture(T, tex); gl.texStorage3D(T, Math.floor(Math.log2(GW)) + 1, gl.RGBA8, GW, GH, LAYERS); gl.texParameteri(T, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(T, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(T, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(T, gl.TEXTURE_WRAP_T, gl.REPEAT); ext.sourceTexture = tex; } else S.bindTexture(T, tex);
@@ -51,7 +53,7 @@ export function createMaps(ctx, U) {
   let wall = null; const solid = px => { if (wall) for (let k = 0, o = 2; k < wall.length; k++, o += 4) px[o] = wall[k]; }, walls = px => { wall = px; tile = undefined; };
   /** tables that never change */
   const ready = helper(ctx).then(async h => {
-    const N = 256; let t = null; if (h) try { t = (await h.call('noise', { w: MW, h: MH, n: N })).out; rust = h; } catch (e) { fail(e); } const [a, b, c, d] = t || [macroNoise(MW, MH), gritNoise(MW, MH), waveNoise(MW, MH), macroNoise(N, N)]; set(0, a); set(6, b); set(7, c); (U.uMacroTex ??= {}).value = macroTexture(N, d);
+    const N = 256; let t = null; if (h) try { await h.call('place', { maps: [IN, OUT].map(r => [r.x, r.y, r.w, r.h]) }); t = (await h.call('noise', { w: MW, h: MH, n: N })).out; rust = h; } catch (e) { fail(e); } const [a, b, c, d] = t || [macroNoise(MW, MH), gritNoise(MW, MH), waveNoise(MW, MH), macroNoise(N, N)]; set(0, a); set(6, b); set(7, c); (U.uMacroTex ??= {}).value = macroTexture(N, d);
   });
   /** replace a whole layer (RGBA8, MW x MH) at the next update */
   const set = (layer, px) => { const old = pending.get(layer); if (old && old !== px) spent(old); pending.set(layer, px); };

@@ -2,6 +2,7 @@
 # Makes a computer ready for new buildings: does what `showcase.py doctor` asks for. Can be run again at any time, what is there already stays as it is.
 #   bash status/pipeline/setup.sh [python] [rust] [browser]        without a name: all three        PYTHON=/path/to/python3.13 takes a certain Python, also that of a virtual environment
 # python   packages of requirements.txt; where the system's Python does not take packages (Debian, Ubuntu, Homebrew) they go into buildings/.venv, which showcase.py finds by itself
+#          on Debian and Ubuntu also tesseract with Hebrew and English, for texts in scans and texts drawn as curves
 # rust     the light baker, status/engine/crates/rt-bake (two or three minutes, 140 MB)
 # browser  playwright and its Chromium, for the test pictures; on Debian and Ubuntu also the libraries it needs, where this may be done without a password
 # Not done here, because it changes the computer itself: Python, Node, Rust and a C compiler. When one of them is missing, doctor says at the end how to get it.
@@ -23,6 +24,10 @@ if [[ $want == *" python "* ]] && lacks python; then
     echo "== packages go into buildings/.venv: this Python belongs to the system"; "$py" -m venv "$venv"; py=$venv/bin/python
   fi
   echo "== Python packages"; "$py" -m pip install --disable-pip-version-check -r $pipe/requirements.txt
+fi
+if [[ $want == *" python "* ]] && ! tesseract --list-langs 2>/dev/null | grep -qx heb && command -v apt-get >/dev/null; then # not needed for CAD drawings whose texts are texts
+  echo "== reader for texts that are pictures or curves (tesseract, Hebrew and English)"; as=; [ "$(id -u)" = 0 ] || as="sudo -n"
+  if [ -z "$as" ] || sudo -n true 2>/dev/null; then ($as apt-get update -qq && $as apt-get install -y -qq tesseract-ocr tesseract-ocr-heb tesseract-ocr-eng >/dev/null) || echo "   not installed; go on without it"; else echo "   needs a password: sudo apt-get install tesseract-ocr tesseract-ocr-heb tesseract-ocr-eng"; fi
 fi
 if [[ $want == *" rust "* ]] && command -v cargo >/dev/null && lacks rust; then
   echo "== light baker"; at=$("$py" -c 'import sys; sys.path.insert(0, "status/pipeline/lib"); import steps; print(steps.target())'); (cd status/engine && CARGO_TARGET_DIR=$at cargo build --release -p rt-bake)

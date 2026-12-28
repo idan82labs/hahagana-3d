@@ -16,7 +16,7 @@ import * as THREE from 'three';
 import { G, LAYER } from './globals.js';
 import { mergeParts, floats } from './mat_geometry.js';
 import { canopyFrom, columns, shadeStamp, topStamp } from './mat_maps.js';
-import { GLASS_LINE } from './mat_light.js';
+import { houseOf } from '../core/house.js';
 import { kernel } from '../core/native.js';
 import { coarse, direct, lightest, lite, tight } from '../core/quality.js';
 import { free } from '../core/unpack.js';
@@ -34,7 +34,7 @@ const SLIM = { ...ATTR, normal: ['BYTE', 4, 1, true, 4], uv: ['HALF_FLOAT', 2, 2
 const slim = { normal: a => { const b = new Int8Array(a.length); for (let i = 0; i < b.length; i++) b[i] = Math.round(a[i] / 258.007874); return b; }, uv: a => { const b = new Uint16Array(a.length); for (let i = 0; i < b.length; i++) b[i] = THREE.DataUtils.toHalfFloat(a[i]); return b; } };
 
 export async function create(ctx) {
-  const { renderer, assets, materials } = ctx, gl = renderer.getContext(), M = materials, group = new THREE.Group(); group.name = 'instances'; group.matrixAutoUpdate = false;
+  const { renderer, assets, materials } = ctx, gl = renderer.getContext(), M = materials, house = houseOf(ctx), { ground: GROUND, last: LAST } = house.at, /** glass ends so high above a floor */ PANE = house.ceiling + .05, group = new THREE.Group(); group.name = 'instances'; group.matrixAutoUpdate = false;
   const md = ctx.params?.get('md') === '0' ? null : renderer.extensions.get('WEBGL_multi_draw');
   if (md && !md.__instanced) { // three.js only issues non-instanced multi-draws: reroute ours to the instanced entry point
     const base = md.multiDrawElementsWEBGL; md.__instanced = true;
@@ -207,7 +207,7 @@ export async function create(ctx) {
     if ((sign > 0) === h.lamps) return; h.lamps = sign > 0; for (const [a, list] of h.parts) { if (!a.emit) continue; for (const [x, y, z, rot, s, v] of list) { if (v & 8) continue; /* lights off */ const e = a.emit, c = Math.cos(rot * Math.PI / 180) * s * s, n = Math.sin(rot * Math.PI / 180) * s * s, w = Math.max(e.w, 1e-6), hgt = e.y / w * s + z; if (h.level >= 0 && e.channel !== 'street') M.light.addLamp(h.level, x, y, hgt, e.rgb.map(v => v * s * s * sign)); else if (h.level < 0) M.light.addStreetLamps([{ x: x + (e.x * c + e.z * n) / (w * s) /* the head hangs beside the pole */, y: hgt, z: -y + (e.z * c - e.x * n) / (w * s), ground: z, cd: e.down * s * s, side: e.side * s * s, fx: e.fx * c + e.fz * n, fz: e.fz * c - e.fx * n }], sign); } }
   }
   /** shortest way (m) from a thing to the glass line of its floor */
-  const toGlass = (lv, x, y) => { const p = M.light.outlines[lv]; let d = 1e9; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const ax = p[j][0] - x, ay = p[j][1] - y, ux = p[i][0] - p[j][0], uy = p[i][1] - p[j][1], t = Math.min(1, Math.max(0, -(ax * ux + ay * uy) / Math.max(ux * ux + uy * uy, 1e-9))); d = Math.min(d, Math.hypot(ax + ux * t, ay + uy * t)); } return Math.max(d - GLASS_LINE, 0); };
+  const toGlass = (lv, x, y) => { const p = M.light.outlines[lv]; let d = 1e9; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const ax = p[j][0] - x, ay = p[j][1] - y, ux = p[i][0] - p[j][0], uy = p[i][1] - p[j][1], t = Math.min(1, Math.max(0, -(ax * ux + ay * uy) / Math.max(ux * ux + uy * uy, 1e-9))); d = Math.min(d, Math.hypot(ax + ux * t, ay + uy * t)); } return Math.max(d - G.uHouseBay.value.w, 0); };
   const moves = { /** 12 numbers per row, as in uInstTex */ rows: new Float32Array(0), /** half width, half length, underside, top of each of them */ box: new Float32Array(0), count: 0, /** goes up when the rows are numbered anew */ turn: 0 }, posed = () => { const n = ND * 12; if (moves.rows.length < n) { moves.rows = new Float32Array(n * 2); moves.box = new Float32Array(n); } if (n) moves.rows.set(DATA.subarray(0, n)); moves.count = ND; };
   /** the columns of the table where Rust does not hold them */ const columns_ = () => { X = new Float32Array(cap); Y = new Float32Array(cap); Z = new Float32Array(cap); R = new Float32Array(cap); S = new Float32Array(cap); LV = new Int8Array(cap); AS = new Uint16Array(cap); FL = new Uint8Array(cap); LODM = new Uint8Array(cap); LODV = new Uint8Array(cap); EG = new Float32Array(cap); RH = new Float32Array(cap); TOP = new Float32Array(cap); BOT = new Float32Array(cap); DATA = new Float32Array(Math.ceil(cap * 3 / LW) * LW * 4); };
   function rebuild() { // structure changed: rewrite the instance table (a few ms for 10 000 instances, only when layouts change)
@@ -225,7 +225,7 @@ export async function create(ctx) {
     if (wd && !tilt) { const w = wd[0] / s, d = wd[1] / s, W = a.hx * 2, D = a.hz * 2; if (a.stretch) { dx = (w - W) / 2; if (a.stretch === 'wd') dz = (d - D) / 2; if (Math.abs(dx) < .004) dx = 0; if (Math.abs(dz) < .004) dz = 0; } else if (Math.abs(w / W - 1) > .06) sc *= Math.sqrt(Math.max(.4, (w / W) * (d / D))); }
     DATA[o] = x; DATA[o + 1] = z; DATA[o + 2] = -y; DATA[o + 3] = rot * DEG; DATA[o + 4] = sc; DATA[o + 5] = tilt ? nose * DEG : dx; DATA[o + 6] = tilt ? right * DEG : dz; DATA[o + 7] = seed; DATA[o + 8] = h.office; DATA[o + 9] = lv + (h.inside === false && lv === 0 && toGlass(0, x, y) < .2 ? .25 : 0) /* in the line of the glass, the revolving door: every pixel decides by itself */; DATA[o + 10] = (variant & 255) + (inside ? 256 : 0) + (h.dynamic ? 512 : 0) + (tilt ? 1024 : 0) + h.near + (a.hold || 0) * 524288; if (h.dynamic) h.at[k] = n; DATA[o + 11] = 1 / sc;
     X[n] = x; Y[n] = z; Z[n] = -y; S[n] = sc; R[n] = (a.r + Math.max(dx, 0) + Math.max(dz, 0)) * sc; LV[n] = lv; AS[n] = a.index; FL[n] = (h.cast ? FLG.CAST : 0) | (inside ? FLG.INSIDE : 0) | (a.plant ? FLG.PLANT : 0) | (h.dynamic ? FLG.MOVES : 0);
-    EG[n] = inside && lv > 0 && lv < 11 ? (it[9] ??= toGlass(lv, x, y)) : 0; RH[n] = Math.hypot(a.hx + Math.max(dx, 0), a.hz + Math.max(dz, 0)) * sc; TOP[n] = (a.cy + a.hy) * sc; BOT[n] = (a.cy - a.hy) * sc;
+    EG[n] = inside && lv !== GROUND && house.closed(lv) ? (it[9] ??= toGlass(lv, x, y)) : 0; RH[n] = Math.hypot(a.hx + Math.max(dx, 0), a.hz + Math.max(dz, 0)) * sc; TOP[n] = (a.cy + a.hy) * sc; BOT[n] = (a.cy - a.hy) * sc;
   }
 
   // ---------------------------------------------------------------- phones: the table in pieces
@@ -353,17 +353,17 @@ export async function create(ctx) {
   }
   const THRIFT = [1, .8, .56, .39] /* phones, while the view moves fast (quick.js): coarser models from so much of the usual distance on, the less the phone has to spare */, cam = { e: new Float32Array(16), p: new Float32Array(4), q: '', open: 0, lift: 0, here: -1, thrift: 0 }, _vp = new THREE.Matrix4();
   let lodK = 1, tanH = 1, LIM = new Float32Array(0) /* per asset: end of LOD0, 1, 2 and of everything (m at scale 1) */; const dist = l => 1 / (LOD_F[l] * tanH * lodK), nearOf = (a, l) => (l > 0 ? LIM[a.index * 4 + l - 1] : 0), farOf = (a, l) => LIM[a.index * 4 + (l === a.lods.length - 1 ? 3 : l)];
-  /** cells of .4 m that lie inside the outline of a floor with all four corners: its slab */
+  /** cells of .4 m (more for a very large house) that lie inside the outline of a floor with all four corners: its slab */
   /** LOD l ends where the next one departs from the model by less than .8 pixel (1080 lines), within .5 .. 2.5 times the distance that its size alone gives (test/mat/lod_errors.mjs measures it) */
   const endOf = (a, l) => { const d = a.r * dist(l), e = rules.lods && a.kind === 'thing' ? a.err?.[l] : undefined; return e === undefined ? d : Math.min(Math.max(e * .675 / (tanH * lodK), d * .5), d * 2.5); };
-  const rules = { slabs: true, lods: true }, slabs = [], given = [] /* those that Rust has */, SX = 192, SY = 128; M.light.ready?.then?.(() => { slabs.length = 0; forceView = true; });
+  const rules = { slabs: true, lods: true }, slabs = [], given = [] /* those that Rust has */, { x: SX0, y: SY0, cell: SC, w: SX, h: SY } = house.fit({ x: -3, y: -4, cell: .4, w: 192, h: 128 }), SK = 1 / SC; cull?.place(SX0, SY0, SK, GROUND, LAST, PANE); M.light.ready?.then?.(() => { slabs.length = 0; forceView = true; });
   function slabOf(l) {
     let a = slabs[l]; if (!a) { a = slabs[l] = new Uint8Array(SX * SY); const O = M.light.outlines[l], c = new Uint8Array((SX + 1) * (SY + 1)), X = [];
-      for (let j = 0; j <= SY; j++) { const y = j * .4 - 4 + 1e-4; X.length = 0; for (let k = 0, m = O.length - 1; k < O.length; m = k++) { const [ax, ay] = O[m], [bx, by] = O[k]; if (ay > y !== by > y) X.push(ax + (bx - ax) * (y - ay) / (by - ay)); } X.sort((p, q) => p - q); for (let k = 0; k + 1 < X.length; k += 2) for (let i = Math.max(0, Math.ceil((X[k] + 3) * 2.5)); i <= Math.min(SX, Math.floor((X[k + 1] + 3) * 2.5)); i++) c[j * (SX + 1) + i] = 1; }
+      for (let j = 0; j <= SY; j++) { const y = j * SC + SY0 + 1e-4; X.length = 0; for (let k = 0, m = O.length - 1; k < O.length; m = k++) { const [ax, ay] = O[m], [bx, by] = O[k]; if (ay > y !== by > y) X.push(ax + (bx - ax) * (y - ay) / (by - ay)); } X.sort((p, q) => p - q); for (let k = 0; k + 1 < X.length; k += 2) for (let i = Math.max(0, Math.ceil((X[k] - SX0) * SK)); i <= Math.min(SX, Math.floor((X[k + 1] - SX0) * SK)); i++) c[j * (SX + 1) + i] = 1; }
       for (let j = 0, o = 0; j < SY; j++) for (let i = 0; i < SX; i++, o++) { const q = o + j; a[o] = c[q] & c[q + 1] & c[q + SX + 1] & c[q + SX + 2]; } } return a;
   }
   function slab(l, x, z) {
-    const a = slabOf(l), i = Math.floor((x + 3) * 2.5), j = Math.floor((4 - z) * 2.5); return i >= 0 && j >= 0 && i < SX && j < SY && a[j * SX + i] === 1;
+    const a = slabOf(l), i = Math.floor((x - SX0) * SK), j = Math.floor((-z - SY0) * SK); return i >= 0 && j >= 0 && i < SX && j < SY && a[j * SX + i] === 1;
   }
   function cullView(end = N) { // end < N: the camera stands still, only the moving things have to be looked at again
     const c = ctx.camera, q = ctx.quality, e = c.matrixWorld.elements, lvY = M.uniforms.uLevelY.value; tanH = Math.tan(c.fov * Math.PI / 360) / (c.zoom || 1); lodK = q.lod || 1;
@@ -371,19 +371,19 @@ export async function create(ctx) {
     const ex = e[12], ey = e[13], ez = e[14], fx = -e[8], fy = -e[9], fz = -e[10], end3 = dist(3) * (1 + BAND), foliage = q.foliage ?? 1, reach = .4142 / tanH * (REACH_Q[q.name] || 1); let vis = 0;
     if (!cull && LIM.length < assetList.length * 4) LIM = new Float32Array(assetList.length * 8); for (const a of assetList) { const o = a.index * 4, R = a.sparse ? SPARSE : REACH[a.kind]; LIM[o + 3] = a.r * dist(3); for (let l = 2; l >= 0; l--) LIM[o + l] = Math.min(endOf(a, l), rules.lods ? R[l] * reach : 1e9, LIM[o + l + 1] * .85); const th = cam.thrift < 3 && a.kind === 'plant' ? 0 : cam.thrift /* a tree that turns into a card at every flick is seen, and saves little: they are 9 % of the triangles */; a.ends = LIM[o]; if (th) for (let l = 0; l < 3; l++) LIM[o + l] *= THRIFT[th]; if (th > 1 && a.finest) LIM[o] = 0; /* the finest one is for the eye that rests: in motion it is a tenth of all corners, and a picture with half of the pixels does not show it */ }
     // inside the building only the floor we stand on can be seen (plus everything outside)
-    let here = -1; if (autoLevel) for (let l = 0; l < 11; l++) if (ey > lvY[l] && ey < lvY[l] + (l ? 3.4 : 6.4) && M.light.inside(l, ex, -ez)) here = l; cam.here = here;
+    let here = -1; if (autoLevel) for (let l = 0; l <= LAST; l++) if (ey > lvY[l] && ey < lvY[l] + house.levels[l].air && M.light.inside(l, ex, -ez)) here = l; cam.here = here;
     // upper floors seen from outside: coarser models behind the reflecting glass, nothing that the edge of the floor slab or of the slab above hides
-    const far_ = M.uniforms.uLevelLod.value, dim = BEHIND_GLASS[ctx.quality.name] || 1 / .45; for (let l = 0; l < 12; l++) far_[l] = shut[l] ? 1e6 /* too far away for everything */ : !rules.lods ? 1 : here < 0 && l > 0 && l < 11 && !(cam.open >> l & 1) ? dim : here < 0 && l < 11 && cam.open & (cam.open - 1) ? OPEN[ctx.quality.name] || 1 : 1;
+    const far_ = M.uniforms.uLevelLod.value, dim = BEHIND_GLASS[ctx.quality.name] || 1 / .45; for (let l = 0; l < 12; l++) far_[l] = shut[l] ? 1e6 /* too far away for everything */ : !rules.lods ? 1 : here < 0 && l !== GROUND && l <= LAST && !(cam.open >> l & 1) ? dim : here < 0 && l <= LAST && cam.open & (cam.open - 1) ? OPEN[ctx.quality.name] || 1 : 1;
     if (cull) {
-      if (rules.slabs) for (let l = 0; l < 11; l++) if (cam.open >> l & 1) for (let k = l; k <= Math.min(l + 1, 10); k++) if (given[k] !== slabOf(k)) cull.slab(k, given[k] = slabs[k]);
+      if (rules.slabs) for (let l = 0; l <= LAST; l++) if (cam.open >> l & 1) for (let k = l; k <= Math.min(l + 1, LAST); k++) if (given[k] !== slabOf(k)) cull.slab(k, given[k] = slabs[k]);
       const q = cull.args; for (let k = 0; k < 16; k++) q[k] = P[k]; q[16] = ex; q[17] = ey; q[18] = ez; q[19] = fx; q[20] = fy; q[21] = fz; q[22] = end3; q[23] = foliage; q[24] = spin; q[25] = here; q[26] = cam.open; q[27] = +rules.slabs; q[28] = BAND; q[29] = ONCE; for (let l = 0; l < 13; l++) { q[33 + l] = lvY[l] ?? 0; q[46 + l] = levelMask[l]; q[59 + l] = far_[l] ?? 1; } vis = cull.view(end < N);
     } else for (let i = 0; i < end; i++) {
       LODV[i] = 0; const l = LV[i]; if (l >= 0 && !levelMask[l]) continue; if (here >= 0 && l !== here && (FL[i] & 2)) continue; if (foliage < 1 && thinned(i)) continue;
-      const x = X[i] - ex, y0 = Y[i] + (l >= 0 ? lvY[l] : 0), y = y0 - ey, z = Z[i] - ez, r = R[i], k = l >= 0 && FL[i] & 2 ? far_[l] : 1, glass = k > 1 && l > 0 && !(cam.open >> l & 1), d = Math.sqrt(x * x + y * y + z * z), rel = d * k / r, up = (TOP[i] + BOT[i]) * .5 /* the sphere sits at the middle of the height, distances count from the foot as in the shader */; if (rel > end3) continue; if (x * fx + (y + up) * fy + z * fz < -r * 1.5) continue;
+      const x = X[i] - ex, y0 = Y[i] + (l >= 0 ? lvY[l] : 0), y = y0 - ey, z = Z[i] - ez, r = R[i], k = l >= 0 && FL[i] & 2 ? far_[l] : 1, glass = k > 1 && l !== GROUND && !(cam.open >> l & 1), d = Math.sqrt(x * x + y * y + z * z), rel = d * k / r, up = (TOP[i] + BOT[i]) * .5 /* the sphere sits at the middle of the height, distances count from the foot as in the shader */; if (rel > end3) continue; if (x * fx + (y + up) * fy + z * fz < -r * 1.5) continue;
       const m = r * 1.25 + d * (.03 + spin); let ok = true; for (let q = 0; q < 16; q += 4) if (P[q] * X[i] + P[q + 1] * (y0 + up) + P[q + 2] * Z[i] + P[q + 3] < -m) { ok = false; break; } if (!ok) continue;
-      if (glass) { const f = lvY[l], e = Math.max(EG[i] - RH[i], 0) / (Math.sqrt(x * x + z * z) + RH[i]), t = y0 + TOP[i], b = y0 + BOT[i]; if (ey < f ? t - (t - ey) * e < f + .05 : b + (ey - b) * e > f + 3) continue; } // where its sight line meets the facade at the earliest
-      else if (rules.slabs && l >= 0 && l < 11 && cam.open >> l & 1) { // open floor (exploded view, cutaway): hidden by its own slab from below, by the slab of the next floor from above. The sight line to the nearest and most exposed point decides
-        const f = lvY[l], g = l < 10 && levelMask[l + 1] ? lvY[l + 1] : 1e9, below = ey < f; if (below || ey > g) {
+      if (glass) { const f = lvY[l], e = Math.max(EG[i] - RH[i], 0) / (Math.sqrt(x * x + z * z) + RH[i]), t = y0 + TOP[i], b = y0 + BOT[i]; if (ey < f ? t - (t - ey) * e < f + .05 : b + (ey - b) * e > f + PANE) continue; } // where its sight line meets the facade at the earliest
+      else if (rules.slabs && l >= 0 && l <= LAST && cam.open >> l & 1) { // open floor (exploded view, cutaway): hidden by its own slab from below, by the slab of the next floor from above. The sight line to the nearest and most exposed point decides
+        const f = lvY[l], g = l < LAST && levelMask[l + 1] ? lvY[l + 1] : 1e9, below = ey < f; if (below || ey > g) {
           const dh = Math.sqrt(x * x + z * z) + 1e-6, q = Math.min(RH[i] / dh, 1), h = below ? f : g, sl = below ? l : l + 1, t = (1 - q) * (h - ey) / (y0 + (below ? TOP[i] : BOT[i]) - ey), u = (below ? 1 : 1 + q) * (h - ey) / (y0 + (below ? BOT[i] : TOP[i]) - ey); // nearest and farthest crossing
           if (slab(sl, ex + (x - z * q) * t, ez + (z + x * q) * t) && slab(sl, ex + (x + z * q) * t, ez + (z - x * q) * t) && slab(sl, ex + (x - z * q) * u, ez + (z + x * q) * u) && slab(sl, ex + (x + z * q) * u, ez + (z - x * q) * u)) continue; } }
       const nl = assetList[AS[i]].lods.length, a = AS[i] * 4, ds = d * k / S[i]; let mask = nl === 1 || ds < LIM[a] * (1 + BAND) ? 1 : 0; // same distance as in the shader

@@ -44,7 +44,7 @@ export function createSim(data, { count = data.vehicles.length, seed = 7 } = {})
   const V = data.vehicles.slice(0, count).map((v, i) => ({ i, id: v.id, paint: v.paint || 0, len: v.len, wid: v.wid, wb: v.wb, mid: v.mid || 0, bus: !!v.bus, path: v.path, s: v.s, v: v.v, a: 0, temper: v.temper || 1, /** seconds it lets people cross before it goes on */ hold: v.hold || 0, on: v.path >= 0, wait: 0, sure: -1, brake: false, blink: 0 }));
   const near = (p, s, i) => V.every(w => { if (!w.on || w.i === i) return true; const q = onto(p, w.path, w.s); return q < 0 || Math.abs(q - s) > w.len / 2 + 16; });
   function enter(w) { // a new lap: choose a path by its share of the traffic
-    const list = paths.map((p, i) => [i, p.kind === (w.bus ? 'bus' : 'car') ? p.share : 0]).filter(q => q[1] > 0 && q[0] !== w.path); let r = rand() * list.reduce((a, q) => a + q[1], 0), p = list[0][0]; for (const [i, q] of list) { r -= q; if (r <= 0) { p = i; break; } }
+    const all = paths.map((p, i) => [i, p.kind === (w.bus ? 'bus' : 'car') ? p.share : 0]).filter(q => q[1] > 0), other = all.filter(q => q[0] !== w.path), list = other.length ? other : all; if (!list.length) { w.wait = Infinity; return; } let r = rand() * list.reduce((a, q) => a + q[1], 0), p = list[0][0]; for (const [i, q] of list) { r -= q; if (r <= 0) { p = i; break; } }
     const s = w.len / 2 + 1; if (!near(p, s, w.i)) { w.wait = 1; return; } w.path = p; w.s = s; w.v = paths[p].pts[0][4] * .92; w.on = true; w.sure = -1;
   }
   /** how far the front of q is ahead of the front of w if they share a lane, else null; both get the same answer with opposite sign */

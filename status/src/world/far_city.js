@@ -12,7 +12,7 @@ class Mesh { // growing arrays: position (three.js axes), normal + storeys, colo
   /** quad or triangle, corners counter-clockwise seen from outside, [x, y, z] in the building frame */
   face(P, uv, col, st, top = 0) {
     const a = P[0], b = P[1], c = P[2], ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2]; let x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx; const l = Math.hypot(x, y, z) || 1; x /= l; y /= l; z /= l;
-    if (this.hide && Math.hypot(a[0] - 35, a[1] - 14) > 1750 /* beyond the shadows of the open country */ && x * (35 - a[0]) + y * (14 - a[1]) + z * (20 - a[2]) < -this.hide) return;
+    if (this.hide && Math.hypot(a[0] - this.at[0], a[1] - this.at[1]) > 1750 /* beyond the shadows of the open country */ && x * (this.at[0] - a[0]) + y * (this.at[1] - a[1]) + z * (20 - a[2]) < -this.hide) return;
     const k = this.nv, m = P.length; this.nv += m; if (this.nv * 4 > this.n.length || this.ni + m * 3 > this.i.length) this.room(this.nv, this.ni + m * 3); const { p, n, c: C, s, u, i } = this;
     for (let j = 0; j < m; j++) { const o = (k + j) * 4, q = (k + j) * 3, w = (k + j) * 2; p[q] = P[j][0]; p[q + 1] = P[j][2]; p[q + 2] = -P[j][1]; n[o] = x * 127; n[o + 1] = z * 127; n[o + 2] = -y * 127; n[o + 3] = top; C[o] = col[0]; C[o + 1] = col[1]; C[o + 2] = col[2]; C[o + 3] = 255; s[o] = st[0]; s[o + 1] = st[1]; s[o + 2] = st[2]; s[o + 3] = st[3]; if (uv) { u[w] = uv[j][0]; u[w + 1] = uv[j][1]; } }
     for (let j = 2; j < m; j++) { i[this.ni++] = k; i[this.ni++] = k + j - 1; i[this.ni++] = k + j; }
@@ -27,13 +27,13 @@ class Mesh { // growing arrays: position (three.js axes), normal + storeys, colo
   }
 }
 
-/** D = arrays of far.bin.gz; sectors = number of angular parts; hide > 0: no surfaces that nobody within so many metres of the building can see, because they face away; returns geometries */
-export function cityGeometry(D, { sectors = 6, detail = 1500, hide = 0 } = {}) {
-  const P = D.city_p, S = D.city_s, R = D.city_r, C = D.city_c, N = S.length - 1, RS = R.length / N, out = Array.from({ length: sectors }, () => Object.assign(new Mesh(), { hide }));
+/** D = arrays of far.bin.gz; at = the building; south = direction of the south in the plan (degrees); sectors = number of angular parts; hide > 0: no surfaces that nobody within so many metres of the building can see, because they face away; returns geometries */
+export function cityGeometry(D, { at = [0, 0], south = 0, sectors = 6, detail = 1500, hide = 0 } = {}) {
+  const P = D.city_p, S = D.city_s, R = D.city_r, C = D.city_c, N = S.length - 1, RS = R.length / N, out = Array.from({ length: sectors }, () => Object.assign(new Mesh(), { hide, at }));
   for (let i = 0; i < N; i++) {
     const a = S[i], n = S[i + 1] - a; if (n < 3) continue; const [zg, zf, zt, style, roof, seed, dist, sth, crown, crownH] = R.subarray(i * RS, i * RS + RS), wall = C.subarray(i * 6, i * 6 + 3), rc = C.subarray(i * 6 + 3, i * 6 + 6), q = []; let cx = 0, cy = 0, area = 0;
     for (let j = 0; j < n; j++) { const x = P[(a + j) * 2], y = P[(a + j) * 2 + 1]; q.push([x, y]); cx += x / n; cy += y / n; } for (let j = 0; j < n; j++) { const u = q[j], v = q[(j + 1) % n]; area += u[0] * v[1] - v[0] * u[1]; } area = Math.abs(area) / 2;
-    const m = out[Math.floor(((Math.atan2(cy - 14, cx - 35) + 2 * Math.PI) % (2 * Math.PI)) / (2 * Math.PI) * sectors) % sectors], near = dist < detail, flat = roof === 0, par = flat && near ? .9 : 0, H = zt - zf, st = Math.max(1, Math.round((H - (flat ? .8 : 0)) / sth)), f = (H - (flat ? .8 : 0)) / st, bay = BAY[style], r = rnd(i + 7);
+    const m = out[Math.floor(((Math.atan2(cy - at[1], cx - at[0]) + 2 * Math.PI) % (2 * Math.PI)) / (2 * Math.PI) * sectors) % sectors], near = dist < detail, flat = roof === 0, par = flat && near ? .9 : 0, H = zt - zf, st = Math.max(1, Math.round((H - (flat ? .8 : 0)) / sth)), f = (H - (flat ? .8 : 0)) / st, bay = BAY[style], r = rnd(i + 7);
     let best = 0, ax = 1, ay = 0; // direction of the longest wall
     for (let j = 0; j < n; j++) {
       const u = q[j], v = q[(j + 1) % n], dx = v[0] - u[0], dy = v[1] - u[1], L = Math.hypot(dx, dy); if (L < .05) continue; if (L > best) { best = L; ax = dx / L; ay = dy / L; }
@@ -56,12 +56,12 @@ export function cityGeometry(D, { sectors = 6, detail = 1500, hide = 0 } = {}) {
       else m.box(mx, my, z0, zt + crownH, lx, ly, a, b, wall, [style, seed, 0, 1]);
     }
     if (!near || !flat) { if (flat && dist < 4000 && area > 220 && H > 8) m.box(mx, my, zt, zt + 2.6, lx, ly, 2.2, 2.6, wall, [style, seed, 0, 1]); continue; }
-    // --- roof tops: stair head, solar water heaters in rows (almost every block in Nesher), cooling units on halls
+    // --- roof tops: stair head, solar water heaters in rows, cooling units on halls
     const z = zt - par, plain = [style, seed, 0, 1], white = [228, 228, 224];
     if (style === 0 || style === 1 || style === 8 || style === 9 || style === 3 || style === 2) {
       if (area > 150) { const k = Math.max(1, Math.round(hu / 14)); for (let j = 0; j < k; j++) { const u = ((j + .5) / k * 2 - 1) * hu * .8; m.box(mx + lx * u, my + ly * u, z, z + 2.9, lx, ly, 2.1, 2.7, wall, plain); } }
       const want = Math.min(26, Math.round(area / 36 * (style === 1 || style === 8 ? .35 : 1))), rows = hw > 4.5 ? 2 : 1, step = Math.max(2.3, hu * 2 * rows / Math.max(1, want)); let sx = .35, sy = .94; if (sx * -ly + sy * lx < 0) { sx = -sx; sy = -sy; } // panels look south
-      const S_ = [Math.cos((152.3 - 180) * Math.PI / 180), Math.sin((152.3 - 180) * Math.PI / 180)];
+      const S_ = [Math.cos(south * Math.PI / 180), Math.sin(south * Math.PI / 180)];
       for (let j = 0, k = 0; k < want && j < 60; j++) { const u = -hu * .9 + (j + .3 + .4 * r()) * step / rows, w = rows === 2 ? (j & 1 ? .48 : -.48) * hw : (r() - .5) * hw; if (u > hu * .92) break; k++; const x = mx + lx * u - ly * w, y = my + ly * u + lx * w; if (area < hu * hw * 4 * .8 && !inside(x, y, q)) continue; const t = [-S_[1], S_[0]];
         m.box(x - S_[0] * .7, y - S_[1] * .7, z + 1.0, z + 1.58, t[0], t[1], .75, .28, white, plain); const c = 1.0, o = .75; m.face([[x + S_[0] * o - t[0] * c, y + S_[1] * o - t[1] * c, z + .25], [x + S_[0] * o + t[0] * c, y + S_[1] * o + t[1] * c, z + .25], [x - S_[0] * o * .6 + t[0] * c, y - S_[1] * o * .6 + t[1] * c, z + 1.15], [x - S_[0] * o * .6 - t[0] * c, y - S_[1] * o * .6 - t[1] * c, z + 1.15]], null, [40, 46, 70], [style, seed, 0, 3]); }
     } else if (area > 260) for (let j = 0; j < Math.min(9, area / 260); j++) { const u = (r() * 2 - 1) * hu * .8, w = (r() * 2 - 1) * hw * .7, x = mx + lx * u - ly * w, y = my + ly * u + lx * w; if (inside(x, y, q)) m.box(x, y, z, z + 1 + r() * 1.2, lx, ly, .8 + r(), .7 + r() * .8, [190, 192, 192], plain); }

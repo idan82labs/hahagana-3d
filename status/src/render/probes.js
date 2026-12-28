@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { G } from './globals.js';
 import { createBakeLoader } from './bake_codec.js';
-import { createStripLoader } from './bake_strips.js'; import { PIECE, flow } from '../core/brake.js';
+import { createStripLoader } from './bake_strips.js'; import { PIECE, flow } from '../core/brake.js'; import { houseOf } from '../core/house.js';
 const BASE = 'assets/bake/', SHEET = 512, LEVELS = 7, /** rooms beside the offices that a storey may have: ground floor, others */ COMMON = [32, 16], /** texels of the table: one per storey, then the ground floor, then the storey that is visited */ PART = [2, 226, 1000];
 /** lines of 8 texels in the material table: per storey two texels per room, one per office, four per probe */ export const PROBE_LINES = 125;
 /** uniforms, always there: without pictures no storey has a number */
@@ -16,12 +16,12 @@ export const probeUniforms = () => { const t = new THREE.ExternalTexture(null); 
 
 /** table: Float32Array of PROBE_LINES lines, sent(): it has changed, usual(i): office i has the layout of the light maps, plan: plans.js, which room a place is in */
 export function createProbes(ctx, U, table, sent, usual, plan_) {
-  const { assets, renderer } = ctx, gl = renderer.getContext(), T = gl.TEXTURE_2D_ARRAY, ids = ctx.levels.levels.map(l => l.id), slots = [{ level: -1, list: [] }, { level: -1, list: [] }]; let sizes = null, tex = null, loader = null, line = null, want = -1, sig = '', dead = false, wait = 0;
+  const { assets, renderer } = ctx, gl = renderer.getContext(), T = gl.TEXTURE_2D_ARRAY, ids = ctx.levels.levels.map(l => l.id), ground = Math.max(houseOf(ctx).at.ground, 0), slots = [{ level: -1, list: [] }, { level: -1, list: [] }]; let sizes = null, tex = null, loader = null, line = null, want = -1, sig = '', dead = false, wait = 0;
   const plan = l => { const id = ctx.levels.levels[l]?.plan || ids[l]; return sizes?.[ids[l]] ? ids[l] : sizes?.[id] ? id : null; }, bind = () => { renderer.state.activeTexture(gl.TEXTURE0); renderer.state.bindTexture(T, tex); };
   /** where a level of a layer lies in the file (rt-bake probes, home): picture, x, y */
   const home = (layer, level, n) => { const s = 256 >> level, b = level ? n + Math.floor(layer / 3) : layer, k = layer % 3, x = level ? 256 - 2 * s + (k % 2) * s : 0, y = level ? 256 - 2 * s + (k >> 1) * s : 0; return [b % 4, ((b >> 2) % 2) * 256 + x, (b >> 3) * 256 + y]; };
   async function open() {
-    sizes = await assets.jsonOpt(BASE + 'probes/probes.json'); if (!sizes) return false; const first = sizes[ids[0]] || 0, layers = first + Math.max(0, ...Object.keys(sizes).filter(k => k !== ids[0]).map(k => sizes[k]));
+    sizes = await assets.jsonOpt(BASE + 'probes/probes.json'); if (!sizes) return false; const first = sizes[ids[ground]] || 0, layers = first + Math.max(0, ...Object.keys(sizes).filter(k => k !== ids[ground]).map(k => sizes[k])); if (!layers) return false;
     tex = gl.createTexture(); bind(); gl.texStorage3D(T, LEVELS, gl.RGBA8, 256, 256, layers); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(T, k, v);
     U.uProbeTex.value.sourceTexture = tex; out.bytes = layers * 256 * 256 * 4 * 1.333; slots[0].layer = 0; slots[1].layer = first; loader = createStripLoader(createBakeLoader, assets, { lightmaps: Object.fromEntries(Object.keys(sizes).map(k => [k, { lm: { A: [`probes/${k}.lm`], low: SHEET } }])) }, BASE); return true;
   }
@@ -59,8 +59,8 @@ export function createProbes(ctx, U, table, sent, usual, plan_) {
     /** an office got another layout */ again() { for (const [i, q] of slots.entries()) if (q.list.length) show(i, q.level); },
     /** every frame; here: the storey that is visited, -1 none */
     see(here) {
-      if (dead || (!globalThis.__READY && !ctx.deterministic)) return; if (!line) line = open().then(ok => { dead = !ok; return ok && bring(0, 0); }).catch(e => { dead = true; ctx.report?.('room pictures', e); });
-      if (here > 0 && here !== want) { want = here; line = line.then(() => !dead && want === here && bring(1, here)).catch(e => ctx.report?.('room pictures', e)); }
+      if (dead || (!globalThis.__READY && !ctx.deterministic)) return; if (!line) line = open().then(ok => { dead = !ok; return ok && bring(0, ground); }).catch(e => { dead = true; ctx.report?.('room pictures', e); });
+      if (here >= 0 && here !== ground && here !== want) { want = here; line = line.then(() => !dead && want === here && bring(1, here)).catch(e => ctx.report?.('room pictures', e)); }
       if (!slots[0].list.length && !slots[1].list.length) return; const z = G.uSkyZen.value, s = G.uSunE.value, k = `${z.x.toExponential(3)}|${s.x.toFixed(3)}|${s.z.toFixed(3)}|${G.uSunKeys.value.join()}|${G.uSkyLow.value[0].x.toExponential(3)}`; if (k !== sig && !(ctx.sun?.moving && ++wait < 3)) { wait = 0; sig = k; shine(); } // while the hour is dragged in every third picture
     } };
   return out;

@@ -4,7 +4,7 @@ import { t, n, nameOf, officeName } from './i18n.js';
 const INSIDE = new Set(['office', 'walk', 'tour']);
 export function createActions(app) {
   const { ctx, store, data, ui, cam } = app, apart = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
-  const base = o => ({ layout: data.shown(o, o?.layout_default || 'plan'), palette: o?.palette_default || data.palettes[0]?.id || 'oak' });
+  const base = o => ({ layout: data.shown(o, o?.layout_default || 'plan'), palette: o?.palette_default || data.palettes[0]?.id || '' });
   /** current fit-out of an office */
   app.fit = id => { const o = data.byId.get(id), b = base(o); return { layout: data.shown(o, store.get('layouts')[id] || b.layout), palette: store.get('palettes')[id] || b.palette }; };
   app.modded = id => { const b = base(data.byId.get(id)), f = app.fit(id); return f.layout !== b.layout || f.palette !== b.palette; };
@@ -13,6 +13,7 @@ export function createActions(app) {
     for (const [id, f] of Object.entries(fits)) { const b = base(data.byId.get(id)); for (const [map, v, d] of [[layouts, f.layout, b.layout], [palettes, f.palette, b.palette]]) if (v === d) delete map[id]; else map[id] = v; }
     store.set({ layouts, palettes });
   }
+  /** what is taken off to look into a storey: all that lies above it, on a roof nothing */ const lid = id => (data.level(id)?.role === 'roof' ? null : id);
   const phone = () => ui.get('form') !== 'desk', inside = () => INSIDE.has(store.get('mode')), WAIT = 260;
   /** state of the model and the panels before a walk or a tour started */
   const remember = () => { if (!inside()) ui.set({ before: { level: store.get('level'), office: store.get('office'), cutaway: store.get('cutaway'), start: ui.get('start'), tab: ui.get('tab'), pose: cam.pose() } }); };
@@ -23,9 +24,9 @@ export function createActions(app) {
     /** wait: the camera starts a little later, because a second click may follow */
     floor(id, { wait = 0 } = {}) {
       if (!data.level(id)) return; const m = store.get('mode');
-      if (m === 'office' && !data.sample && ctx.nav?.enterOffice) { store.set({ level: id }); return; } // navigation moves to the same window on that storey
+      if (m === 'office' && ctx.nav?.enterOffice) { store.set({ level: id }); return; } // navigation moves to the same window on that storey
       if (m === 'walk' && ctx.nav?.takeElevator) { cam.ride(id); return; } if (inside()) A.leave({ quiet: true }); if (!store.get('level')) ui.set({ home: cam.pose() });
-      store.set({ office: null, level: id, explode: 0, cutaway: id === 'L11' ? null : id }); ui.set(open()); cam.level(id, wait);
+      store.set({ office: null, level: id, explode: 0, cutaway: lid(id) }); ui.set(open()); cam.level(id, wait);
     },
     /** strip and number keys: a second press on the open floor closes it */
     toggleFloor(id) { if (store.get('level') === id && ui.get('start') && !inside()) store.get('office') ? A.back() : A.closeStart(); else A.floor(id); },
@@ -35,7 +36,7 @@ export function createActions(app) {
       store.set({ level: o.level, office: id, ...(out ? { explode: 0, cutaway: o.level } : {}) }); ui.set(open()); if (out) cam.office(o, wait);
     },
     stepOffice(d) { const o = data.byId.get(store.get('office')); if (!o) return; const l = data.byLevel[o.level], q = l[(l.indexOf(o) + d + l.length) % l.length]; if (inside()) A.enter(q.id, 0, true); else A.office(q.id); },
-    back() { const id = store.get('level'); if (inside()) A.leave({ quiet: true }); store.set({ level: id, office: null, cutaway: id === 'L11' ? null : id }); if (id) cam.level(id); },
+    back() { const id = store.get('level'); if (inside()) A.leave({ quiet: true }); store.set({ level: id, office: null, cutaway: lid(id) }); if (id) cam.level(id); },
     closeStart() { if (phone()) ui.set({ tab: null }); if (inside()) { ui.set({ start: false }); return; } store.set({ office: null, level: null, cutaway: null }); ui.set({ start: false, big: false }); const v = ui.get('home'); ui.set({ home: null }); if (v) cam.go(v); },
     /** a click on the model: a floor of the closed building opens, on an open floor the office does; a click beside it only closes a tool panel */
     pick(q) {
@@ -60,12 +61,12 @@ export function createActions(app) {
     /** out of an office: its card over the open floor. Out of a walk: back to where it began. A stopped tour leaves the visitor where he is */
     leave({ quiet = false } = {}) {
       const was = store.get('mode'), level = store.get('level'), o = data.byId.get(store.get('office')), b = ui.get('before'); ui.set({ lift: null, before: null }); if (was === 'tour') { cam.stopTour(); return; } cam.leave(); if (quiet) return;
-      if (was === 'office' && level) { store.set({ level, office: o?.id || null, cutaway: level === 'L11' ? null : level }); /* navigation goes back to the floor where the visit began; he may have changed floors since */ ui.set(open()); if (o) cam.office(o); else cam.level(level); return; }
-      store.set({ level: b?.level || null, office: b?.office || null, cutaway: b?.cutaway || null }); if (b?.start && b.level) ui.set(open()); const v = b?.pose || ui.get('home'); if (v) cam.go(v); else cam.shot('dusk_corner', { keepTime: true });
+      if (was === 'office' && level) { store.set({ level, office: o?.id || null, cutaway: lid(level) }); /* navigation goes back to the floor where the visit began; he may have changed floors since */ ui.set(open()); if (o) cam.office(o); else cam.level(level); return; }
+      store.set({ level: b?.level || null, office: b?.office || null, cutaway: b?.cutaway || null }); if (b?.start && b.level) ui.set(open()); const v = b?.pose || ui.get('home'); if (v) cam.go(v); else cam.shot(data.first, { keepTime: true });
     },
     shot(name, o) { if (inside()) A.leave({ quiet: true }); ui.set({ home: null, start: false, big: false, ...(phone() ? { tab: null } : {}) }); cam.shot(name, o); },
     /** the logo: everything closed, the opening picture, the hour stays */
-    home() { ui.set({ shot: null, end: null }); A.shot('dusk_corner', { keepTime: true }); },
+    home() { ui.set({ shot: null, end: null }); A.shot(data.first, { keepTime: true }); },
     /** the compass: the usual picture of whatever is open */
     recentre() { const o = data.byId.get(store.get('office')), l = store.get('level'); if (inside()) return; if (o) cam.office(o); else if (l) cam.level(l); else A.home(); },
 

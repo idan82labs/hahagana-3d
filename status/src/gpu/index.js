@@ -15,13 +15,14 @@
 import { G } from '../render/globals.js';
 import { helper } from '../core/native.js';
 import { lean } from '../core/quality.js';
+import { key } from '../core/version.js';
 import { macroNoise, gritNoise, waveNoise } from '../render/mat_textures.js';
 import { collect, pack, dimmers, tints, storeyOf } from '../rt/photo_scene.js';
 import { skyBands, readTextures, warm } from '../rt/photo_images.js';
 import { thread } from './threads.js';
 import { createStage } from './stage.js';
 
-const MB = 1048576, SLICE = 10, WEEK = 7 * 864e5, NOTE = 'status.paths.fault', WASM = new URL('../../assets/rt/rt_gpu_bg.wasm', import.meta.url), OUTSIDE = false, SHAPE = ['level', 'office', 'layouts', 'palettes', 'cutaway', 'explode', 'weather', 'quality'];
+const MB = 1048576, SLICE = 10, WEEK = 7 * 864e5, NOTE = key('paths.fault'), WASM = new URL('../../assets/rt/rt_gpu_bg.wasm', import.meta.url), OUTSIDE = false, SHAPE = ['level', 'office', 'layouts', 'palettes', 'cutaway', 'explode', 'weather', 'quality'];
 /** paths per pixel, memory on the graphics card, different triangles, bytes of pictures, width of the sky, patches of the memory of light, brake: slowest pass in ms */
 const TIER = { medium: { spp: 256, bytes: 350 * MB, triangles: 7e5, textures: 4e7, sky: 2048, cells: 1 << 19, brake: 12 }, high: { spp: 1024, bytes: 700 * MB, triangles: 1.2e6, textures: 8e7, sky: 4096, cells: 1 << 20, brake: 30 } };
 
@@ -34,7 +35,7 @@ export async function create(ctx) {
 
   // ---------------------------------------------------------------- not now, not here
   const wanted = () => forced || store.get('paths') === 'auto', note = v => { try { if (v === undefined) return JSON.parse(localStorage.getItem(NOTE)); if (v) localStorage.setItem(NOTE, JSON.stringify(v)); else localStorage.removeItem(NOTE); } catch {} return null; };
-  /** do we stand in a room? */ const indoors = v => { const l = ctx.materials?.light?.outlines, y = ctx.materials?.uniforms?.uLevelY?.value; return !l || !y || storeyOf(v.world.slice(12, 15), y, l) >= 0; };
+  /** do we stand in a room? */ const indoors = v => { const l = ctx.materials?.light?.outlines, y = ctx.materials?.uniforms?.uLevelY?.value; return !l || !y || storeyOf(v.world.slice(12, 15), y, l, ctx.house?.air) >= 0; };
   const pause = v => (!self.enabled || !wanted() ? 'switched off' : store.get('rays') === 'off' ? 'rays are switched off' : !tier() ? `not with quality "${ctx.quality.name}"` : ctx.ui?.bench?.running && !asked ? 'performance test' : ctx.photo?.busy || ctx.photo?.shown ? 'photo' : renderer.getContext().isContextLost() ? 'WebGL is lost' : !forced && !indoors(v) && !(OUTSIDE && 'over' in P) ? 'only inside for now' : '');
   /** does the street live on under the traced picture? */ const alive = v => 'over' in P && !!P.addPass && !indoors(v), unhook = P.addPass?.('afterTAA', ({ targets, gfx }) => { P.over = street > 0 && job?.live ? stage.street(targets, street, gfx.draw) : null; });
   /** leaves swing in real time and stand still in the traced picture: the wind drops before it comes, and rises again afterwards */ const wind = ctx.materials?.uniforms?.uWind?.value; let breeze = wind?.z || 0, blow = 1; const lull = (dt, on) => { if (!wind) return; if (blow === 1) breeze = wind.z; const to = on ? 0 : 1; if (blow === to) return; blow = on ? Math.max(0, blow - dt / 1.2) : Math.min(1, blow + dt / 2.5); wind.z = breeze * blow * blow * (3 - 2 * blow); };

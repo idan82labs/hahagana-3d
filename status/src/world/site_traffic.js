@@ -5,7 +5,7 @@ import { G, LAYER } from '../render/globals.js';
 import { COMMON, VERTEX } from '../render/glsl/common.glsl.js';
 import { SHADOWS } from '../render/shadows.js';
 import { held } from '../render/exposure.js'; import { shown } from '../render/direct.js'; import { direct } from '../core/quality.js';
-import { createSim, lights, walk } from './site_traffic_sim.js';
+import { houseOf } from '../core/house.js'; import { createSim, lights, walk } from './site_traffic_sim.js';
 
 const CARS = { low: 11, medium: 19, high: 27, ultra: 32 }, D = Math.PI / 180, path = id => `assets/vehicles/${id}.glb`;
 const DISC = 0, LEFT = 1, AHEAD = 2, RIGHT = 3, STAND = 4, WALK = 5, BAR = 6, SYM = { left: LEFT, ahead: AHEAD, right: RIGHT };
@@ -153,7 +153,7 @@ export function ahead({ materials }) {
 }
 
 // ================================================================ module
-export async function createTraffic(ctx) {
+export async function createTraffic(ctx, { centre } = {}) {
   const { assets, scene, instancer, pipeline, renderer } = ctx, [data, cat] = await Promise.all([assets.jsonOpt('data/site/traffic.json'), assets.jsonOpt('data/vehicles.json', {})]); if (!data?.paths?.length) return null;
   const sim = createSim(data, { count: CARS[(ctx.quality.once || ctx.quality).name] ?? 24 }), V = sim.vehicles, N = V.length, opening = V.map(w => ({ ...w })), defs = ctx.matDefs?.materials || ctx.matDefs || {};
   const light = (k, hex, knits) => { const e = defs[k]?.emit || {}, c = new THREE.Color(e.color || hex), q = e.knits || knits; return [c.r * q, c.g * q, c.b * q]; }, RED = light('signal_red', '#ff2413', 9), AMBER = light('signal_amber', '#ff9d14', 9), GREEN = light('signal_green', '#17e08a', 8), BRAKE = [7, .1, .04], TURN = [6.5, 2.1, .12], HEAD = light('headlight', '#ffcb91', 30);
@@ -171,7 +171,7 @@ export async function createTraffic(ctx) {
   const cars = instancer.add({ asset: null, items, dynamic: true, cast: false }), moves = typeof cars.set === 'function', proxies = []; // without moving items the street stands still, like a photograph
 
   // ---- lenses: three (vehicles) or two (people) places per signal head, then eight per vehicle: two brake lights, four indicators, two headlamps
-  const S = data.signals, first = []; let nSig = 0; for (const s of S) { first.push(nSig); nSig += s.ped ? 2 : 3; } const glow = glowMesh(nSig + N * 8);
+  const S = data.signals || [], first = []; let nSig = 0; for (const s of S) { first.push(nSig); nSig += s.ped ? 2 : 3; } const glow = glowMesh(nSig + N * 8);
   S.forEach((s, i) => { const f = [-Math.sin(s.rot * D), -Math.cos(s.rot * D)]; for (let j = 0; j < (s.ped ? 2 : 3); j++) glow.put(first[i] + j, s.p[0], s.p[2] - j * s.dz, -s.p[1], s.r, f[0], f[1], s.ped ? (j ? WALK : STAND) : SYM[s.sym] ?? DISC, 1); });
   function signals(t, k) { const c = [RED, AMBER, GREEN].map(q => q.map(v => v * k)); S.forEach((s, i) => { const j = first[i]; if (s.ped) { const w = walk(sim.cycles, s.ped, t); glow.light(j, c[0], w.red); glow.light(j + 1, c[2], w.green); } else { const l = lights(sim.cycles[s.g], t); glow.light(j, c[0], l.red); glow.light(j + 1, c[1], l.amber); glow.light(j + 2, c[2], l.green); } }); }
   const beams = beamMesh(N, HEAD), cast = shadeMeshes(N + 2 + CROWD + STILL, ctx.materials.uniforms), posts = ctx.materials.light?.posts; scene.add(glow.mesh, beams.mesh, cast.patch); pipeline?.ahead?.([glow.mesh, beams.mesh, cast.mesh]); pipeline?.collect?.(); // the pipeline draws only what is in its lists: without this lenses, beams and patches wait for the next thing that somebody else adds
@@ -180,7 +180,7 @@ export async function createTraffic(ctx) {
   const calm = Object.fromEntries(ROW.map(k => [k, new Float32Array(STILL * 4)])); let quiet = 0, told = -1; const lampsOn = () => cast.lamps && !ctx.quality.lean /* phones: one more read of the lamp map per pixel would be too much */ && G.uLampB.value.x > .01;
   /** the two street lamps that give most light at the place of row i */ const lampsAt = (o, i) => { if (!posts) return; posts.strongest(o.iPos[i], o.iPos[i + 1], o.iPos[i + 2], two, 0); o.iNear.set(two.subarray(0, 4), i); o.iNext.set(two.subarray(4, 8), i); }, two = new Float32Array(8);
   async function parked() {
-    const rows = [], [cars, seats] = await Promise.all(['site_parked', 'plaza_furniture'].map(n => assets.jsonOpt(`data/instances/${n}.json`))), M = [36, -14] /* middle of the building in three.js, x and z */;
+    const rows = [], [cars, seats] = await Promise.all(['site_parked', 'plaza_furniture'].map(n => assets.jsonOpt(`data/instances/${n}.json`))), [mx, my] = centre || houseOf(ctx).extent.c, M = [mx, -my] /* middle of the building in three.js, x and z */;
     for (const q of cars?.items || []) { const c = cat[(q.id || cars.asset || '').replace(/^.*\/|\.glb$/g, '')], b = c?.bbox, far = Math.hypot(q.p[0] - M[0], -q.p[1] - M[1]); if (!b || b[1][0] - b[0][0] < .8 /* bicycles and scooters are open, a box would be too dark */ || far > 130) continue; const o = frameOf({}, { x: q.p[0], y: q.p[1], z: q.z || 0, rot: q.rot || 0, up: q.tilt?.[0] || 0, side: q.tilt?.[1] || 0 }), m = (b[0][1] + b[1][1]) / 2, l = (b[1][1] - b[0][1]) / 2, w = b[1][0] - b[0][0], H = b[1][2], tall = H > 1.9; rows.push([far, [o.x + o.c * m, o.z + o.u * m, -(o.y + o.s * m), o.rot * D], [w / 2, l, H * (tall ? .7 : .62), H], tall ? [w * .485, l * .97, 0, 2] : [w * .4, l * .5, -l * .12, 2], [o.u, o.r, 0, 0]]); }
     for (const q of seats?.items || []) { const p = PLATES[(q.id || seats.asset || '').replace(/^.*\/|\.glb$/g, '')]; if (p) rows.push([Math.hypot(q.p[0] - M[0], -q.p[1] - M[1]) * .5 /* people sit there */, [q.p[0], q.z || 0, -q.p[1], (q.rot || 0) * D], [p[0], p[1], p[2], p[2]], [0, 0, 0, 3], [0, 0, 0, 0]]); }
     rows.sort((a, b) => a[0] - b[0]); quiet = Math.min(rows.length, STILL); for (let i = 0; i < quiet; i++) ['iPos', 'iBox', 'iTop', 'iLie'].forEach((k, j) => calm[k].set(rows[i][j + 1], i * 4)); told = -1; ran = false;

@@ -122,10 +122,10 @@ export const OPS = {
     out[n * n * 1.5] = lo; out[n * n * 1.5 + 1] = hi; return out;
   },
   /** list: [{ key | parts, matrices: 16 numbers per copy (absent = once, as it is), officeAdd | word: office word for all vertices, index: other triangles }]; copies: see spread();
-   *  grid: world grid for static geometry; offices: palette per office; error: parts of things (`index`) are made coarser, see slimmed(); lights: { keys, copies: 9 numbers each (see RtLights.place), here: office per square } of a floor. Returns header + cells. */
+   *  grid: world grid for static geometry; offices: palette per office; error: parts of things (`index`) are made coarser, see slimmed(); lights: { keys, copies: 9 numbers each (see RtLights.place), here: office per square, nx: squares in a row } of a floor. Returns header + cells. */
   build({ list, copies, grid, split = .3, passes = 1, offices, error = 0, lights: L }) {
     const b = new RtBuilder(bare); let n = 0; for (const e of copies ? [...list, ...spread(copies)] : list) for (const p of e.parts || things.get(e.key) || []) { if (error && e.index) add(b, cut(e.key, p, e.index, error), { ...e, index: undefined }, offices); else add(b, p, e, offices); n++; }
-    const out = n ? b.build(grid || F, split, passes, wide) : I; b.free(); if (L) { for (let i = 0; i < L.copies.length; i += 9) L.copies[i] = number(L.keys[L.copies[i]]); lights.place(L.copies, L.here, SQUARES[0], out, wide); } return out;
+    const out = n ? b.build(grid || F, split, passes, wide) : I; b.free(); if (L) { for (let i = 0; i < L.copies.length; i += 9) L.copies[i] = number(L.keys[L.copies[i]]); lights.place(L.copies, L.here, L.nx || SQUARES[0], out, wide); } return out;
   },
 };
 

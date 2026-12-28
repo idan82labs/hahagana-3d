@@ -4,22 +4,22 @@ import { GLASS_OPTICS, GLASS_PANE, PANE_SKY, SUN_TAP, TYPES } from './glass_opti
 import { vec } from '../sky/gpu.js';
 import { BEYOND } from '../exposure.js';
 import { MIRRORED } from './mirror.glsl.js';
-import { direct } from '../../core/quality.js';
+import { direct } from '../../core/quality.js'; import { GRID, HOUSE } from './house.glsl.js';
 
 /** uber vertex stage + what a pane needs. uGlassTab: 6 texels per material row, see row() in glass.js */
 export const glassVertex = uber => `#define main uber_main
 ${uber}
 #undef main
-${GLASS_PANE}
+${GLASS_PANE}${HOUSE}${GRID}
 in vec4 aPane;                                          // _PANE: width, height (m), random, kind
 uniform highp sampler2D uGlassTab, uBlindTex, uPlanTex;           // table of the types · blinds per office · office index on a plan grid of 0.5 m, floors stacked
 flat out vec4 vPane, vGa, vGb, vGc, vGd, vGe, vPa, vPb, vBl; out vec3 vRoom, vFrost;
-int officeAt(vec2 p, int lv) { ivec2 g = ivec2(floor(p * 2.)) + 4; return lv >= 0 && g.x >= 0 && g.x < 160 && g.y >= 0 && g.y < 88 ? int(texelFetch(uPlanTex, ivec2(g.x, g.y + 88 * lv), 0).r * 255. + .5) : 0; }
+int officeAt(vec2 p, int lv) { ivec2 g = ivec2(floor(p * uHouseGrid.z)) + ivec2(uHouseGrid.xy); return lv >= 0 && g.x >= 0 && g.x < 160 && g.y >= 0 && g.y < 88 ? int(texelFetch(uPlanTex, ivec2(g.x, g.y + 88 * lv), 0).r * 255. + .5) : 0; }
 #ifdef VOLUME
 /** baked light of the room 40 cm from the pane, on the side s points to; lit(m): what it throws on a surface with the normal m (klx) */
 void roomAt(vec3 s) {
-  vec3 q = vW + s * .4; int lv = vIds.z >= 0 ? vIds.z : clamp(int((vW.y - (uv.y - .5) * vPane.y - 6.8) / 3.8 + 1.), 0, 10), id = min(officeAt(vec2(q.x, -q.z), lv), uOfficeCount - 1); q.y -= uLevelY[lv];
-  sampleVolume(q, lv, id > 0 ? (lv == 0 ? uLampB.y : uLampA.x * od(10, id).a) * od(12, id).rgb : vec3(lv == 0 ? max(uLampA.y, uLampB.y) : uLampA.y), 1.);
+  vec3 q = vW + s * .4; int lv = vIds.z >= 0 ? vIds.z : clamp(int((vW.y - (uv.y - .5) * vPane.y - uHouseRise.x + .1) / uHouseRise.y + 1.) + max(uHouseAt.x, 0), 0, uHouseAt.z), id = min(officeAt(vec2(q.x, -q.z), lv), uOfficeCount - 1); q.y -= uLevelY[lv];
+  sampleVolume(q, lv, id > 0 ? (lv == uHouseAt.x ? uLampB.y : uLampA.x * od(10, id).a) * od(12, id).rgb : vec3(lv == uHouseAt.x ? max(uLampA.y, uLampB.y) : uLampA.y), 1.);
 }
 vec3 lit(vec3 m) { vec4 k = vec4(1., m); return max(vec3(dot(vVolR, k), dot(vVolG, k), dot(vVolB, k)), 0.); }
 #endif
@@ -39,7 +39,7 @@ void main() {
   if (vGd.x < 1.5) vGa.rgb *= 1. + .05 * paneRnd(vPane.z, 17.3) + vec3(-.015, 0., .015) * paneRnd(vPane.z, 71.9);   // no two panes of coated glass come from the same batch
   bool front = vGc.w > .5; vGc.w = 0.;                  // from here on: lamps of the room behind the pane, 0..1
   if (vGd.x < .5 && vPane.y > 1.2) { // roller blinds and curtains: 3 of 23 windows with something in front are closed, the rest a little way down; windows of a room differ slightly
-    vec3 n = normalize(vN), u = paneU(n), c = vW - u * ((uv.x - .5) * vPane.x) - cross(n, u) * ((uv.y - .5) * vPane.y); int id = vIds.x, lv = vIds.z >= 0 ? vIds.z : int(c.y / 3.8); if (id == 0) id = officeAt(vec2(c.x, -c.z) - vec2(n.x, -n.z) * 1.2, vIds.z);   // the room 1.2 m behind the pane
+    vec3 n = normalize(vN), u = paneU(n), c = vW - u * ((uv.x - .5) * vPane.x) - cross(n, u) * ((uv.y - .5) * vPane.y); int id = vIds.x, lv = vIds.z >= 0 ? vIds.z : int(c.y / uHouseRise.y); if (id == 0) id = officeAt(vec2(c.x, -c.z) - vec2(n.x, -n.z) * 1.2, vIds.z);   // the room 1.2 m behind the pane
     vGc.w = id > 0 ? uLampA.x * texelFetch(uOfficeTex, ivec2(min(id, uOfficeCount - 1), 0), 0).g : uLampA.y;
     vec4 o = texelFetch(uBlindTex, ivec2(min(id, 255), 0), 0); float room = id > 0 ? float(id) : floor(dot(c, u) / 5.42 + 60.) + 131. * float(lv), h = hash12(vec2(room, vPane.z + 1.5)), k = fract(h * 97.3);
     bool shut = h < .26 * o.r && ((lv + int(vPane.z * 64.)) & 1) == 0;                                                // the floors share their panes: never two closed ones above each other
@@ -51,7 +51,7 @@ void main() {
 #endif
 }`;
 
-const IN = /* glsl */`${COMMON}${GLASS_OPTICS}${GLASS_PANE}
+const IN = /* glsl */`${COMMON}${HOUSE}${GLASS_OPTICS}${GLASS_PANE}
 in vec3 vW, vN; in vec2 vUv; in float vInside; flat in vec4 vPane, vGa, vGb, vGc, vGd, vGe, vPa, vPb, vBl;
 uniform sampler2D uMacroTex;                            // tileable noise: r broad, g fine
 uniform vec4 uGlassPar;                                 // x rays per pixel (0, .5, 1; 2 = one, and the view has rested for half a second), y amount of dirt, z texture layer of the smudges or -1, w debug view
@@ -131,7 +131,7 @@ void main() {
   else if (room && rtPane > 900.) return;                                                                                                              // this interior is not in the hierarchy (yet): 0 = roomMirror()
   else { d = 6e4; vec4 far4 = farPano(r); c = paneSky(r, vec4(skyRadianceHD(r), textureLod(uEnv, r, 0.).a)) * (1. - far4.a) + far4.rgb; float x = length(r - uSunDir), f = max(uPixelAngle * 1.3, 1e-4), a = .00465;   // nothing in the way: the disc of the sun (or moon) itself
     if (x < a + f) { vec3 s = uSunE / (PI * a * a); c += s * min(1., 2e4 / max(luma(s), 1e-6)) * ((1. - smoothstep(a - f, a + f, x)) * (1. - far4.a)); } }
-  if (rtPane > .03 && rtPane < d) c *= uPull * (p.y < 6.9 ? ${vec(TYPES.retail.t0)} : ${vec(TYPES.facade.t0)});                                           // out of the room again through another window, whose view is held back like the direct one
+  if (rtPane > .03 && rtPane < d) c *= uPull * (p.y < uHouseRise.x ? ${vec(TYPES.retail.t0)} : ${vec(TYPES.facade.t0)});                                           // out of the room again through another window, whose view is held back like the direct one
   if (hit && h.inst >= 0) { uvec4 I, J; rtRead(uint(h.inst), int(uRtPar.y), I, J); if ((I.z & 65536u) != 0u) d = -2. - d; }                                                            // a car that drives (rt/index.js): the resolve must not keep it
   o = vec4(min(mix(c, room ? e.rgb : e.rgb / uPull, e.a), vec3(3e4)), d < 0. ? d : max(d, .01));                                                 // seen from a room, the copy holds the view outside back already, and the pane it is seen through is in it
 }`;
@@ -276,7 +276,7 @@ ${MIRRORED}void main() {
   if (mark > 0.) { c += T * (vFrost.x >= 0. ? vFrost * 1.45 : E * .12) * mark; t *= 1. - mark; }
   if (vGe.w > .5 && S.x > 0. && s.dist < 60.) { float st = length(d.xy); vec2 q = s.p + d.xy * (vGb.w * inversesqrt(1. - st * st * .43283) / 1.52), a = min(q, S - q); float w = max(s.fp, .0008), e = 1. - smoothstep(-w, w, min(a.x, a.y)); c = mix(c, vGe.rgb * (vInside > .5 && vRoom.x >= 0. ? vRoom * 1.4 : E * .5 * INV_PI), e); t *= 1. - e; }   // cut edge: a deep green line
   float du = vGd.y * uGlassPar.y; if (du > 0. && S.x > 0. && s.dist < 60.) { float k = saturate(dirt(s.p, S, s.fp) * du * (1. - .8 * uWet)) * (1. - hung); gloss *= 1. - k; c = c * (1. - k) + k * vec3(.52, .49, .44) * E * INV_PI * (s.side > 0. ? vec3(1.) : vGc.rgb); t *= 1. - k; }
-  float pull = uPull < 1. && !here(vW) ? uPull : 1.; c *= pull; if (s.dist > 20.) c = applyAerial(c, vW) - (1. - pull * (1. - t)) * applyAerial(vec3(0.), vW);${direct ? ' if (uPane.w > .5) t *= kind != 0 || vW.y > uLevelY[11] ? 1. : s.side > 0. ? uPaneOf.x : t; else if (s.side < 0. && kind == int(uPaneOf.y + .5)) t *= uPaneOf.x; /* the room behind has lost that light already; the world seen through two windows of a corner, or through the parapet of the roof, has not */' : ''} o = vec4(min(max(c, vec3(0.)), vec3(3e4)), clamp(t, 0., 1.));
+  float pull = uPull < 1. && !here(vW) ? uPull : 1.; c *= pull; if (s.dist > 20.) c = applyAerial(c, vW) - (1. - pull * (1. - t)) * applyAerial(vec3(0.), vW);${direct ? ' if (uPane.w > .5) t *= kind != 0 || (uHouseAt.w > 0 && vW.y > uLevelY[max(uHouseAt.w, 0)]) ? 1. : s.side > 0. ? uPaneOf.x : t; else if (s.side < 0. && kind == int(uPaneOf.y + .5)) t *= uPaneOf.x; /* the room behind has lost that light already; the world seen through two windows of a corner, or through the parapet of the roof, has not */' : ''} o = vec4(min(max(c, vec3(0.)), vec3(3e4)), clamp(t, 0., 1.));
 #ifdef MIRROR
   oMirror = rayFor(r, luma(R) * gloss, 0., s.side > 0. ? 2u : 3u);
 #endif

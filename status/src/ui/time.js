@@ -3,7 +3,7 @@ import { h, s, clamp } from './dom.js';
 import { segmented } from './controls.js';
 import { t, rtl, clock, dirName } from './i18n.js';
 import { sunAt, phase, lightAt, PRESETS, SUN, T0, T1 } from './sun.js';
-import { ring } from './plan.js';
+import { bounds, ring, scaleOf } from './plan.js';
 
 const f1 = v => +v.toFixed(1), STEP = 1 / 12;
 export function timeDock(app, S) {
@@ -34,9 +34,9 @@ export function timeDock(app, S) {
 
 /** compass: the direction of view is up, the building turns with it, a small sun shows where the light comes from */
 export function compass(app, S) {
-  const { store, data } = app, rose = s('g'), sun = s('g.c-sun', null, s('circle', { cy: -31, r: 3 })), lab = h('span.dl'), n = s('text.c-n', { y: -20.5 }, t('N')), P = data.outline(), xs = P.map(p => p[0]), ys = P.map(p => p[1]), cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  const { store, data } = app, rose = s('g'), sun = s('g.c-sun', null, s('circle', { cy: -31, r: 3 })), lab = h('span.dl'), n = s('text.c-n', { y: -20.5 }, t('N')), P = data.outline(), [x0, y0, x1, y1] = bounds(P), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
   let tick = ''; for (let a = 0; a < 360; a += 15) if (a) { const r = a % 90 ? 28.6 : 26.5, q = a * Math.PI / 180; tick += `M${f1(Math.sin(q) * 31)} ${f1(-Math.cos(q) * 31)}L${f1(Math.sin(q) * r)} ${f1(-Math.cos(q) * r)}`; }
-  rose.append(s('path.c-tick', { d: tick }), n, s('g', { transform: `rotate(62.3) scale(.36) translate(${f1(-cx)} ${f1(cy)})` }, s('path.c-bld', { d: ring(P) })), sun);
+  rose.append(s('path.c-tick', { d: tick }), n, s('g', { transform: `rotate(${f1(data.house.bearing - 90)}) scale(${+(.36 / scaleOf(x1 - x0, y1 - y0)).toFixed(3)}) translate(${f1(-cx)} ${f1(cy)})` }, s('path.c-bld', { d: ring(P) })), sun);
   const el = h('button.dial.field', { type: 'button', 'data-k': 'dial', 'data-tip': t('recentre'), onclick: () => app.act.recentre() }, s('svg', { viewBox: '-36 -36 72 72', width: 72, height: 72, 'aria-hidden': 'true' }, s('path.c-cone', { d: 'M0 0L-12 -33A35 35 0 0 1 12 -33Z' }), s('circle.c-ring', { r: 31 }), rose), lab); let last = null;
   const tickSun = x => { const q = sunAt(x); sun.setAttribute('transform', `rotate(${f1(q.az)})`); sun.classList.toggle('down', q.el < 0); }; S.on(store, 'time', tickSun, true);
   return { el, update(b) { const r = Math.round(b * 2) / 2; if (r === last) return; last = r; rose.setAttribute('transform', `rotate(${-r})`); n.setAttribute('transform', `rotate(${r} 0 -23.5)`); const d = dirName(b); if (lab.textContent !== d) lab.textContent = d; el.setAttribute('aria-label', `${t('compass', { deg: Math.round(b), dir: d })}. ${t('recentre')}`); } };

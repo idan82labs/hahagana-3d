@@ -1,8 +1,7 @@
 // SVG drawings generated from the plan data: floor plan, fit-out thumbnails, key plans of the views, small glyphs.
-// Input is the building frame B in metres (x along Bar-Yehuda, y away from it); drawings always keep the brochure orientation:
-// Bar-Yehuda at the bottom, never mirrored, whatever the interface language.
+// Input is the building frame B in metres (x along the main front, y away from it); drawings always lie as the plans do: the main front at the bottom, never mirrored, whatever the interface language.
 import { s } from './dom.js';
-import { t, num, rtl } from './i18n.js';
+import { t, num, rtl, said } from './i18n.js';
 
 const f2 = v => +v.toFixed(2), XY = p => `${f2(p[0])} ${f2(-p[1])}`;
 export const ring = P => (P?.length ? `M${P.map(XY).join('L')}Z` : '');
@@ -63,12 +62,28 @@ function stairPath(list) {
 }
 const liftPath = list => (list || []).map(e => { const P = e.shaft || e.car; if (!P?.length) return ''; const [x0, y0, x1, y1] = bounds(P); return `${ring(P)}M${XY([x0, y0])}L${XY([x1, y1])}M${XY([x0, y1])}L${XY([x1, y0])}`; }).join('');
 
-// north in plan: bearing 0° = 152.3° counter-clockwise from +x (CONTRACT.md section 1)
-export const NORTH = [-.8854, .4648];
+/** what lies around the building and belongs into its drawings: angle in the plan of a compass direction, north, the streets beside it (one per side, where data/building.json puts their names), their kerbs, the main door, and how much larger or smaller than a house of 60 to 90 m the marks are */
+const G = { toPlan: b => 90 - b, north: [0, 1], street: {}, kerbs: [], door: null, u: 1 };
+export function orient(house) {
+  const F = house.facts, [x0, y0, x1, y1] = house.extent.box, a = house.toPlan(0) * Math.PI / 180, W = x1 - x0, far = {}; G.toPlan = house.toPlan; G.north = [Math.cos(a), Math.sin(a)]; G.u = W < 60 ? W / 60 : W > 90 ? W / 90 : 1; G.street = {};
+  for (const q of F.road?.labels || []) { if (!Array.isArray(q.at)) continue; const [x, y] = q.at, [k, d] = [['s', y0 - y], ['n', y - y1], ['w', x0 - x], ['e', x - x1]].sort((p, r) => r[1] - p[1])[0]; if (d > 0 && !(far[k] <= d)) { far[k] = d; G.street[k] = q; } }
+  G.kerbs = (F.road?.lines || []).filter(l => l.pts?.length > 1); const e = F.entrance, at = e?.label || e?.at; G.door = at && e.n ? { at, n: e.n } : null;
+}
 export function northArrow(x, y, r) {
-  const [nx, ny] = NORTH, tip = [x + nx * r, y + ny * r], w = r * .2, b = [x - nx * r * .62, y - ny * r * .62], l = [b[0] - ny * w, b[1] + nx * w], q = [b[0] + ny * w, b[1] - nx * w], m = [x - nx * r * .4, y - ny * r * .4], T = [x + nx * r * 1.62, y + ny * r * 1.62];
+  const [nx, ny] = G.north, tip = [x + nx * r, y + ny * r], w = r * .2, b = [x - nx * r * .62, y - ny * r * .62], l = [b[0] - ny * w, b[1] + nx * w], q = [b[0] + ny * w, b[1] - nx * w], m = [x - nx * r * .4, y - ny * r * .4], T = [x + nx * r * 1.62, y + ny * r * 1.62];
   return s('g.north', { role: 'img', 'aria-label': t('north') }, s('path.n-half', { d: `M${XY(tip)}L${XY(l)}L${XY(m)}Z` }), s('path.n-line', { d: `M${XY(tip)}L${XY(l)}L${XY(m)}L${XY(q)}Z` }), s('text.n-text', { x: f2(T[0]), y: f2(-T[1]) }, t('N')));
 }
+
+/** a corner of the drawing with room for the arrow, [x, y] of its middle, or null */
+function corner(polys, x0, y0, x1, y1) {
+  const { u, north: [nx, ny] } = G, out = (x, y, r) => polys.every(P => !pip(P, x, y) && edgeDist(P, x, y) > r);
+  return [[x1 - 5.2 * u, y1 - 4.2 * u], [x0 + 5.2 * u, y1 - 4.2 * u], [x1 - 5.2 * u, y0 + 4.2 * u], [x0 + 5.2 * u, y0 + 4.2 * u]].find(([x, y]) => out(x, y, 3 * u) && out(x + nx * 4.2 * u, y + ny * 4.2 * u, 1.1 * u)) || null;
+}
+/** two kerbs, the name between them and, where buses have a lane of their own, that lane; `less`: metres that the strip below the house leaves for the arrow */
+const streets = (street, x0, y0, x1, y1, less) => Object.entries(street).map(([k, q]) => {
+  const { u } = G, flat = k === 's' || k === 'n', a = flat ? x0 : -y1, b = flat ? x1 - (k === 's' ? less : 0) : -y0, c = { s: -y0 + 3.6 * u, n: -y1 - 3.6 * u, w: x0 - 3.6 * u, e: x1 + 3.6 * u }[k], line = (from, to, at) => (flat ? `M${f2(from)} ${f2(at)}H${f2(to)}` : `M${f2(at)} ${f2(from)}V${f2(to)}`), m = f2((a + b) / 2), dir = rtl() ? 'rtl' : 'ltr';
+  return s('g.road', null, s('path.r-line', { d: line(a, b, c - u) + line(a, b, c + u) }), q.lane === 'bus' && s('path.r-bus', { d: line(a + .6, b - .6, c) }), s('text.r-text', flat ? { x: m, y: f2(c), direction: dir } : { transform: `translate(${f2(c)} ${m}) rotate(${k === 'w' ? -90 : 90})`, direction: dir }, said(q)));
+});
 
 /**
  * Interactive floor plan. opts: { offices, pick(id), hover(id|null), state(id) -> {tint, mod, status}, items(id) -> fit-out | null, sizes, label(office) }
@@ -76,7 +91,8 @@ export function northArrow(x, y, r) {
  */
 export function floorPlan(plan, opts) {
   const { offices = [] } = opts, rooms = plan?.rooms || [], polys = offices.map(o => o.poly).filter(Boolean), slab = plan?.slab?.outer?.length ? plan.slab.outer : null, outline = plan?.outline?.length ? plan.outline : null;
-  const [x0, , x1, y1] = bounds(slab, outline, ...polys), pad = 1.2, foot = 6.1, W = x1 - x0 + 2 * pad, H = y1 + pad + foot, vb = [x0 - pad, -(y1 + pad), W, H].map(f2);
+  const [x0, yl, x1, y1] = bounds(slab, outline, ...polys), y0 = Math.abs(yl) < .5 ? 0 : yl /* sills and pilasters stand in front of the line of the house */, { u, street } = G, pad = 1.2, foot = 6.1 * u, free = corner([slab, outline, ...polys].filter(Boolean), x0, y0, x1, y1), side = k => (street[k] || (k === 's' && !free) ? foot : pad);
+  const W = x1 - x0 + side('w') + side('e'), H = y1 - y0 + side('n') + side('s'), vb = [x0 - side('w'), -(y1 + side('n')), W, H].map(f2);
   const svg = s('svg.plan', { viewBox: vb.join(' '), role: 'group', 'aria-label': opts.title || '', style: { '--ar': f2(W / H) } }), nodes = new Map(), marks = new Map(), top = s('g.p-top'), furn = s('g.p-furn'), text = s('g.p-text');
   if (slab) svg.append(s('path.p-slab', { d: ring(slab) + (plan.slab.holes || []).map(ring).join(''), 'fill-rule': 'evenodd' })); if (outline) svg.append(s('path.p-floor', { d: ring(outline) }));
   for (const r of rooms) if (r.kind !== 'office' && r.poly) svg.append(s(`path.p-room.k-${r.kind}`, { d: ring(r.poly) }));
@@ -96,8 +112,8 @@ export function floorPlan(plan, opts) {
     if (st) svg.append(s('path.p-thin', { d: st })); if (li) svg.append(s('path.p-thin', { d: li })); if (beds) svg.append(s('path.p-bed', { d: beds })); if (sol) svg.append(s('path.p-solid', { d: sol })); if (fac) svg.append(s('path.p-glass', { d: fac })); if (win) svg.append(s('path.p-glass', { d: win })); if (arcs) svg.append(arcs);
   }
   svg.append(top, text);
-  // the street: Bar-Yehuda with the Metronit lane, as on the brochure plans
-  const yr = 3.6, cx = (x0 + x1) / 2; svg.append(s('g.road', null, s('path.r-line', { d: `M${f2(x0)} ${yr - 1}H${f2(x1)}M${f2(x0)} ${yr + 1}H${f2(x1)}` }), s('path.r-bus', { d: `M${f2(x0 + .6)} ${yr}H${f2(x1 - .6)}` }), s('text.r-text', { x: f2(cx), y: yr, direction: rtl() ? 'rtl' : 'ltr' }, t('road'))), northArrow(x1 - 5.2, y1 - 4.2, 2.6));
+  // the streets, each on its side of the house, as on printed plans; north where the drawing leaves a corner free, else at the end of the strip below it
+  svg.append(...streets(street, x0, y0, x1, y1, free ? 0 : 7.4 * u), free ? northArrow(...free, 2.6 * u) : northArrow(x1 - 2.6 * u, y0 - 3.4 * u, 1.7 * u));
 
   let mpp = .17; const names = offices.map(o => ({ o, at: o.poly ? spots(o.poly) : [] }));
   const zones = [], size = P => Math.abs(P.reduce((v, p, i) => { const q = P[(i + 1) % P.length]; return v + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2; // a lobby consists of many small rooms: its largest one is named, once per core
@@ -113,7 +129,7 @@ export function floorPlan(plan, opts) {
       if (st.mod) g.append(s('circle.lb-mod', { cx: f2(L(sz[0] * .62 * String(o.no).length * .62 + 6)), cy: f2(L(two ? -sz[1] * .52 - 3.5 : -3.5)), r: f2(L(2.4)) })); text.append(g); marks.set(o.id, g);
     }
     for (const { r, at } of zones) { const k = t(`room.${r.kind}`), name = (r.kind === 'terrace' && r.name_en && r[rtl() ? 'name_he' : 'name_en']) || (k.startsWith('room.') ? r.name_he || '' : k), w = L(name.length * 6.2 + 8); const p = place(at, r.poly, w, L(15)), q = !p && big && place(at, r.poly, L(15), w); if (p && r.kind === 'terrace' && clash(posts, p[0], p[1], w, L(15))) continue; if (p) text.append(s('text.lb-room', { x: f2(p[0]), y: f2(-p[1]), direction: rtl() ? 'rtl' : 'ltr' }, name)); else if (q) text.append(s('text.lb-room', { transform: `translate(${f2(q[0])} ${f2(-q[1])}) rotate(-90)`, direction: rtl() ? 'rtl' : 'ltr' }, name)); }
-    if (big) text.append(s('text.lb-room.side', { transform: `translate(${f2(x0 - L(11))} ${f2(-13.5)}) rotate(-90)`, direction: rtl() ? 'rtl' : 'ltr' }, t('lobbyEntrance')));
+    if (big && G.door) { const { at: [x, y], n: [a, b] } = G.door, w = Math.abs(a) >= Math.abs(b), p = w ? [a < 0 ? x0 - L(11) : x1 + L(11), y] : [x, b < 0 ? y0 - L(11) : y1 + L(11)]; text.append(s('text.lb-room.side', { transform: `translate(${f2(p[0])} ${f2(-p[1])})${w ? ` rotate(${a < 0 ? -90 : 90})` : ''}`, direction: rtl() ? 'rtl' : 'ltr' }, t('lobbyEntrance'))); }
   }
   /** enlarged plan: a room tag – number box and area on a plate – where it hides the least furniture */
   const wide = o => 11 + String(o.no).length * 8.4, areaText = (o, unit) => (unit ? `${num(o.area)} ${t('m2')}` : num(o.area)), areaWide = (o, unit) => (o.area ? 12.5 + areaText(o, unit).length * (unit ? 6.5 : 7) : 0), plate = (o, unit) => wide(o) + areaWide(o, unit);
@@ -142,22 +158,26 @@ export function miniPlan(plan, offices, hot) {
   return s('svg.mini', { viewBox: [x0 - .5, -y1 - .5, x1 - x0 + 1, y1 - y0 + 1].map(f2).join(' '), 'aria-hidden': 'true' }, P && s('path.m-slab', { d: ring(P) }), ...offices.map((o, i) => s(`path.m-of.t${i % 3}`, { d: ring(o.poly), class: o.id === hot ? 'on' : null })));
 }
 
+/** the small drawings show a house of about 70 × 47 m; others are drawn smaller or larger, in steps so that the usual size stays exactly as it is */
+export const scaleOf = (w, h) => Math.max(.35, Math.round(Math.max(w / 71, h / 47) * 20) / 20);
+/** the part of a line that lies in the picture 0 … w, 0 … h */
+function clip([x0, y0], [x1, y1], w, h) { let a = 0, b = 1; for (const [p, d, m] of [[x0, x1 - x0, w], [y0, y1 - y0, h]]) { if (!d) { if (p < 0 || p > m) return ''; continue; } const q = -p / d, r = (m - p) / d; a = Math.max(a, Math.min(q, r)); b = Math.min(b, Math.max(q, r)); } return a < b ? `M${f2(x0 + (x1 - x0) * a)} ${f2(y0 + (y1 - y0) * a)}L${f2(x0 + (x1 - x0) * b)} ${f2(y0 + (y1 - y0) * b)}` : ''; }
 /** where the camera stands and what it takes in, for the views menu */
 export function keyPlan(shot, outline, inside) {
-  const w = 96, h = 64, [bx0, by0, bx1, by1] = bounds(outline), cx = (bx0 + bx1) / 2, cy = (by0 + by1) / 2 - (inside ? 0 : 16), m = inside ? .92 : 2.35, X = (x, y) => [w / 2 + (x - cx) / m, h / 2 - (y - cy) / m];
+  const w = 96, h = 64, [bx0, by0, bx1, by1] = bounds(outline), k = scaleOf(bx1 - bx0, by1 - by0), off = inside ? 0 : 16 * k, { s: S, n: N, w: WW, e: E } = G.street, cx = (bx0 + bx1) / 2 + (S || N ? 0 : WW ? -off : E ? off : 0), cy = (by0 + by1) / 2 + (S ? -off : N ? off : 0), m = (inside ? .92 : 2.35) * k, X = (x, y) => [w / 2 + (x - cx) / m, h / 2 - (y - cy) / m];
   let e = X(shot.eye[0], shot.eye[1]); const l = X(shot.look[0], shot.look[1]), flat = Math.hypot(l[0] - e[0], l[1] - e[1]) < 2, a = Math.atan2(l[1] - e[1], l[0] - e[0]), half = Math.min(1.1, Math.atan(Math.tan((shot.fov || 50) * Math.PI / 360) * 1.6)), R = inside ? 30 : 46; e = [Math.min(w - 5, Math.max(5, e[0])), Math.min(h - 5, Math.max(5, e[1]))];
-  const at = q => `${f2(e[0] + Math.cos(q) * R)} ${f2(e[1] + Math.sin(q) * R)}`, path = P => `M${P.map(p => X(...p).map(f2).join(' ')).join('L')}Z`, road = [X(0, -12)[1], X(0, -33)[1]];
-  return s('svg.key', { viewBox: `0 0 ${w} ${h}`, 'aria-hidden': 'true' }, !inside && s('path.k-road', { d: `M0 ${f2(road[0])}H${w}M0 ${f2(road[1])}H${w}` }), inside && s('path.k-bld', { d: path(outline) }), flat ? s('circle.k-cone', { cx: f2(e[0]), cy: f2(e[1]), r: 15 }) : s('path.k-cone', { d: `M${f2(e[0])} ${f2(e[1])}L${at(a - half)}A${R} ${R} 0 0 1 ${at(a + half)}Z` }), !inside && s('path.k-bld', { d: path(outline) }), shot.eye[2] > 40 && s('circle.k-air', { cx: f2(e[0]), cy: f2(e[1]), r: 5.4 }), s('circle.k-eye', { cx: f2(e[0]), cy: f2(e[1]), r: 2.4 }));
+  const at = q => `${f2(e[0] + Math.cos(q) * R)} ${f2(e[1] + Math.sin(q) * R)}`, path = P => `M${P.map(p => X(...p).map(f2).join(' ')).join('L')}Z`, road = inside ? '' : G.kerbs.map(l => l.pts.slice(1).map((q, i) => clip(X(...l.pts[i]), X(...q), w, h)).join('')).join('');
+  return s('svg.key', { viewBox: `0 0 ${w} ${h}`, 'aria-hidden': 'true' }, road && s('path.k-road', { d: road }), inside && s('path.k-bld', { d: path(outline) }), flat ? s('circle.k-cone', { cx: f2(e[0]), cy: f2(e[1]), r: 15 }) : s('path.k-cone', { d: `M${f2(e[0])} ${f2(e[1])}L${at(a - half)}A${R} ${R} 0 0 1 ${at(a + half)}Z` }), !inside && s('path.k-bld', { d: path(outline) }), shot.eye[2] > 40 * k && s('circle.k-air', { cx: f2(e[0]), cy: f2(e[1]), r: 5.4 }), s('circle.k-eye', { cx: f2(e[0]), cy: f2(e[1]), r: 2.4 }));
 }
 
 /** the office on its floor with the direction of one view */
 export function viewGlyph(outline, office, view) {
-  const [x0, y0, x1, y1] = bounds(outline), pad = 9, a = (152.3 - view.bearing) * Math.PI / 180, o = [view.eye?.[0], view.eye?.[1]].every(Number.isFinite) ? view.eye : heart(office.poly), R = 30, at = q => XY([o[0] + Math.cos(q) * R, o[1] + Math.sin(q) * R]);
+  const [x0, y0, x1, y1] = bounds(outline), k = scaleOf(x1 - x0, y1 - y0), pad = 9 * k, a = G.toPlan(view.bearing) * Math.PI / 180, o = [view.eye?.[0], view.eye?.[1]].every(Number.isFinite) ? view.eye : heart(office.poly), R = 30 * k, at = q => XY([o[0] + Math.cos(q) * R, o[1] + Math.sin(q) * R]);
   return s('svg.vg', { viewBox: [x0 - pad, -y1 - pad, x1 - x0 + 2 * pad, y1 - y0 + 2 * pad].map(f2).join(' '), 'aria-hidden': 'true' }, s('path.g-slab', { d: ring(outline) }), s('path.g-of', { d: ring(office.poly) }), s('path.g-cone', { d: `M${XY(o)}L${at(a + .55)}A${R} ${R} 0 0 1 ${at(a - .55)}Z` }));
 }
 
-/** ring with the glazed sides of an office marked, in plan orientation (Bar-Yehuda at the bottom) */
+/** ring with the glazed sides of an office marked, turned like the plan (the main front at the bottom) */
 export function facesGlyph(bearings) {
-  const r = 7.5, arc = b => { const a = (152.3 - b) * Math.PI / 180, p = q => `${f2(10 + Math.cos(q) * r)} ${f2(10 - Math.sin(q) * r)}`; return `M${p(a + .62)}A${r} ${r} 0 0 1 ${p(a - .62)}`; };
+  const r = 7.5, arc = b => { const a = G.toPlan(b) * Math.PI / 180, p = q => `${f2(10 + Math.cos(q) * r)} ${f2(10 - Math.sin(q) * r)}`; return `M${p(a + .62)}A${r} ${r} 0 0 1 ${p(a - .62)}`; };
   return s('svg.fg', { viewBox: '0 0 20 20', width: 20, height: 20, 'aria-hidden': 'true' }, s('circle.fg-ring', { cx: 10, cy: 10, r }), ...bearings.map(b => s('path.fg-on', { d: arc(b) })));
 }

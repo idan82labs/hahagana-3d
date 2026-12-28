@@ -61,22 +61,19 @@ fn lamps(p: vec3f) -> vec4f { return textureSampleLevel(lampMap, lin, p.xz * F.o
 fn paving(m: vec4f, yard: f32) -> vec3f { return (F.irrUp * m.a + F.sunE * (max(F.sunDir.y, 0.0) * select(yard, mix(0.35, 0.85, m.a), yard < 0.0)) + F.outCol[0] * (m.r * F.lampB.x) + F.outCol[1] * (m.g * F.lampB.y) + F.outCol[2] * (m.b * F.lampA.z)) * vec3f(0.21, 0.2, 0.185) * INV_PI * mix(1.0, 0.45, F.wet); }
 fn skyVis(p: vec3f, m: vec4f) -> f32 { return mix(m.a, 1.0, sat(max(p.y - 1.0, 0.0) * 0.02)); }
 fn side(n: vec3f, k: vec2f, w: f32) -> f32 { let q = n.y + dot(n.xz, k); return (q + sqrt(q * q + w)) / (1.0 + sqrt(1.0 + w)) + 0.1 * (1.0 - n.y); }
-/// lamps in the soffits of the balconies (balcony.glsl.js): rows of first lamp, step, how many, height
-const BAL_ROW = array<vec4f, 5>(vec4f(16.1211, 0.96, 2.3163, 0.0), vec4f(31.502, 28.639, 0.0, 2.205), vec4f(25.322, 1.15, 2.7445, 0.0), vec4f(68.549, 4.096, -1.1276, 2.7751), vec4f(31.918, 25.851, 2.834, 0.0));
-const BAL_NUM = array<vec2f, 5>(vec2f(4.0, 3.376), vec2f(5.0, 3.444), vec2f(16.0, 2.906), vec2f(8.0, 2.906), vec2f(9.0, 2.906));
+/// lamps in the soffits of the balconies (balcony.glsl.js)
 fn balcony(at: vec3f, level: i32, n: vec3f) -> vec3f {
-  var loc = at; var lv = level; if (loc.y < -0.05 && n.y < -0.5) { loc.y += 3.8; lv -= 1; } if (loc.y > 3.7 || loc.y < -0.05 || lv < 1 || lv > 10) { return vec3f(0.0); }
-  let q = vec2f(loc.x, -loc.z); var s = vec2f(0.0, -1.0); var r = -1;
-  if (q.x > 15.45 && q.x < 23.65 && q.y > -0.34 && q.y < 2.5) { r = 0; } else if (q.x > 30.2 && q.x < 32.7 && q.y > 27.2 && q.y < 39.1) { s = vec2f(1.0, 0.0); r = 1; }
-  else if (lv == 1 && q.x > 23.4) { if (q.y < 3.4 && q.x < 68.0) { r = 2; } else if (abs(dot(q - vec2f(68.549, 4.096), vec2f(0.9265, 0.3765))) < 3.2) { s = vec2f(0.9265, 0.3765); r = 3; } else if (q.y > 23.4 && q.x < 58.0) { s = vec2f(0.0, 1.0); r = 4; } }
-  if (r < 0) { return vec3f(0.0); } var rows = BAL_ROW; var nums = BAL_NUM; let w = rows[r]; let k = nums[r]; let m = vec3f(n.x, -n.z, n.y); let mid = floor(clamp(dot(q - w.xy, w.zw) / dot(w.zw, w.zw), 0.0, k.x - 1.0) + 0.5); let h = k.y - loc.y; var e = 0.0;
-  let on = r > 1 || ((select(0x536u, 0x2dau, r == 0) >> u32(lv)) & 1u) == 1u;
+  var loc = at; var lv = level; if (loc.y < -0.05 && n.y < -0.5) { loc.y += F.rise.y; lv -= 1; } if (loc.y > F.rise.y - 0.1 || loc.y < -0.05 || lv < 0) { return vec3f(0.0); }
+  let q = vec2f(loc.x, -loc.z); var r = -1;
+  for (var i = 0; i < 6 && r < 0; i++) { if (((u32(F.deckOn[i].x) >> u32(lv)) & 1u) == 0u) { continue; } let o = F.deckOut[i]; let b = F.deckBox[i]; let d = dot(q, o.xy); let t = dot(q, vec2f(-o.y, o.x)); if (d > o.z && d < o.w && t > b.x && t < b.y) { r = i; } }
+  if (r < 0) { return vec3f(0.0); } let w = F.deckRow[r]; let k = F.deckBox[r].zw; let s = F.deckOut[r].xy; let m = vec3f(n.x, -n.z, n.y); let mid = floor(clamp(dot(q - w.xy, w.zw) / dot(w.zw, w.zw), 0.0, k.x - 1.0) + 0.5); let h = k.y - loc.y; var e = 0.0;
+  let on = ((u32(F.deckOn[r].y) >> u32(lv)) & 1u) == 1u;
   if (on && h > 0.02) { for (var i = -2; i <= 2; i++) { let j = mid + f32(i); if (j < 0.0 || j > k.x - 1.0) { continue; } var l = vec3f(w.xy + w.zw * j - q, h); let d = dot(l, l) + 0.004; l *= inverseSqrt(d); e += l.z * l.z * l.z * max(dot(m, l), 0.0) / d; } }
   return vec3f(1.473, 0.919, 0.405) * (0.471 * e + select(0.006, 0.022 + 0.03 * max(-m.z, 0.0), on) * (1.0 - smoothstep(0.2, 0.7, dot(m.xy, s))));
 }
 /// irradiance from sky and lamps outside
 fn outside(p: vec3f, n: vec3f, m: vec4f, yard: f32) -> vec3f {
-  var B = vec3f(0.0); if (F.lampA.z > 0.01 && p.y > F.level[1].x - 0.1) { let l = storey(p.y); B = balcony(vec3f(p.x, p.y - F.level[l].x, p.z), max(l, 1), n) * F.lampA.z; } // first, while there is little to keep
+  var B = vec3f(0.0); if (F.lampA.z > 0.01 && p.y > F.level[F.atFirst].x - 0.1) { let l = max(storey(p.y), F.atFirst); B = balcony(vec3f(p.x, p.y - F.level[l].x, p.z), l, n) * F.lampA.z; } // first, while there is little to keep
   let h = max(p.y - 1.0, 0.0); let low = 0.5 - 0.5 * n.y; let vis = skyVis(p, m); let b = 1.0 - vis; var E = max(skyIrr(n) - F.irrDown * low, vec3f(0.0)); var o = vec3f(max(0.45 + 0.55 * n.y, 0.25));
   if (n.y > 0.99) { E *= vis; } else { // on which side the building, the shop fronts and the lamps are: from the slope of their map
     let X = lamps(p + vec3f(2.5, 0.0, 0.0)) - m; let Z = lamps(p + vec3f(0.0, 0.0, 2.5)) - m; var a = -vec2f(X.a, Z.a); var s = vec2f(X.r, Z.r); a /= max(length(a), 1e-3); s *= 1.5 / max(length(s), 0.08 * m.r + 1e-5);
@@ -87,9 +84,9 @@ fn outside(p: vec3f, n: vec3f, m: vec4f, yard: f32) -> vec3f {
 }
 /// what a surface outside mirrors: sky, or lit paving below the horizon
 fn mirrored(r: vec3f, rough: f32, m: vec4f, yard: f32) -> vec3f { let L = envRad(r, rough); if (r.y >= 0.25) { return L; } let w = rough * rough * 0.5; return mix(L, paving(m, yard), smoothstep(-0.02 - w, 0.02 + w, -r.y)); }
-fn storey(y: f32) -> i32 { var l = 0; for (var i = 1; i < 11; i++) { if (y > F.level[i].x - 0.1) { l = i; } } return l; }
+fn storey(y: f32) -> i32 { var l = 0; for (var i = 1; i <= F.atLast; i++) { if (y > F.level[i].x - 0.1) { l = i; } } return l; }
 // ---- light inside
-fn dimOf(row: u32, office: bool, level: i32) -> vec3f { let A = attr[2u * row]; let B = attr[2u * row + 1u]; let k = select(select(F.lampA.y, max(F.lampA.y, F.lampB.y), level == 0), select(F.lampA.x * unpack2x16float(A.y).y, F.lampB.y, level == 0), office); return vec3f((vec3u(B.w) >> vec3u(0u, 10u, 20u)) & vec3u(1023u)) * (k / 511.5); }
+fn dimOf(row: u32, office: bool, level: i32) -> vec3f { let A = attr[2u * row]; let B = attr[2u * row + 1u]; let k = select(select(F.lampA.y, max(F.lampA.y, F.lampB.y), level == F.atGround), select(F.lampA.x * unpack2x16float(A.y).y, F.lampB.y, level == F.atGround), office); return vec3f((vec3u(B.w) >> vec3u(0u, 10u, 20u)) & vec3u(1023u)) * (k / 511.5); }
 fn lampNow(c: i32) -> vec3f { if (c < 4) { return vec3f(F.lampA[c]); } let l = vec3f(F.lampB[c - 4]); if (c == 6) { return l * mix(vec3f(1.32, 0.93, 0.6), vec3f(1.0), sat(F.lampB.z * 1.34 - 0.34)); } return l; }
 /// light volume of a floor at q, metres above the floor, for a surface that looks along n; day: share of the daylight that a thing in a furnished room gets
 fn volume(q: vec3f, n: vec3f, level: i32, dim: vec3f, day: f32) -> vec3f {
@@ -97,7 +94,7 @@ fn volume(q: vec3f, n: vec3f, level: i32, dim: vec3f, day: f32) -> vec3f {
   let k = vec3f(0.0, 0.0, F.volPart); let r = textureSampleLevel(vol, lin, c, 0.0); let g = textureSampleLevel(vol, lin, c + k, 0.0); let b = textureSampleLevel(vol, lin, c + 2.0 * k, 0.0); let a = textureSampleLevel(vol, lin, c + 3.0 * k, 0.0);
   return max(vec3f(dot(m, r), dot(m, g), dot(m, b)) * day + a.rgb * (dim * max(1.0 + select(a.a / max(lum(a.rgb), 1e-7), a.a, F.volShare > 0.5) * n.y, 0.15)), vec3f(0.0));
 }
-fn hasVolume(level: i32) -> i32 { if (F.level[level].z >= 0.0) { return level; } return 6; } // floors without one borrow the one of L06
+fn hasVolume(level: i32) -> i32 { if (F.level[level].z >= 0.0) { return level; } return F.lend; } // floors without one borrow it
 fn lightmap(uv: vec2f, k: i32, dim: vec3f) -> vec3f {
   let l = i32(F.lmPar.y) + select(k, 0, F.lmPar.w < 0.0); var a = textureSampleLevel(lm, lin, uv, l, 0.0); var b = textureSampleLevel(lm, lin, uv, l + 1, 0.0); var c = textureSampleLevel(lm, lin, uv, l + 2, 0.0); var d = textureSampleLevel(lm, lin, uv, l + 3, 0.0);
   let tint = mix(F.lmTint[k >> 1u], F.lmTint[(k >> 1u) + 1], d.a); a *= a * F.lmScale[k]; b *= b * F.lmScale[k + 1]; c *= c * F.lmScale[k + 2]; d *= d * F.lmScale[k + 3]; let K = F.keys[0]; let K2 = F.keys[1];
@@ -105,10 +102,10 @@ fn lightmap(uv: vec2f, k: i32, dim: vec3f) -> vec3f {
 }
 /// behind a facade pane at p, n towards the eye: floor, ceiling or back wall of a room 6 m deep in the light that this floor has now. a 0: not known
 fn behind(p: vec3f, n: vec3f, rd: vec3f) -> vec4f {
-  let l = storey(p.y); let k = hasVolume(l); if (F.level[k].z < 0.0) { return vec4f(0.0); }
-  let y = p.y - F.level[l].x; let H = select(2.96, 5.5, l == 0); if (y > H) { return vec4f(0.0, 0.0, 0.0, 1.0); } // the void above a ceiling
+  let l = storey(p.y); let shop = l == F.atGround; let k = hasVolume(l); if (F.level[k].z < 0.0) { return vec4f(0.0); }
+  let y = p.y - F.level[l].x; let H = select(F.bay.z + 0.01, F.rise.x - 1.4, shop); if (y > H) { return vec4f(0.0, 0.0, 0.0, 1.0); } // the void above a ceiling
   var s = min(6.0 / max(-dot(rd, n), 0.05), 9.0); let t = select(y, H - y, rd.y > 0.0) / max(abs(rd.y), 1e-4); var a = 0.5; var m = n; if (t < s) { s = max(t, 0.3); m = vec3f(0.0, select(1.0, -1.0, rd.y > 0.0), 0.0); a = select(0.3, 0.75, rd.y > 0.0); }
-  var q = p + rd * s; q.y = clamp(q.y - F.level[l].x, 0.05, H); return vec4f(volume(q + m * F.volH.w, m, k, vec3f(select(F.lampA.x, max(F.lampA.y, F.lampB.y), l == 0)), 1.0) * (a * select(0.42, 0.55, l == 0) * INV_PI), 1.0);
+  var q = p + rd * s; q.y = clamp(q.y - F.level[l].x, 0.05, H); return vec4f(volume(q + m * F.volH.w, m, k, vec3f(select(F.lampA.x, max(F.lampA.y, F.lampB.y), shop)), 1.0) * (a * select(0.42, 0.55, shop) * INV_PI), 1.0);
 }
 // ---- panes (glass_optics.glsl.js)
 fn paneSky(d: vec3f, e: vec4f) -> vec3f { let y = max(d.y, 0.0); return e.rgb / mix(vec3f(1.0), mix(F.paneRim * exp(-F.paneGrad * y) + F.paneBand * exp(-20.0 * y), vec3f(1.0), e.a), smoothstep(${deg(3)}, ${deg(20)}, F.skySun.y)); }
@@ -126,7 +123,7 @@ fn pane(p: vec3f, n: vec3f, rd: vec3f, kind: u32, seed: f32) -> vec3f {
   let a = rd.xz - n.xz * dot(rd.xz, n.xz); let l = length(a); let fin = min(0.115 * l / max(-dot(rd, n), 0.05), 0.5); // the flanks of the bars beside it
   if (fin > 0.005) { let e = vec3f(-a.x, 0.0, -a.y) / l; sky = mix(sky, F.fin.a * sky + F.fin.rgb * INV_PI * (0.68 * skyIrr(e) + F.sunE * max(dot(e, F.sunDir), 0.0) * step(0.0, dot(n, F.sunDir))), fin / (1.0 - fin)); }
   let day = (skyIrr(n) + F.sunE * (0.7 * max(dot(n, F.sunDir), 0.0))) * t0; if (kind == 1u) { return r * sky + t * day * ${f(.047 / Math.PI)}; }
-  let k = p.y * 0.26316 + 0.184; let up = fract(k); let h = fract(seed * 91.7 + floor(k) * 0.379); let w = fract(h * 7.31); let drop = select(select(0.0, (w - 0.74) * 1.5, w > 0.77), 1.0, w > 0.97); // storeys, blinds
+  let k = p.y * F.rise.z + F.rise.w; let up = fract(k); let h = fract(seed * 91.7 + floor(k) * 0.379); let w = fract(h * 7.31); let drop = select(select(0.0, (w - 0.74) * 1.5, w > 0.77), 1.0, w > 0.97); // storeys, blinds
   let some = 0.4 + 1.2 * fract(dot(floor(vec3f(p.xz * 0.147, k)), vec3f(0.618, 0.382, 0.754))); let lamp = select(F.lampA.x, F.lampB.y, kind == 2u) * some; let inner = behind(p, n, rd);
   var room = select(day * 0.035 + lamp * mix(0.009, 0.031, up * up) * vec3f(1.27, 0.80, 0.49), inner.rgb * some + select(day * 0.06, vec3f(0.0), clear), inner.a > 0.0); room = mix(room, day * 0.16 + lamp * 0.011 * vec3f(1.25, 0.79, 0.48), step(0.77 * (1.0 - drop), up) * step(0.001, drop));
   return r * sky + t * room;
@@ -226,5 +223,5 @@ fn shade(h: Hit, ro: vec3f, rd: vec3f) -> vec3f {
 }
 /// what the glass lets through when the ray has left the building through a pane, by the height it started at: shop windows below, the facade above
 fn paneTint(shop: bool) -> vec3f { return select(${v(TYPES.facade.t0)}, ${v(TYPES.retail.t0)}, shop); }
-fn shopAt(y: f32) -> bool { return y < 6.9; }
+fn shopAt(y: f32) -> bool { return y < F.rise.x; }
 `;

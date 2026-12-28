@@ -10,11 +10,14 @@ export function litShare(t) { t = ((t % 24) + 24) % 24; for (let i = 1; i < DAY.
 /** 0..1 per office, evenly spread along a floor and from floor to floor (R2 sequence) */
 export const rank = (level, no) => frac(.36 + level * .7548776662 + no * .5698402910);
 /** At blue hour the lamps of rooms that nobody has opened burn up to two and a half times as bright: from the street one sees the ceilings, which get only what the floor throws back, and pictures of buildings at this hour are
- *  blended from several exposures. The channel `office` rises by this factor (lampChannels in sky.js); a room somebody looks at takes it back, so inside nothing changes */
-export const glow = t => { t = ((t % 24) + 24) % 24; const s = (a, b) => { const x = Math.min(1, Math.max(0, (t - a) / (b - a))); return x * x * (3 - 2 * x); }; return 1 + 1.5 * s(18.8, 19.4) * (1 - s(19.6, 20.6)); };
-/** does this office open onto a balcony of the street side? These rooms are the middle of the first picture, lit in the brochure: their lamps burn longer */
-export const onBalcony = poly => !!poly?.some((a, i) => { const b = poly[(i + 1) % poly.length]; return Math.abs(a[1] - b[1]) < .02 && a[1] > 1.9 && a[1] < 2.6 && Math.min(Math.max(a[0], b[0]), 23.6) - Math.max(Math.min(a[0], b[0]), 15.5) > 1; });
-/** lamp dimmer 0..1. held: somebody is looking at this office; late: see onBalcony; lights: 'auto' | 'on' | 'off' */
+ *  blended from several exposures. The channel `office` rises by this factor (lampChannels in sky.js); a room somebody looks at takes it back, so inside nothing changes. The hours belong to a sunset at about 19:12 and move with
+ *  that of the place and the day (setSunset) */
+let later = 0; export const setSunset = h => { later = Math.abs(h - 19.2) > .25 ? h - 19.2 : 0; };
+export const glow = t => { t = (((t - later) % 24) + 24) % 24; const s = (a, b) => { const x = Math.min(1, Math.max(0, (t - a) / (b - a))); return x * x * (3 - 2 * x); }; return 1 + 1.5 * s(18.8, 19.4) * (1 - s(19.6, 20.6)); };
+/** does this office have a wall along one of these lines [[x, y], [x, y]] (building.json, light.late)? These rooms are the middle of the first picture: their lamps burn longer */
+export const onLine = (poly, lines) => !!lines?.length && !!poly?.some((a, i) => { const b = poly[(i + 1) % poly.length]; return lines.some(([p, q]) => {
+  const l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, u = (q[0] - p[0]) / l, v = (q[1] - p[1]) / l, at = c => [(c[0] - p[0]) * u + (c[1] - p[1]) * v, (c[1] - p[1]) * u - (c[0] - p[0]) * v], [s, d] = at(a), [t, e] = at(b); return Math.abs(d - e) < .02 && Math.abs(d) < .35 && Math.min(Math.max(s, t), l) - Math.max(Math.min(s, t), 0) > 1; }); });
+/** lamp dimmer 0..1. held: somebody is looking at this office; late: see onLine; lights: 'auto' | 'on' | 'off' */
 export function lampOf({ level = 0, no = 0, time = 19.35, lights = 'auto', held = false, late = false }) {
   if (lights === 'off') return 0; const n = noise(level + 3, no + 7); if (held) return 1 / glow(time); if (lights === 'on') return .84 + .16 * n;
   const r = rank(level, no) * (late ? .45 : 1), s = litShare(time); if (r >= s) return 0; if (late) return Math.max(STEPS[2], STEPS[Math.floor(n * STEPS.length)]);

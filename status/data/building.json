@@ -1,0 +1,141 @@
+{
+  "_doc": "What the viewer has to know about this building besides its models: names, texts, place, and the few places that the interface draws. Format: PIPELINE.md 3.6. Every text is {en, he}; a missing one simply does not appear.",
+  "schema": "showcase-view/1",
+  "id": "status",
+  "name": {"en": "STATUS Business House", "he": "STATUS Business House"},
+  "short": "STATUS",
+  "title": "STATUS Business House · נשר",
+  "description": "Interactive real-time 3D model of STATUS Business House, Nesher: the building, its offices, fit-out options and surroundings.",
+  "lang": "he",
+  "address": {"en": "Bar-⁠Yehuda Road, HaShalom junction, Nesher", "he": "דרך בר יהודה, צומת השלום, נשר"},
+  "links": {"website": "https://status-nesher.co.il/", "phone": null, "maps": null},
+  "brand": {"color": "#c9a45c", "light": "#dcc08a", "logo": "assets/ui/logo.svg", "mark": "assets/ui/logo-mark.svg", "ratio": [129.54, 115.94]},
+  "place": {"lat": 32.7682, "lon": 35.0507, "tz": "Asia/Jerusalem", "date": "04-21", "bearing": 152.3},
+  "start": "dusk_corner",
+  "extent": {"box": [-0.245, -0.225, 71.405, 39.289], "c": [35, 13], "top": 48.29, "outline": [[0, 0], [71, 0], [60.5, 27.3], [32.5, 27.3], [32.55, 39.1], [0, 27.07]]},
+  "numbers": {"L03-02a": "2.1", "L03-08a": "8.1"},
+  "bench": "L04-06",
+  "light": {
+    "_doc": "What shines on the building and no plan says (render/glsl/house.glsl.js, render/mat_light.js). balconies: rows of lamps in soffits: first lamp, step to the next, how many, height above the floor, direction of the open air, the places that belong to the row, its storeys, those where the tenant has it on in the evening. lines: light lines of the facade, height above the plaza. fronts: facades whose shop windows light the paving. core: what lies between the offices. street: middle of the square of ground (128 m) that mirrors show in fine detail. late: lines [x, y] to [x, y]: offices with a wall there keep their lamps on longer in the evening (middle of the first picture). stairs: stairwells up to 5 cm into their walls, with the small lobbies in front of them",
+    "balconies": [
+      {"at": [16.1211, 0.96], "step": [2.3163, 0], "n": 4, "z": 3.376, "out": [0, -1], "deck": [[15.45, -0.34], [23.65, -0.34], [23.65, 2.5], [15.45, 2.5]], "levels": ["L01", "L02", "L03", "L04", "L05", "L06", "L07", "L08", "L09", "L10"], "lit": ["L01", "L03", "L04", "L06", "L07", "L09"]},
+      {"at": [31.502, 28.639], "step": [0, 2.205], "n": 5, "z": 3.444, "out": [1, 0], "deck": [[30.2, 27.2], [32.7, 27.2], [32.7, 39.1], [30.2, 39.1]], "levels": ["L01", "L02", "L03", "L04", "L05", "L06", "L07", "L08", "L09", "L10"], "lit": ["L01", "L02", "L04", "L05", "L08", "L10"]},
+      {"at": [25.322, 1.15], "step": [2.7445, 0], "n": 16, "z": 2.906, "out": [0, -1], "deck": [[23.4, -200], [68, -200], [68, 3.4], [23.4, 3.4]], "levels": ["L01"]},
+      {"at": [68.549, 4.096], "step": [-1.1276, 2.7751], "n": 8, "z": 2.906, "out": [0.9265, 0.3765], "deck": [[88.1742, -52.6988], [94.1038, -50.2892], [48.9238, 60.8908], [42.9942, 58.4812]], "levels": ["L01"]},
+      {"at": [31.918, 25.851], "step": [2.834, 0], "n": 9, "z": 2.906, "out": [0, 1], "deck": [[23.4, 23.4], [58, 23.4], [58, 200], [23.4, 200]], "levels": ["L01"]}
+    ],
+    "lines": [
+      {"a": [15.5, 0], "b": [71.2, 0], "z": [6.46, 6.57]}, {"a": [15.3, 0], "b": [15.41, 0], "z": [6.46, 47.5]}, {"a": [23.6, 0], "b": [71.2, 0], "z": [10.43, 10.53]}, {"a": [23.68, 0], "b": [23.78, 0], "z": [10.7, 44.79]},
+      {"a": [23.6, 0], "b": [71.2, 0], "z": [44.79, 44.9]}, {"a": [71.1, 0], "b": [71.2, 0], "z": [0.1, 6.46]}, {"a": [0, 26.83], "b": [0, 26.75], "z": [0.05, 47.5]}
+    ],
+    "fronts": ["SW", "SE", "NW"],
+    "core": [5, 1, 55, 30],
+    "street": [20, -8],
+    "late": [[[15.5, 2.2], [23.6, 2.2]]],
+    "stairs": [
+      {"id": "A", "box": [20.85, 19.88, 23.7, 26.06]}, {"id": "B", "box": [45, 12.71, 50.33, 15.36]},
+      {"id": "B", "box": [50.32, 13.46, 51.73, 15.36], "levels": ["L00", "L01", "L02", "L03", "L04", "L05"]}, {"id": "B", "box": [50.32, 12.71, 51.73, 15.36], "levels": ["L06", "L07", "L08", "L09", "L10"]}
+    ]
+  },
+  "entrance": {"level": "L00", "at": [0.05, 20.85], "n": [-1, 0], "w": 2.8, "label": [0, 13.5]},
+  "road": {
+    "lines": [{"pts": [[-400, -12], [470, -12]], "kind": "kerb"}, {"pts": [[-400, -33], [470, -33]], "kind": "kerb"}],
+    "labels": [{"at": [35, -22.5], "rot": 0, "lane": "bus", "en": "Bar-Yehuda Road", "he": "דרך בר יהודה"}]
+  },
+  "sides": [{"id": "SW", "bearing": 242.3}, {"id": "NW", "bearing": 332.3}, {"id": "NE", "bearing": 62.3}, {"id": "SE", "bearing": 131.3}, {"id": "N", "bearing": 42}],
+  "outlook": [
+    {
+      "from": 350,
+      "to": 52,
+      "seen": {"en": "The Krayot", "he": "הקריות"},
+      "see": {"en": "Zevulun Valley, the Krayot and Haifa Bay", "he": "עמק זבולון, הקריות ומפרץ חיפה"}
+    },
+    {
+      "from": 52,
+      "to": 100,
+      "seen": {"en": "The Galilee", "he": "הגליל"},
+      "see": {"en": "Zevulun Valley and the Lower Galilee hills", "he": "עמק זבולון וגבעות הגליל התחתון"}
+    },
+    {"from": 100, "to": 165, "seen": {"en": "Yagur", "he": "יגור"}, "see": {"en": "The Carmel slopes towards Yagur", "he": "מורדות הכרמל לכיוון יגור"}},
+    {"from": 165, "to": 200, "seen": {"en": "Carmel", "he": "הכרמל"}, "see": {"en": "The Carmel slopes", "he": "מורדות הכרמל"}},
+    {
+      "from": 200,
+      "to": 285,
+      "seen": {"en": "Carmel", "he": "הכרמל"},
+      "see": {"en": "Nesher and the Carmel ridge, across Bar-⁠Yehuda Road", "he": "נשר ורכס הכרמל, מעל דרך בר יהודה"}
+    },
+    {
+      "from": 285,
+      "to": 350,
+      "seen": {"en": "The bay", "he": "המפרץ"},
+      "see": {"en": "HaShalom junction, Check Post and Haifa Bay", "he": "צומת השלום, צ׳ק פוסט ומפרץ חיפה"}
+    }
+  ],
+  "facts": [
+    {"n": 26000, "en": "m², approximately", "he": "מ״ר, בערך"},
+    {"n": 10, "en": "office floors", "he": "קומות משרדים"},
+    {"en": "Shops and cafés at street level", "he": "קומת מסחר ברחוב"},
+    {"en": "Underground parking, prepared for EV charging", "he": "חניון תת־קרקעי עם הכנה לטעינת רכב חשמלי"},
+    {"en": "Rooftop terrace", "he": "מרפסת גג"},
+    {"en": "Balconies on the office floors", "he": "מרפסות קומתיות"}
+  ],
+  "drive": [
+    {"min": 4, "en": "Check Post junction", "he": "צומת צ׳ק פוסט"},
+    {"min": 4, "en": "Yagur junction", "he": "צומת יגור"},
+    {"min": 5, "en": "The Technion", "he": "הטכניון"},
+    {"min": 6, "en": "Carmel Tunnels", "he": "מנהרות הכרמל"},
+    {"min": 6, "en": "HaMifratz Central", "he": "מרכזית המפרץ"},
+    {"min": 6, "en": "Hod HaCarmel and Denya", "he": "הוד הכרמל ודניה"},
+    {"min": 7, "en": "University of Haifa", "he": "אוניברסיטת חיפה"},
+    {"min": 10, "en": "Haifa Port and the Bay Port", "he": "נמל חיפה ונמל המפרץ"}
+  ],
+  "drive_note": {"en": "Approximate times, as published by the developer.", "he": "זמנים משוערים, לפי פרסומי היזם."},
+  "about": {
+    "lead": {
+      "en": "The model was made from plans and renderings, not from photographs of a finished building. This page says what comes from the plans, what we measured and what we filled in ourselves.",
+      "he": "המודל נבנה מתוכניות ומהדמיות, ולא מצילומים של בניין קיים. כאן כתוב מה נלקח מהתוכניות, מה מדדנו ומה השלמנו בעצמנו."
+    },
+    "plans": [
+      {
+        "en": "Outlines, walls, dimensions and areas of floors 1–⁠{floors}, from the floor plans in the brochure of December 2026. The areas shown are the printed ones.",
+        "he": "קווי המתאר, הקירות, המידות והשטחים של קומות 1–⁠{floors}, מתוכניות הקומה שבחוברת מדצמבר 2026. השטחים המוצגים הם השטחים המודפסים."
+      },
+      {"en": "Partitions and furniture in the “As planned” fit-out.", "he": "חלוקת הפנים והריהוט במצב ״לפי התוכנית״."},
+      {
+        "en": "{floors} office floors, as in the plans and in the developer’s text. The renderings show 9.",
+        "he": "{floors} קומות משרדים, כמו בתוכניות ובטקסט של היזם. בהדמיות נראות 9."
+      }
+    ],
+    "survey": [
+      {
+        "en": "Storey heights have not been published. We measured them in the original renderings on the project website, after recovering the camera position from the window grid of the plans: {storey} m per storey (about 90% confidence) and {ground} m for the ground floor (about 85%). The roof is {roof} m above the entrance plaza.",
+        "he": "גובה הקומות לא פורסם. מדדנו אותו בהדמיות המקוריות שבאתר הפרויקט, אחרי ששחזרנו את מיקום המצלמה לפי רשת החלונות שבתוכניות: {storey} מ׳ לקומה (ביטחון של כ־90%) ו־{ground} מ׳ לקומת הקרקע (כ־85%). הגג נמצא בגובה {roof} מ׳ מעל רחבת הכניסה."
+      },
+      {
+        "en": "Position and orientation, streets and surroundings: aerial photographs, OpenStreetMap and the Copernicus elevation model.",
+        "he": "מיקום הבניין וכיוונו, הרחובות והסביבה: תצלומי אוויר, OpenStreetMap ומודל הגבהים של Copernicus."
+      },
+      {"en": "The path of the sun: computed for 21 April. Sunrise {rise}, sunset {set}.", "he": "מסלול השמש: חישוב אסטרונומי ל־21 באפריל. זריחה {rise}, שקיעה {set}."}
+    ],
+    "assumed": [
+      {
+        "en": "Ground floor and roof: no plan of them has been published; they follow the renderings.",
+        "he": "קומת הקרקע והגג: לא פורסמה להם תוכנית, והם סודרו לפי ההדמיות."
+      },
+      {
+        "en": "Elevators: 7 in the developer’s text, 5 on the typical floor plan. The model follows the plan.",
+        "he": "מעליות: בטקסט של היזם 7, בתוכנית הקומה הטיפוסית 5. המודל נצמד לתוכנית."
+      },
+      {"en": "The underground car park is not part of the model.", "he": "החניון התת־קרקעי לא נכלל במודל."},
+      {
+        "en": "The alternative fit-outs and materials are design proposals, not a specification. On floor 1 this goes for all of them: its plan shows no rooms.",
+        "he": "חלופות התכנון והחומרים הן הצעות עיצוב, ולא מפרט. בקומה 1 כל החלופות הן הצעות, כי בתוכנית שלה לא שורטטו חדרים."
+      },
+      {"en": "Shop names, people, vehicles, trees and the distant landscape are illustrative.", "he": "שמות העסקים, האנשים, הרכבים, העצים והנוף הרחוק הם להמחשה."}
+    ],
+    "legal": {
+      "en": "Plans, renderings and dimensions are for illustration only. Only documents signed by the developer are binding.",
+      "he": "התוכניות, ההדמיות והמידות להמחשה בלבד. מחייבים רק מסמכים חתומים של היזם."
+    }
+  }
+}

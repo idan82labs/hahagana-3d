@@ -1,7 +1,10 @@
-// Sun, moon, bright planets and sidereal time for the site. Plain JS (browser + node), no three.js.
+// Sun, moon, bright planets and sidereal time for the site (place(): that of the house on show). Plain JS (browser + node), no three.js.
 // Sun: NOAA solar calculator (Meeus based, +-0.01 deg). Moon / planets: low-precision orbital elements (+-0.05..0.2 deg), topocentric.
 // Horizontal coordinates: azimuth = compass bearing (deg, clockwise from north), elevation in deg.
 export const SITE = { lat: 32.7682, lon: 35.0507, tz: 3, date: [2026, 4, 21], bearingX: 152.3 }; // local time = UTC+3 (IDT)
+/** the place and the day for which the table of the day was measured (day-table.js), and what a page without data shows */ export const ORIGIN = Object.freeze({ ...SITE });
+/** place, day and bearing of a house (core/house.js); before anything of the sky is made */
+export const place = ({ place: p, bearing }) => Object.assign(SITE, { lat: p.lat, lon: p.lon, tz: p.offset, date: [p.year, ...p.date], bearingX: bearing });
 const D = Math.PI / 180, sin = x => Math.sin(x * D), cos = x => Math.cos(x * D), tan = x => Math.tan(x * D), mod = (a, n) => ((a % n) + n) % n;
 
 /** Julian day of a local clock time (hours, may exceed 24) on the fixed date */

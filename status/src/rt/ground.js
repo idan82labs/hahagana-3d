@@ -6,14 +6,16 @@ import { G } from '../render/globals.js';
 import { COMMON } from '../render/glsl/common.glsl.js';
 import { RT, rtUniforms as U } from './trace.glsl.js';
 import { PAINT_ROW, stageOf } from './flags.js';
+import { houseOf } from '../core/house.js';
 
-const SIZE = 360, X0 = 38 - SIZE / 2, Z0 = -14 - SIZE / 2, HN = 512, LOW = -60, HIGH = 140; // square around the building, world metres
-const PLACES = [[X0, Z0, SIZE], [-44, -56, 128]]; // layers of the picture: corner and side (m). The second holds the junction, the zebra crossings and the plaza
+const SIZE = 360, HN = 512, LOW = -60, HIGH = 140; // square around the building, metres
 const TOP = /* glsl */`uniform vec4 uTop; in float aMat; in vec4 color; flat out int vMat; out vec3 vCol; out float vY;
   void main() { vec3 p = (modelMatrix * vec4(position, 1.)).xyz; vMat = int(aMat + .5); vCol = color.rgb; vY = p.y; gl_Position = vec4((p.xz - uTop.xy) * uTop.z * 2. - 1., 1. - 2. * (p.y - ${LOW.toFixed(1)}) / ${(HIGH - LOW).toFixed(1)}, 1.); }`; // highest surface = nearest
 
 /** worker: vec = call of builder.js; heights(x0, z0, step, n, array) hands the finished height field to the CPU side */
-export function createGround(ctx, { call, heights, job }) {
+export function createGround(ctx, { call, heights, job, middle }) {
+  const X0 = middle[0] - SIZE / 2, Z0 = middle[1] - SIZE / 2, { facts, extent: { box, c } } = houseOf(ctx), [sx, sy] = facts.light?.street || c, near = Math.max(128, Math.min(SIZE, Math.max(box[2] - box[0], box[3] - box[1]) + 50)); U.uRtGroundXf.value.set(1 / SIZE, 1 / SIZE, -X0 / SIZE, -Z0 / SIZE);
+  const PLACES = [[X0, Z0, SIZE], [sx - near / 2, -sy - near / 2, near]]; // layers of the picture: corner and side (m), in the world. The second holds the streets that one sees in the façades (light.street of building.json, plan metres; here the junction, the zebra crossings and the plaza)
   const { renderer, assets, pipeline } = ctx, gl = renderer.getContext(), float = !!gl.getExtension('EXT_color_buffer_float'), gfx = pipeline?.gfx, meshes = new Map(), top = new THREE.Scene(), cam = new THREE.Camera(); top.matrixWorldAutoUpdate = false;
   let N = 0, alb = null, lit = null, dirty = true, band = -1, picture = null, version = 0, done = 0, sig = ''; const bands = () => (ctx.deterministic ? 1 : N > 1024 ? 6 : 3);
   const pass = (name, out) => new THREE.ShaderMaterial({ name: 'rt:' + name, glslVersion: THREE.GLSL3, vertexShader: TOP, fragmentShader: `uniform highp sampler2D uMatTex; uniform highp usampler2D uRtTex; flat in int vMat; in vec3 vCol; in float vY; layout(location=0) out vec4 o; void main() { ${out} }`, uniforms: { uMatTex: G.uMatTex, uRtTex: U.uRtTex, uTop: { value: new THREE.Vector4(X0, Z0, 1 / SIZE, 0) } }, side: THREE.DoubleSide, toneMapped: false });

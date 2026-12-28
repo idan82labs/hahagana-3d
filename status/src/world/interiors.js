@@ -2,7 +2,7 @@
 //   ctx.interiors = { setLayout(officeId, layout), setPalette(officeId, palette), stats(officeId), layoutOf(officeId), proxies(level), lit(officeId) }
 //   event 'layout-changed' { office, level, layout } when the new furniture is standing
 // Files (a missing one is reported once, its offices stay bare):
-//   data/layouts/<plan>.json      CONTRACT 3.3. Office ids with or without leading zero; L07-L10 use the entries of L06. `extras` = more `items` (plants, monitors, rugs …); those that stand in a door are left out (`blocked`). `doors` without a door among `items` are placed as catalogue doors by kind
+//   data/layouts/<plan>.json      CONTRACT 3.3. Office ids with or without leading zero; storeys that share a plan share its entries. `extras` = more `items` (plants, monitors, rugs …); those that stand in a door are left out (`blocked`). `doors` without a door among `items` are placed as catalogue doors by kind
 //                                 (single, wc, glass, double, sliding, shelter), hinge and open_to decide the hand; every door can be opened (lib/doors.js)
 //   assets/geo/fitout_<plan>.glb  partitions, level-local, one node per office and layout: `<office id>/<layout>` or `<office id>/<layout>/<part>`, e.g. `L02-04/open/glass`.
 //                                 _OFFICE is optional (taken from the node name), tops of the walls closed: they are seen from above when the floor is cut open
@@ -12,17 +12,18 @@
 // Phones (ctx.quality.lean): only the storey that is visited is furnished (building.js, `guest`); when it is left, partitions, furniture and lists go with their buffers.
 import * as THREE from 'three';
 import { layoutsOf, resolve, parseNode, parseId, groupItems, doorItems, doorZones, inTheWay, summary, gather, LAYOUTS } from './lib/fitout.js';
-import { lampOf, onBalcony, glow } from './lib/lamps.js';
+import { lampOf, onLine, glow, setSunset } from './lib/lamps.js';
 import { nodesOf, bundle, shareGeometry, indexCount, isFine, drawOnce, cutLong } from './lib/parts.js';
 import { toSegments, officeShift, deepLimit, longest } from './lib/levels.js';
 import { wallScene } from './lib/walls.js';
 import { slim, useCard, discard, fresh, giveBack } from './lib/lean.js';
+import { houseOf } from '../core/house.js';
 
 export async function create(ctx) {
-  const { assets, store, materials, instancer, pipeline, events } = ctx, B = ctx.building, defs = ctx.levels.levels, at = Object.fromEntries(defs.map((l, i) => [l.id, i])), pal0 = materials.palettes?.[0] ?? null, made = (ctx.quality?.once || ctx.quality)?.name /* what stays for the whole visit: core/climb.js */, DEEP = deepLimit(made), lean = !!ctx.quality?.lean;
+  const { assets, store, materials, instancer, pipeline, events } = ctx, B = ctx.building, house = houseOf(ctx), defs = house.levels, evening = house.facts.light?.late, at = Object.fromEntries(defs.map((l, i) => [l.id, i])), pal0 = materials.palettes?.[0] ?? null, made = (ctx.quality?.once || ctx.quality)?.name /* what stays for the whole visit: core/climb.js */, DEEP = deepLimit(made), lean = !!ctx.quality?.lean;
   const catalogue = await assets.jsonOpt('data/furniture.json', {}) || {}, queue = B?.queue, work = (name, prio, run, at) => (queue ? queue.add(run, { name, prio, at }) : Promise.resolve().then(run));
-  if (lean) useCard(ctx); const offices = (ctx.offices || []).filter(o => o.index > 0), rooms = new Map(), byLevel = new Map(), files = new Map(), missing = new Set();
-  for (const o of offices) { const p = parseId(o.id), r = { o, id: o.id, index: o.index, level: o.level, i: at[o.level], plan: defs[at[o.level]]?.plan || o.level, no: p?.no ?? String(o.no), late: onBalcony(o.poly), file: null, layout: null, want: null, palette: undefined, sets: [], turn: 0, lamp: null, flags: 0 }; rooms.set(o.id, r); if (!byLevel.has(o.level)) byLevel.set(o.level, []); byLevel.get(o.level).push(r); }
+  const set = ctx.sky?.crossings?.(-.833)?.[1]; if (set > 0) setSunset(set); if (lean) useCard(ctx); const offices = (ctx.offices || []).filter(o => o.index > 0), rooms = new Map(), byLevel = new Map(), files = new Map(), missing = new Set();
+  for (const o of offices) { const p = parseId(o.id), r = { o, id: o.id, index: o.index, level: o.level, i: at[o.level], plan: defs[at[o.level]]?.plan || o.level, no: p?.no ?? String(o.no), late: onLine(o.poly, evening), file: null, layout: null, want: null, palette: undefined, sets: [], turn: 0, lamp: null, flags: 0 }; rooms.set(o.id, r); if (!byLevel.has(o.level)) byLevel.set(o.level, []); byLevel.get(o.level).push(r); }
   const roomOf = id => rooms.get(id) || rooms.get(id?.replace(/-(\d)$/, '-0$1')) || rooms.get(id?.replace(/-0(\d)$/, '-$1')) || null;
 
   // ================================================================ files of a plan: layouts and partitions
@@ -77,7 +78,7 @@ export async function create(ctx) {
   const free = new WeakMap(), blocked = new Set(), extrasOf = (r, l, layout) => {
     if (!l.extras?.length) return []; if (!free.has(l)) { const zones = [...(floors.get(r.level)?.zones || []), ...doorZones(l.doors)]; free.set(l, l.extras.filter(it => { const bad = inTheWay(it, zones, catalogue[it?.id]); if (bad) blocked.add(`${r.plan}-${r.no}/${layout} ${it.id} ${it.p.map(v => v.toFixed(2))}`); return !bad; })); } return free.get(l);
   };
-  /** Floors 7 to 10 are drawn as one typical plan. So that they do not repeat each other behind the glass, some rows of open shelves are rows of closed cabinets there: same place, same height, back to the same wall */
+  /** Several storeys may share one plan. So that they do not repeat each other behind the glass, some rows of open shelves are rows of closed cabinets there: same place, same height, back to the same wall */
   const back = id => catalogue[id]?.bbox?.[0][1] ?? 0, varied = (r, items) => (r.plan === r.level ? items : items.map(it => {
     if (it.id !== 'shelf_wall' || !catalogue.cabinet_tall) return it; const a = (it.rot || 0) * Math.PI / 180, nx = -Math.sin(a), ny = Math.cos(a), row = Math.round((it.p[0] * nx + it.p[1] * ny) * 4), h = Math.sin(row * 12.9898 + (it.rot || 0) * .37 + r.i * 78.233) * 43758.5453;
     const d = back('shelf_wall') - back('cabinet_tall'); return h - Math.floor(h) < .5 ? { ...it, id: 'cabinet_tall', p: [it.p[0] + nx * d, it.p[1] + ny * d] } : it;

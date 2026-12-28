@@ -4,16 +4,16 @@
 // exported: a new sign gives a new glow, the colour follows the material table.
 import * as THREE from 'three';
 import { G } from './globals.js';
-import { COMMON, VERTEX } from './glsl/common.glsl.js'; import { shown } from './direct.js';
+import { COMMON, VERTEX } from './glsl/common.glsl.js'; import { shown } from './direct.js'; import { houseOf } from '../core/house.js';
 
-const PLATE = 'fac_halo', FLOORS = [0, 8, 9, 10, 11], GAP = .5; // floors (index) that can carry signs; parts of one sign stand closer together than GAP (m)
+const PLATE = 'fac_halo', GAP = .5; // parts of one sign stand closer together than GAP (m)
 /** sigma: widths of the blur (standard deviation, m), share: what each adds, as a share of the plate's luminance; pad: margin around the letters, behind: distance of the picture from the back of the plate, cell: size of its pixels (m) */
 const BIG = { sigma: [.05, .13, .34], share: [.12, .07, .03], pad: 1.1, behind: .04, cell: .03 };       // a surface 10 to 25 cm behind the letters: glass, fins. In the evening (exposure 20): 206 of 255 at the edge, 103 after 15 cm, 32 after 40 cm, as in the brochure
 const SHOP = { sigma: [.012, .03, .07], share: [.06, .12, .04], pad: .24, behind: .015, cell: .008 };   // the band 2 cm behind them: 110, 60 after 25 mm, 20 after 60 mm where a close view is exposed for the white letters
 
 export function createSignGlow(gfx) {
-  const { renderer, gl, ctx } = gfx, signs = [], _v = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), NOTHING = new THREE.MeshBasicMaterial({ visible: false });
-  ctx.events?.addEventListener('chunk', e => { try { for (const m of e.detail?.res?.meshes || []) if (FLOORS.includes(m.userData.level)) take(m); } catch (x) { ctx.report?.('sign glow', x); } });
+  const { renderer, gl, ctx } = gfx, signs = [], house = houseOf(ctx), { ground, last, roof } = house.at, /** storeys that can carry signs */ floors = [ground, last - 2, last - 1, last, roof], _v = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), NOTHING = new THREE.MeshBasicMaterial({ visible: false });
+  ctx.events?.addEventListener('chunk', e => { try { for (const m of e.detail?.res?.meshes || []) if (floors.includes(m.userData.level)) take(m); } catch (x) { ctx.report?.('sign glow', x); } });
   /** copies the plates of `m`. The floor's meshes are cut and packed later, the copies hang beside them on the same floor */
   function take(m) {
     const g = m.geometry, P = g.attributes.position, A = g.attributes.aMat, a = A?.data?.array ?? A?.array, step = A?.data?.stride ?? 1, at0 = A?.offset ?? 0, id = ctx.materials?.table?.index?.[PLATE], I = g.index?.array; if (id === undefined || !P?.array?.length || !a?.length) return;
@@ -23,7 +23,7 @@ export function createSignGlow(gfx) {
       const p = parts.find(p => touch(p.box, t.box)); if (p) join(p, t); else parts.push(t);
     }
     if (!parts.length) return; for (let i = 0; i < parts.length; i++) for (let j = parts.length - 1; j > i; j--) if (touch(parts[i].box, parts[j].box)) { join(parts[i], parts[j]); parts.splice(j, 1); j = parts.length; }
-    const O = ctx.materials.light?.outlines?.[m.userData.level] || [], mid = O.length ? O.reduce((s, q) => [s[0] + q[0] / O.length, s[1] - q[1] / O.length], [0, 0]) : [35, -14]; // the middle of the building tells which way a plate looks
+    const O = ctx.materials.light?.outlines?.[m.userData.level] || [], mid = O.length ? O.reduce((s, q) => [s[0] + q[0] / O.length, s[1] - q[1] / O.length], [0, 0]) : [house.extent.c[0], -house.extent.c[1] - 1]; // the middle of the building tells which way a plate looks
     for (const { box, at } of parts) {
       const s = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3()), flat = s.z < s.x; if (Math.min(s.x, s.z) > .1 || s.y < .1 || signs.some(q => q.holder.parent && q.source.userData.level === m.userData.level && q.c.distanceTo(c) < .1)) continue; // plates hang upright, along x or z; a file that comes a second time brings nothing new
       const normal = flat ? new THREE.Vector3(0, 0, Math.sign(c.z - mid[1]) || 1) : new THREE.Vector3(Math.sign(c.x - mid[0]) || 1, 0, 0), kind = s.y > 2 ? BIG : SHOP;

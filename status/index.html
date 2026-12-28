@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="robots" content="noindex,nofollow">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>STATUS Business House · נשר</title>
-<meta name="description" content="Interactive real-time 3D model of STATUS Business House, Nesher: the building, its offices, fit-out options and surroundings.">
+<title>3D</title>
+<meta name="description" content="Interactive real-time 3D model of a building: its offices, fit-out options and surroundings.">
 <meta name="theme-color" content="#0f1520">
-<link rel="icon" href="assets/ui/logo-mark.svg" type="image/svg+xml">
+<link rel="icon" href="data:,">
 <link rel="preload" href="assets/ui/fonts/assistant-hebrew-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="assets/ui/fonts/manrope-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
@@ -16,6 +16,27 @@
   "three": "../vendor/three/build/three.module.js",
   "three/addons/": "../vendor/three/examples/jsm/"
 } }
+</script>
+<script id="house" type="application/json">null</script>
+<script>
+// Which building this is, before any of its files is there: what this device remembers lies under its name, and the loading screen shows its colours and its logo. A release writes these few facts out of data/building.json into the block
+// above (tools/release.mjs) and with them the title, the description, the icon and the language of this page; in development they are fetched, and the name of the building is that of its folder.
+{
+  const root = document.documentElement, Q = new URLSearchParams(location.search), read = f => { try { return f(); } catch { return null; /* storage is blocked */ } }, told = read(() => JSON.parse(document.getElementById('house').textContent)), packed = !!root.dataset.packs;
+  const id = told?.id || (!packed && location.pathname.replace(/[^/]*$/, '').split('/').filter(Boolean).pop()) || 'status', address = p => `url("${new URL(p, document.baseURI).href}")`;
+  const H = window.__HOUSE = {
+    id, facts: told, /** name of something that this device remembers */ key: n => `${id}.${n}`, /** language of this visit: asked for, chosen before, the one of the building */ lang: () => Q.get('lang') || read(() => localStorage.getItem(H.key('lang'))) || H.facts?.lang || 'he',
+    /** a text {en, he} */ say: o => (typeof o === 'string' ? o : o?.[H.lang()] || o?.en || o?.he || ''),
+    /** title, icon, colours and logo of the page; a building without a logo shows its name */
+    dress(f) {
+      H.facts = f; const b = f.brand || {}, name = H.say(f.name), $ = q => document.querySelector(q), set = (k, v) => { if (v) root.style.setProperty(k, v); }, hex = c => `#${c.map(v => Math.round(v).toString(16).padStart(2, '0')).join('')}`, white = (c, k) => c.map(v => v + (255 - v) * k);
+      const light = c => { const [r, g, l] = c.map(v => (v / 255) ** 2.2); return .21 * r + .72 * g + .07 * l; }; let c = /^#[0-9a-f]{6}$/i.test(b.color) ? [1, 3, 5].map(i => parseInt(b.color.slice(i, i + 2), 16)) : null; for (let i = 0; c && light(c) < .28 && i < 20; i++) c = white(c, .1); // a dark colour would not be seen on the dark fields
+      if (c) { set('--gold', hex(c)); set('--brand', c.map(Math.round).join(' ')); set('--gold-2', b.light || hex(white(c, .35))); } set('--logo', b.logo && address(b.logo)); set('--mark', b.mark && address(b.mark)); set('--ratio', b.ratio?.join?.(' / ')); if (H.say(f.title) || name) document.title = H.say(f.title) || name; if (b.mark || b.logo) $('link[rel=icon]').href = b.mark || b.logo;
+      const logo = $('.boot-logo'); if (logo) { logo.setAttribute('aria-label', name); logo.classList.toggle('word', !b.logo); logo.textContent = b.logo ? '' : name; $('.boot-line').setAttribute('aria-label', H.say(f.short) || name); }
+    },
+  };
+  if (told) H.dress(told); H.ready = told || packed ? Promise.resolve(told) : fetch('data/building.json').then(r => (r.ok ? r.json() : null)).then(f => { if (f) H.dress(f); return f; }).catch(() => null);
+}
 </script>
 </head>
 <body>
@@ -26,12 +47,12 @@
 <script>
 // The opening view behind the loading line, until the model itself is there (tools/poster.mjs). It was drawn with the same camera, only wider. Here it is scaled and moved so that it lies exactly under the picture that comes:
 // the angle of view follows the window (fitFov in src/nav/rig.js), and the middle is that of the part which the bars of the interface leave free (insets() in src/ui/index.js).
-// An address with a view of its own, and a page that starts again to come back to one (src/core/guard.js), keep the plain dark screen.
-{
-  const Q = new URLSearchParams(location.search), boot = document.getElementById('boot'), box = boot.querySelector('.boot-view'), img = box.querySelector('img'), read = f => { try { return f(); } catch { return null; /* storage is blocked */ } }, back = read(() => history.state['status.back']);
+// An address with a view of its own, and a page that starts again to come back to one (src/core/guard.js), keep the plain dark screen; so does a building without such pictures.
+if (document.querySelector('.boot-view')) {
+  const Q = new URLSearchParams(location.search), boot = document.getElementById('boot'), box = boot.querySelector('.boot-view'), img = box.querySelector('img'), read = f => { try { return f(); } catch { return null; /* storage is blocked */ } }, back = read(() => history.state[window.__HOUSE.key('back')]);
   if ('cam look fov dfov lens shot frames time level office mode view cutaway explode lights weather ev fit tour rotate exact only ui'.split(' ').some(k => Q.has(k)) || (back && Date.now() - back.t < 9e5)) box.remove();
   else {
-    if ((Q.get('lang') || read(() => localStorage.getItem('status.lang'))) === 'en') document.documentElement.dir = 'ltr';
+    if (window.__HOUSE.lang() === 'en') document.documentElement.dir = 'ltr';
     const PICTURES = { landscape: [2112 / 960, 1.1, 0.115], portrait: [1232 / 2096, 2.02, 0.17] }; // width to height, half the height, and how far the middle lies below that of the opening view: in half heights of that view
     const place = () => {
       if (!box.isConnected) { removeEventListener('resize', place); return; }
@@ -40,13 +61,13 @@
       let H = 2 * half * one, W = H * shape; const x = (w + (ltr ? side : -side)) / 2, y = (h - foot) / 2 + down * one, more = Math.max(1, 2 * x / W, 2 * (w - x) / W, 2 * y / H, 2 * (h - y) / H); /* windows of extreme shape: no gap */ W *= more; H *= more;
       img.style.cssText = `left:${x - W / 2}px;top:${y - H / 2}px;width:${W}px;height:${H}px`;
     };
-    place(); addEventListener('resize', place); boot.classList.add('pictured'); img.decode().then(() => box.classList.add('on'), () => {});
+    place(); addEventListener('resize', place); boot.classList.add('pictured'); img.decode().then(() => box.classList.add('on'), () => boot.classList.remove('pictured'));
   }
 }
 </script>
 <div class="boot-card"><i></i>
-<div class="boot-logo" role="img" aria-label="STATUS Business House"></div>
-<div class="boot-line" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="STATUS"><b></b></div>
+<div class="boot-logo" role="img"></div>
+<div class="boot-line" role="progressbar" aria-valuemin="0" aria-valuemax="100"><b></b></div>
 <div class="boot-row"><span class="boot-step"></span><span class="boot-count" aria-hidden="true"></span></div>
 <p class="boot-text"></p>
 <noscript><p>המודל דורש JavaScript · This model needs JavaScript</p></noscript></div></div>
@@ -57,13 +78,14 @@
 // Without the fetching the new start would fail like the old one: Safari keeps a preloaded file that has failed in its memory and hands the failure to the next page, too, without asking the server ("Always use preloads" in WebKit's
 // CachedResourceLoader.cpp), until something of another kind asks for the same address. It also puts the files into the cache, where the new start finds them. Tests: src/core/test/lost.mjs, lost_webkit.mjs, ?patience=seconds
 {
-  const boot = document.getElementById('boot'), KEY = 'status.again', Q = new URLSearchParams(location.search), patience = +Q.get('patience') || 45, nap = ms => new Promise(r => setTimeout(r, ms)), read = f => { try { return f(); } catch { return null; /* storage is blocked */ } };
+  const H = window.__HOUSE; if (H.facts) H.dress(H.facts); /* now the loading screen is there, too */
+  const boot = document.getElementById('boot'), KEY = H.key('again'), Q = new URLSearchParams(location.search), patience = +Q.get('patience') || 45, nap = ms => new Promise(r => setTimeout(r, ms)), read = f => { try { return f(); } catch { return null; /* storage is blocked */ } };
   const last = () => read(() => JSON.parse(sessionStorage.getItem(KEY))) || read(() => history.state[KEY]), note = v => { if (!read(() => { sessionStorage.setItem(KEY, JSON.stringify(v)); return 1; })) read(() => history.replaceState({ ...history.state, [KEY]: v }, '')); };
   const TEXT = { wait: ['החיבור נקטע. הדף ימשיך לבד ברגע שהחיבור יחזור.', 'The connection broke off. The page goes on by itself as soon as it is back.'], card: ['התצוגה התלת־ממדית לא נפתחה. מנסים שוב…', 'The 3D view did not open. Trying again…'], gone: ['טעינת המודל נכשלה.', 'The model failed to load.'], again: ['לנסות שוב', 'Try again'] };
-  const say = (k, button, card) => { const n = +((Q.get('lang') || read(() => localStorage.getItem('status.lang'))) === 'en'), t = boot.querySelector('.boot-text'); boot.classList.add('failed'); t.textContent = TEXT[k][n]; if (button) { const b = document.createElement('button'); b.type = 'button'; b.textContent = TEXT.again[n]; b.onclick = () => { note(null); say(card ? 'card' : 'wait'); start(0, card); }; t.append(b); } };
+  const say = (k, button, card) => { const n = +(H.lang() === 'en'), t = boot.querySelector('.boot-text'); boot.classList.add('failed'); t.textContent = TEXT[k][n]; if (button) { const b = document.createElement('button'); b.type = 'button'; b.textContent = TEXT.again[n]; b.onclick = () => { note(null); say(card ? 'card' : 'wait'); start(0, card); }; t.append(b); } };
   /** the files are fetched as plain data → those that have not arrived. It gives up when nothing has come for 15 seconds */
   const fetched = async files => { const c = new AbortController(); let at = performance.now(); const t = setInterval(() => { if (performance.now() - at > 15e3) c.abort(); }, 1000), left = await Promise.all(files.map(async f => { try { const r = await fetch(f, { signal: c.signal }); if (!r.ok) return f; await r.arrayBuffer(); at = performance.now(); return ''; } catch { return f; } })); clearInterval(t); return left.filter(Boolean); };
-  const answers = async () => { try { return (await fetch('assets/ui/logo-mark.svg', { cache: 'no-store', signal: AbortSignal.timeout(8000) })).ok; } catch { return false; } };
+  const answers = async () => { try { return (await fetch(document.querySelector('script[type=module][src]').src, { cache: 'no-store', signal: AbortSignal.timeout(8000) })).ok; } catch { return false; } };
   const start = async (n, card) => {
     let left = []; if (!card) { stop(); /* what is still under way is of no use any more and would stand in the way: Safari holds requests back for up to a minute after a gap */ left = [...new Set([...document.querySelectorAll('link[rel=modulepreload], link[rel=stylesheet], script[type=module][src]')].map(e => e.href || e.src))]; }
     for (let i = n, k = 0; ; i++) { await nap(Math.min(card ? 8000 : 4000, 700 * 2 ** i)); if (card) break; if (!await answers()) continue; left = await fetched(left); if (!left.length || ++k > 2) break; /* the server answers, but a file does not come: perhaps the page can do without it */ }

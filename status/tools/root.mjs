@@ -17,8 +17,9 @@ const L = JSON.parse(fs.readFileSync(path.join(HOME, 'tools/library.json'), 'utf
 export const inLibrary = p => YES.some(r => r.test(p)) && !NO.some(r => r.test(p));
 
 /** files that a building may do without: the page asks for them, finds nothing (404) and goes on → what to tell a person about it ('' = nothing), null for every other message */
-const SPARE = [[/assets\/rooms\//, 'no rooms behind closed windows yet: made with --quality full'], [/assets\/poster\//, 'no picture behind the loading line yet: made with --quality full'], [/assets\/far\//, 'no far landscape'], [/data\/plan\/common\.json|data\/(day|look)\.json/, '']];
+const SPARE = [[/assets\/rooms\//, 'no rooms behind closed windows yet: made with --quality full'], [/assets\/poster\//, 'no picture behind the loading line yet: made with --quality full'], [/assets\/far\//, 'no far landscape'], [/data\/plan\/common\.json|data\/(day|look)\.json|data\/instances\/bld_exterior\.json|data\/site\/seen\.json/, ''], [/assets\/bake\/probes\//, 'no reflections of the rooms yet: made with --quality full']];
 export const spare = text => {
   if (/interiors: files not there yet/.test(text)) return (text.match(/assets\/[\w/.-]+/g) || ['']).some(f => fs.existsSync(path.join(ROOT, f))) ? null : 'no furniture yet: made by the stage fitout'; // files that the building has but the page does not find are a fault
+  const storey = /data\/layouts\/(\w+)\.json/.exec(text)?.[1]; if (storey && /\b404\b/.test(text)) return levels().some(l => l.plan === storey && l.role === 'office') ? null : ''; // a roof or a ground floor without offices has no layouts
   return (/\b404\b|not in the release|no such file/i.test(text) ? SPARE.find(([r]) => r.test(text))?.[1] : null) ?? null;
 };

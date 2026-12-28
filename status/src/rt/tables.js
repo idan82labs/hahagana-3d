@@ -5,7 +5,7 @@
 //   from PAINT_ROW on: car colours, one per variant; below it, eight rows for each: the colours of clothes (closets())
 // second half:
 //   cell row       office or level: daylight and lamp light that every surface of the room gets (texels 10, 11 of uOffData), lamp dimmer, ceiling height | its windows: first cell, number; layout variant; colour of its lamps (10 bits each, 1023 = 2)
-//   behind them    windows, two per cell: plan position of both ends, sill and head, share of glass
+//   behind them    windows, two per cell: plan position of both ends (uRtFix), sill and head, share of glass
 import * as THREE from 'three';
 import { G } from '../render/globals.js';
 import { PAINT_ROW, PAINTS, FLAT_PAINT, LEAF, glassKind, isPane } from './flags.js';
@@ -35,12 +35,13 @@ export function paintWords(variant) { const k = variant & 7, [r, g, b] = PAINTS[
 
 /** colour of the lamps of office r against their material (texel 12 of uOffData; mat_light.js) */
 export const tintsOf = M => { const D = M.uniforms.uOffData.value.image.data; return r => (r < G.uOfficeCount.value && D[r * OW + 49] > 0 ? D.subarray(r * OW + 48, r * OW + 51) : [1, 1, 1]); };
-export function writeOffices(T, M) {
-  const D = M.uniforms.uOffData.value.image.data, S = G.uOfficeTex.value.image.data, n = Math.min(ROW, D.length / OW), offices = G.uOfficeCount.value, fix = (v, k, off = 0) => Math.min(65535, Math.max(0, Math.round((v + off) * k))), tint = tintsOf(M), ten = v => Math.min(1023, Math.round(v * 511.5)); let at = n;
+/** parts of a metre in which their positions are kept: 16 bits hold what lies between -8 m and 120 m; a longer building gets coarser ones */ export const WINDOWS = ([, , x, y]) => (Math.max(x, y) > 118 ? 256 : 512);
+/** place: uRtFix */ export function writeOffices(T, M, place) {
+  const per = 1 / place.x, off = place.y, D = M.uniforms.uOffData.value.image.data, S = G.uOfficeTex.value.image.data, n = Math.min(ROW, D.length / OW), offices = G.uOfficeCount.value, fix = (v, k, off = 0) => Math.min(65535, Math.max(0, Math.round((v + off) * k))), tint = tintsOf(M), ten = v => Math.min(1023, Math.round(v * 511.5)); let at = n;
   for (let r = 0; r < n; r++) {
     const q = r * OW, o = q + 40, w = Math.min(4, D[q]), cells = w + 1 >> 1, fit = at + cells <= ROW; f[0] = D[o + 7]; const lamp = bits[0], [cr, cg, cb] = tint(r);
     put(T, ROW + r, [two(D[o], D[o + 1]), two(D[o + 2], r < offices ? S[r * 4 + 1] / 255 : 1), two(D[o + 4], D[o + 5]), two(D[o + 6], D[q + 1]), lamp, fit ? at << 8 | w : 0, r < offices && S[r * 4 + 3] ? 1 : 0, ten(cr) | ten(cg) << 10 | ten(cb) << 20]); if (!fit) continue;
-    for (let i = 0; i < w; i++) { const a = q + 4 + i * 4, b = q + 20 + i * 4; T.set([fix(D[a], 512, 8) | fix(D[a + 1], 512, 8) << 16, fix(D[a + 2], 512, 8) | fix(D[a + 3], 512, 8) << 16, fix(D[b], 4096) | fix(D[b + 1], 4096) << 16, h(D[b + 2] * D[q + 3])], (ROW + at) * 8 + i * 4); } at += cells;
+    for (let i = 0; i < w; i++) { const a = q + 4 + i * 4, b = q + 20 + i * 4; T.set([fix(D[a], per, off) | fix(D[a + 1], per, off) << 16, fix(D[a + 2], per, off) | fix(D[a + 3], per, off) << 16, fix(D[b], 4096) | fix(D[b + 1], 4096) << 16, h(D[b + 2] * D[q + 3])], (ROW + at) * 8 + i * 4); } at += cells;
   }
 }
 let noMap = null; /** the lamp maps of the material system may be replaced at any time: hand the current ones on. place(level) -> uRtLevel.z; baked: lightmaps (holder in mat_bake.js) of floor `level` */

@@ -73,7 +73,7 @@ export function createExposure(gfx) {
     plain(dt, first) {
       const S = self.settings, n = indoors(), g = ctx.pipeline?.grade, w = g?.white, high = g?.high ?? 0, bias = +ctx.store?.get('ev') || 0, [e, , more] = hour(Math.max(daylight(), .3)), open = e + more + .4 * (w?.shade ?? 0) * high; let target = open; self.view = e + S.over + bias;
       if (n > 0) {
-        const { d, a, day } = atCamera(), x = Math.log2(Math.max(d + a, 1e-6)), office = S.room[1] + (S.room[0] - S.room[1]) * day - S.fall * x, seen = w.panes, room = office + (S.halls[0] - S.halls[1] * x - office) * w.common;
+        const { d, a, day, wall } = atCamera(), x = Math.log2(Math.max(d + a, 1e-6)), office = S.room[1] + (S.room[0] - S.room[1]) * day - S.fall * x, seen = w.panes, room = ahead(wall) ?? office + (S.halls[0] - S.halls[1] * x - office) * w.common;
         const e0 = Math.min(room, e + S.over + S.pull + S.closed * (1 - smooth(seen / .08))), out = e + .9 * S.over; target += (e0 + (out < e0 ? out - e0 : .45 * Math.max(0, e - e0)) * smooth((seen - .55) / .35) - open) * n; // a picture full of the bright world outside is exposed for that, at dusk half of the way
       }
       follow(fixed ? +fixed : Math.min(S.max, Math.max(S.min, target)) + bias, dt, first || ev === null || ctx.deterministic);
@@ -123,6 +123,13 @@ export function createExposure(gfx) {
   function sunny(e) {
     const S = self.settings.sun, g = ctx.pipeline?.grade, k = S.share * (g?.high ?? 0) * (1 - (g?.white?.shade ?? 0)) * Math.min(1, G.uSunE.value.y / 60), lux = daylight(); if (!(k > 0 && lux > 0)) return 0;
     const d = hour(lux)[0] + S.trim[0] + (S.trim[1] - S.trim[0]) * Math.min(1, Math.max(0, Math.log(lux / 35e3) / Math.log(95 / 35))) - e, t = Math.min(1, Math.max(0, Math.abs(d) - .7)); return d * k * (1 - t * t * (3 - 2 * t));
+  }
+  /** plain(): exposure at which a white wall in the light that really falls on what stands in view, four probes from the camera on, comes out as settings.wall says; null without probes. (Only by the light at the camera,
+   *  a room with wide windows was shown a stop and a half brighter than on computers: until release 44 floors and desks of the offices burnt out on phones) */
+  const STEPS = [0, 1.5, 3, 5];
+  function ahead(wall) {
+    const w = ctx.pipeline.grade.white, c = ctx.camera?.matrixWorld.elements, at = ctx.materials?.lightAt; if (!c || !at || !(w.level >= 0)) return null; const l = Math.max(Math.hypot(c[8], c[10]), .3); let s = 0, n = 0;
+    for (const m of STEPS) { const q = at(w.level, c[12] - c[8] / l * m, c[10] / l * m - c[14]), E = q ? q[0] + q[1] * w.dim : 0; if (E > 1e-6) { s += Math.log2(E); n++; } } return n ? Math.log2(wall / .27) - s / n + self.settings.hall * w.common : null;
   }
   function adapt(dt, snap) {
     const S = self.settings, n = indoors(), bias = +ctx.store?.get('ev') || 0, top = ceiling(), key = self.key(self.mean), dark = self.night(self.mean), free = Math.log2(key) - self.mean, open = free + sunny(free); let e0 = open;

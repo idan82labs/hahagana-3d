@@ -10,9 +10,8 @@ pub const W: usize = 768;
 pub const H: usize = 512;
 /// everything that stands outside; 0-11 = levels
 pub const SITE: usize = 12;
-/// place in the plan (m): x, y, width, depth
-const IN: [f64; 4] = [-3.0, -4.0, 76.8, 51.2];
-const OUT: [f64; 4] = [-125.0, -145.0, 320.0, 320.0];
+/// places in the plan (m) of the maps of the storeys and of the one for outside: x, y, width, depth
+const PLACES: [[f64; 4]; 2] = [[-3.0, -4.0, 76.8, 51.2], [-125.0, -145.0, 320.0, 320.0]];
 
 /// A model from above: heights over its plan (N x N), shade that it throws (K x K, `margin` metres wider on every side)
 #[derive(Default)]
@@ -31,12 +30,17 @@ pub struct Mesh {
     points: Vec<f32>,
     index: Vec<u32>,
 }
-#[derive(Default)]
 pub struct Maps {
+    places: [[f64; 4]; 2],
     mesh: Mesh,
     models: Vec<Model>,
     layers: Vec<Vec<u8>>,
     free: Vec<f32>,
+}
+impl Default for Maps {
+    fn default() -> Self {
+        Self { places: PLACES, mesh: Mesh::default(), models: vec![], layers: vec![], free: vec![] }
+    }
 }
 /// texels that a turned rectangle touches: x0 .. x1, y0 .. y1
 fn texels(x: f64, y: f64, (c, s): (f64, f64), w: f64, d: f64, f: &[f64; 4], sx: f64, sy: f64) -> [i32; 4] {
@@ -72,7 +76,7 @@ impl Maps {
         (lh, ls, self.heights(level, things, lh, ch))
     }
     fn heights(&mut self, level: usize, things: &[Thing], layer: usize, channel: usize) -> bool {
-        let f = if level == SITE { &OUT } else { &IN };
+        let f = &self.places[(level == SITE) as usize];
         let (sx, sy) = (W as f64 / f[2], H as f64 / f[3]);
         let a = &mut self.layers[layer];
         a.iter_mut().skip(channel).step_by(4).for_each(|v| *v = 0);
@@ -104,7 +108,7 @@ impl Maps {
         any
     }
     fn shade(&mut self, level: usize, things: &[Thing], walls: &[[f64; 4]], layer: usize, channel: usize) {
-        let f = if level == SITE { &OUT } else { &IN };
+        let f = &self.places[(level == SITE) as usize];
         let (sx, sy) = (W as f64 / f[2], H as f64 / f[3]);
         self.free.clear();
         self.free.resize(W * H, 1.0);
@@ -340,6 +344,13 @@ pub fn shade_stamp(top: &[f32], low: &[f32], hx: f64, hz: f64, m: f64, density: 
 #[no_mangle]
 pub extern "C" fn maps_new() -> *mut Maps {
     Box::into_raw(Box::default())
+}
+/// Where the maps lie: 0 = storeys, 1 = outside
+/// # Safety
+/// `s` comes from `maps_new`
+#[no_mangle]
+pub unsafe extern "C" fn maps_place(s: *mut Maps, which: usize, x: f64, y: f64, w: f64, d: f64) {
+    (*s).places[which] = [x, y, w, d];
 }
 /// Adds triangles to the mesh of the next model; index of 2 or 4 bytes
 /// # Safety

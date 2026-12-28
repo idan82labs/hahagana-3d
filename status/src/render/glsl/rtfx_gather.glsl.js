@@ -116,7 +116,7 @@ void main() {
       if (away) { L = rtBeyond(q + d * e, d); h.t = e; hit = true; } // through a stairwell to another floor
       else if (hit && !lid) { vec3 X = q + d * h.t; L = rtShade(h, q, d); vec3 rest = vec3(1.); if (in_ && uGuide.y > .5 && (h.office & 32768) != 0 && luma(rtSunPart) > 0. && beamed(X)) rest -= min(rtSunPart / max(L, vec3(1e-9)), 1.) * known(up, abs(dot(h.n, d)), dot(h.n, uSunDir), h.t * h.t);
         float k = in_ && uGather.x > .5 && abs(h.ao * 255. - 254.) > .5 ? seen(X, h) : 0.; if (k > 0.) { vec3 e = lastAt(X); if (luma(e) < 4. * luma(L) + .02) L = mix(L, e, k); } L *= rest; } // the last picture knows the light at the hit with all that has bounced there
-      else { L = skyLight(d); most = 1e9; if (d.y > 0.) sky = L; } if (rtPane < h.t) L *= q.y < 6.9 ? uTintShop : uTintFacade; t = hit ? h.t : 1e3; seen_ = luma(L); }
+      else { L = skyLight(d); most = 1e9; if (d.y > 0.) sky = L; } if (rtPane < h.t) L *= q.y < uHouseRise.x ? uTintShop : uTintFacade; t = hit ? h.t : 1e3; seen_ = luma(L); }
     float w = up * INV_PI; w /= w * (1. - gWin) + chance(P, d);
     if (!(L.x + L.y + L.z >= 0.)) L = vec3(0.); E = L * min(1., most / max(luma(L), 1e-9)) * (PI * w); if (!in_ && d.y > 0.) { seen_ *= sky.g > 0. ? PI * w : 0.; sky = (sky.g > 0. ? sky : skyLight(d)) * (PI * w); } way = vec2(dot(d, a), dot(d, b)) * (min(1. / up, 3.) * luma(E)); sure = max(w / (1. + t), 1e-4); }
   if (in_) { // the known sources: the luminaires that matter here, and spots in the sun. One of them, drawn by the light it would give, gets a shadow ray and stands for all

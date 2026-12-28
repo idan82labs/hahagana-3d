@@ -1,7 +1,8 @@
 // Material evaluation: table row -> textures (plain, hex-tiled, triplanar, parallax), macro variation, close-up detail, wetness, car paint.
 // QUALITY 0 low … 3 ultra switches the expensive parts at compile time. Table layout: see README.md "Material table".
+import { HOUSE } from './house.glsl.js';
 /** joints of the clad walls; needs vW, vLoc, vIds, mt() and F_SEAMS */
-export const SEAMS = /* glsl */`
+export const SEAMS = /* glsl */`${HOUSE}
 #if !defined(INSTANCED) && !defined(FOLIAGE)
 uniform vec4 uSeam[6]; // two clad walls: direction (world xz), - first joint, pitch · heights of two joints in every storey, on the roof, step on the ground floor · plane of the outer face
 /** The bevels beside the joints of a clad wall are 3 mm wide. Where they are smaller than the pixels they would show up as single bright and dark dots along every line: there they lie in the plane of the wall */
@@ -17,8 +18,8 @@ float seam(float d, float f) { float w = clamp(f * .36, .006, .024); return clam
 float seams(vec3 Ng, vec3 px, vec3 py) {
   for (int i = 0; i < 6; i += 3) { vec4 a = uSeam[i], b = uSeam[i + 1], p = uSeam[i + 2]; if (abs(dot(vLoc.xz, p.xy) + p.z) > .008 || dot(Ng.xz, p.xy) < .95) continue;
     float s = (dot(vLoc.xz, a.xy) + a.z) / a.w, y = vLoc.y, dy, row; // row: number of the panel from the ground up
-    if (vIds.z < 1) { row = floor(y / b.w); dy = abs(fract(y / b.w + .5) - .5) * b.w; } else if (vIds.z > 10) { row = 40. + step(b.z, y); dy = abs(y - b.z); }
-    else { row = float(vIds.z * 2) + step(b.y, y) - step(y, b.x); dy = min(min(abs(y - b.x), abs(y - b.y)), abs(y - b.x - 3.8)); }
+    if (vIds.z <= uHouseAt.x || vIds.z < 0) { row = floor(y / b.w); dy = abs(fract(y / b.w + .5) - .5) * b.w; } else if (vIds.z > uHouseAt.z) { row = 40. + step(b.z, y); dy = abs(y - b.z); }
+    else { row = float(vIds.z * 2) + step(b.y, y) - step(y, b.x); dy = min(min(abs(y - b.x), abs(y - b.y)), abs(y - b.x - uHouseRise.y)); }
     float open = (1. - seam(abs(fract(s + .5) - .5) * a.w, abs(dot(px.xz, a.xy)) + abs(dot(py.xz, a.xy)))) * (1. - seam(dy, abs(px.y) + abs(py.y)));
     return mix(.15, 1., open) * (.987 + .026 * hash12(vec2(floor(s) + 64., row + float(i) * 50.))); }
   return 1.;

@@ -28,6 +28,7 @@ struct Params {
   sky_rows: vec2f, // rows of the picture of the sky as the eye sees it, and of the sky as a lamp below it (0 = the same one)
   pull: f32, pane: f32, // pane: how much of the unfiltered sky panes mirror (paneSky() in render/glsl/glass_optics.glsl.js), all of it by day
   hull: array<vec4f, 8>, notch: array<vec4f, 6>, // seen from a room the view outside is held back by this gain; the storey the camera stands on (render/exposure.js, BEYOND)
+  house: vec4f, // places of the ground floor and of the highest storey with rooms in the list of storeys, from floor to floor (core/house.js)
 }
 const REGULARIZE = 1u; const CAUSTICS = 2u; const KEEP_SKY = 4u; const SHOW = 64u; const EARLY = 128u; // Params.flags; from bit 8 on: show only 1 colour, 2 normal, 3 roughness, 4 number of the material (tests)
 

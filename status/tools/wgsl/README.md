@@ -8,8 +8,8 @@
 
 The page never translates by itself: what is not in the pack is not drawn with WebGPU (`wg.stats.missing`). So **after every change of a text of the short renderer** (`src/render/glsl/{lite,mirror,glass_shade}.glsl.js`, `taa_lite.js`, `exposure.js`, `bloom.js`, `grade.js`, sky, far view, cars) the pack has to be made anew, in the same commit:
 
-1. Open the page with `?wg=2&wgrec=1&lean=1`, walk through the views that need the changed texts and save `__STATUS.wg.layer.visit()` as JSON (`../iphone/tour.js` does it for 17 views).
-2. `node tools/wgsl/pack.mjs visit.json` (needs `glslangValidator`, `naga` and, for texts with `mediump`, `spirv-opt`). The path tracer's programs (`sky:pt:*`, `sky:photo`) stay from the old pack.
+1. Open the page with `?wg=2&wgrec=1&lean=1`, walk through the views that need the changed texts and save `__STATUS.wg.layer.visit()` as JSON (`../iphone/tour.js` does it for 17 views). Without a Mac: `node tools/wgsl/visit.mjs OUT [--views dusk,day]` does all of it with WebGPU in software and translates new texts on the spot, so that their pipelines are recorded in the same visit; it also asks for `sky:photo`, which no view needs.
+2. `node tools/wgsl/pack.mjs visit.json` (needs `glslangValidator`, `naga` and, for texts with `mediump`, `spirv-opt`). The path tracer's programs (`sky:pt:*`) stay from the old pack.
 3. `tools/wgsl/webkit.sh 27.2`, then `26.5`, then `26.0`: **one after the other**, two versions at the same time write into each other's results.
 
 What to know about the texts

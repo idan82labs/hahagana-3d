@@ -1,12 +1,11 @@
-//! Lamp maps of the ceilings: addCeiling, addLamp and uploadCeilings of src/render/mat_light.js, same bytes (test: src/core/test/ceil.mjs). What a floor emits downwards in knits, 80 x 50 m seen from below.
+//! Lamp maps of the ceilings: addCeiling, addLamp and uploadCeilings of src/render/mat_light.js, same bytes (test: src/core/test/ceil.mjs). What a floor emits downwards in knits, 80 x 50 m or more seen from below.
 use crate::{js::round, read};
 const W: usize = 512;
 const H: usize = 320;
-const TEXEL: f64 = 80.0 / W as f64;
-const X0: f64 = -4.0;
-const Y0: f64 = -4.0;
 
 pub struct Floor {
+    /// corner in the plan and size of a texel, metres
+    place: [f64; 3],
     light: Vec<[f32; 3]>,
     height: f64,
     weight: f64,
@@ -15,14 +14,15 @@ pub struct Floor {
 }
 impl Floor {
     fn new() -> Self {
-        Self { light: vec![[0.0; 3]; W * H], height: 0.0, weight: 0.0, packed: Vec::new() }
+        Self { place: [-4.0, -4.0, 80.0 / W as f64], light: vec![[0.0; 3]; W * H], height: 0.0, weight: 0.0, packed: Vec::new() }
     }
-    fn at(x: f64, y: f64) -> Option<usize> {
-        let (i, j) = (((x - X0) / TEXEL).floor(), ((y - Y0) / TEXEL).floor());
+    fn at([x0, y0, texel]: [f64; 3], x: f64, y: f64) -> Option<usize> {
+        let (i, j) = (((x - x0) / texel).floor(), ((y - y0) / texel).floor());
         (i >= 0.0 && j >= 0.0 && i < W as f64 && j < H as f64).then(|| j as usize * W + i as usize)
     }
     /// luminous faces, three.js coordinates of the floor; only those that look down count
     pub fn triangles(&mut self, corners: impl Iterator<Item = [[f64; 3]; 3]>, rgb: [f64; 3]) {
+        let texel = self.place[2];
         for [a, b, c] in corners {
             let sub = |p: [f64; 3]| [p[0] - a[0], p[1] - a[1], p[2] - a[2]];
             let (u, v) = (sub(b), sub(c));
@@ -36,14 +36,14 @@ impl Floor {
                 continue;
             }
             // stratified points on the triangle
-            let g = (area / (TEXEL * TEXEL * 0.06)).sqrt().ceil().max(1.0).min(28.0);
-            let w = area * down / (TEXEL * TEXEL) / (g * g);
+            let g = (area / (texel * texel * 0.06)).sqrt().ceil().max(1.0).min(28.0);
+            let w = area * down / (texel * texel) / (g * g);
             for k in 0..g as usize {
                 let r1 = ((k as f64 + 0.5) / g).sqrt();
                 for l in 0..g as usize {
                     let r2 = (l as f64 + 0.5) / g;
                     let on = |c: usize| a[c] + u[c] * r1 * (1.0 - r2) + v[c] * r1 * r2;
-                    if let Some(o) = Self::at(on(0), -on(2)) {
+                    if let Some(o) = Self::at(self.place, on(0), -on(2)) {
                         self.light[o].iter_mut().zip(rgb).for_each(|(s, q)| *s = (*s as f64 + q * w) as f32);
                     }
                 }
@@ -54,7 +54,8 @@ impl Floor {
     }
     /// single luminaire: rgb = downward flux / pi (knits m²), negative removes it again
     pub fn lamp(&mut self, x: f64, y: f64, h: f64, rgb: [f64; 3]) {
-        let (u, v, w) = ((x - X0) / TEXEL - 0.5, (y - Y0) / TEXEL - 0.5, 1.0 / (TEXEL * TEXEL));
+        let [x0, y0, texel] = self.place;
+        let (u, v, w) = ((x - x0) / texel - 0.5, (y - y0) / texel - 0.5, 1.0 / (texel * texel));
         let sum = rgb[0] + rgb[1] + rgb[2];
         let (a, sign) = (rgb[0].abs() + rgb[1].abs() + rgb[2].abs(), if sum > 0.0 { 1.0 } else if sum < 0.0 { -1.0 } else { 0.0 });
         for j in -1..=2 {
@@ -94,7 +95,7 @@ impl Floor {
     }
     /// light of the lamps inside a room: sum over its texels, knits m²
     pub fn room(&self, poly: &[[f64; 2]]) -> [f64; 3] {
-        let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+        let (texel, mut lo, mut hi) = (self.place[2], [f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
         for p in poly {
             (0..2).for_each(|c| (lo[c], hi[c]) = (lo[c].min(p[c]), hi[c].max(p[c])));
         }
@@ -102,12 +103,12 @@ impl Floor {
         while y < hi[1] {
             let mut x = lo[0];
             while x < hi[0] {
-                if let Some(c) = Self::at(x, y).map(|o| self.light[o]).filter(|c| c[0] > 0.0 && inside(poly, x, y)) {
-                    (0..3).for_each(|k| s[k] += c[k] as f64 * TEXEL * TEXEL);
+                if let Some(c) = Self::at(self.place, x, y).map(|o| self.light[o]).filter(|c| c[0] > 0.0 && inside(poly, x, y)) {
+                    (0..3).for_each(|k| s[k] += c[k] as f64 * texel * texel);
                 }
-                x += TEXEL;
+                x += texel;
             }
-            y += TEXEL;
+            y += texel;
         }
         s
     }
@@ -149,6 +150,13 @@ pub extern "C" fn ceil_new() -> *mut Floor {
 #[no_mangle]
 pub unsafe extern "C" fn ceil_free(f: *mut Floor) {
     drop(Box::from_raw(f))
+}
+/// corner of the map in the plan and size of a texel (metres), before anything lies in it
+/// # Safety
+/// `f` comes from `ceil_new`
+#[no_mangle]
+pub unsafe extern "C" fn ceil_place(f: *mut Floor, x: f64, y: f64, texel: f64) {
+    (*f).place = [x, y, texel];
 }
 /// index null: three corners after each other
 /// # Safety

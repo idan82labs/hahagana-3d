@@ -15,7 +15,11 @@ await test('cutaway and explode state', () => {
   assert.ok(s({ explode: .8 }).slice(0, 11).every(f => f.open)); assert.ok(!s({ explode: .8 })[11].open); assert.ok(s({ cutaway: 'nonsense' }).every(f => f.visible));
   const w = s({ cutaway: 'L05', limit: 8 }); assert.deepEqual([w[8].visible, w[9].visible, w[5].open], [true, false, false]); let l = 11, t = 0; while (l !== 2 && t < 5) { l = L.peel(l, 2, 1 / 60); t += 1 / 60; } assert.ok(t > .25 && t < .6, `${t} s`); assert.equal(L.peel(2, 11, 9), 11);
 });
-await test('stand-ins', () => { assert.deepEqual(L.standIns('L04'), ['L04', 'L03', 'L05', 'L02', 'L06']); assert.deepEqual(L.standIns('L00'), ['L00']); });
+await test('basements stay below the ground, a house without a roof storey can be opened to the top', () => {
+  const o = L.offsets(6, 1, { from: 2 }); assert.deepEqual([...o], [0, 0, 0, 5, 10, 15]); let last = L.offsets(6, 0, { from: 2 }); for (let e = .05; e <= 1; e += .05) { const q = L.offsets(6, e, { from: 2 }); assert.ok(!q[0] && !q[1] && !q[2] && q.every((v, i) => v >= last[i] - 1e-12 && (!i || v >= q[i - 1] - 1e-12))); last = q; }
+  const ids = ['B1', 'L00', 'L01'], s = L.floorState(ids, { cutaway: 'L01', roof: -1 }, []); assert.deepEqual(s.map(f => [f.visible, f.open]), [[true, false], [true, false], [true, true]]); assert.deepEqual(L.floorState(ids, { cutaway: 'B1', roof: -1 }, []).map(f => [f.visible, f.open]), [[true, true], [false, false], [false, false]]);
+});
+await test('stand-ins', () => { const F = ['L02', 'L03', 'L04', 'L05', 'L06']; assert.deepEqual(L.standIns('L04', F), ['L04', 'L03', 'L05', 'L02', 'L06']); assert.deepEqual(L.standIns('L00', F), ['L00']); assert.deepEqual(L.standIns('L04'), ['L04']); });
 await test('office shift', () => { const o = []; let k = 1; for (const l of ['L02', 'L06', 'L07', 'L08']) for (let i = 1; i <= 5; i++) o.push({ index: k++, id: `${l}-${i}`, level: l, no: String(i) }); assert.equal(L.officeShift(o, 'L06', 'L08'), 10); assert.equal(L.officeShift(o, 'L06', 'L06'), 0); assert.equal(L.officeShift([], 'L06', 'L08'), 0); });
 await test('distance to the outline', () => { const sq = [[0, 0], [10, 0], [10, 10], [0, 10]], seg = sq.map((a, i) => [a, sq[(i + 1) % 4]]); assert.equal(L.toSegments(seg, 5, 3), 3); assert.equal(L.toSegments(seg, -3, -4), 5); assert.ok(L.inPoly(sq, 5, 5) && !L.inPoly(sq, 11, 5)); });
 await test('queue: order, generators, errors, tracking', async () => {
@@ -50,11 +54,12 @@ await test('lit offices: share follows the clock, seeded, overrides', () => {
   for (const t of [19.25, 19.35, 19.58]) assert.ok(share(t) > .6 && share(t) < .7, `dusk ${share(t)}`); const lit = all.map(q => LA.lampOf({ ...q, time: 19.35 })).filter(v => v); assert.ok(lit.every(v => v >= .1)); assert.ok(lit.filter(v => v < .3).length < lit.length * .2, 'desk lamps only: a few rooms'); assert.ok(lit.filter(v => v > .7).length > lit.length * .3); assert.ok(all.some(q => { const v = LA.lampOf({ ...q, time: 21.5 }); return v > 0 && v < .5; })); assert.ok(share(11) > .9); assert.ok(share(2) < .1); assert.equal(share(19.35, { lights: 'on' }), 1); assert.equal(share(12, { lights: 'off', held: true }), 0); assert.equal(share(2, { held: true }), 1);
   for (let t = 17; t < 23.4; t += .1) for (const q of all) if (!LA.lampOf({ ...q, time: t })) assert.equal(LA.lampOf({ ...q, time: t + .1 }), 0, 'switched on again in the evening'); // whoever has gone home stays away
   for (let level = 2; level <= 10; level++) for (let no = 1; no <= 18; no++) { const q = { level, no, late: true }; assert.ok(LA.lampOf({ ...q, time: 19.45 }) > .7, 'behind a balcony the lamps burn at dusk'); assert.ok(LA.lampOf({ ...q, time: 23.4 }) === 0 || LA.rank(level, no) * .45 < .08); }
-  assert.deepEqual([[[0, 2.2], [24, 2.2], [24, 9], [0, 9]], [[0, 0], [15, 0], [15, 9], [0, 9]]].map(LA.onBalcony), [true, false]);
+  assert.deepEqual([[[0, 2.2], [24, 2.2], [24, 9], [0, 9]], [[0, 0], [15, 0], [15, 9], [0, 9]]].map(p => LA.onLine(p, [[[15.5, 2.2], [23.6, 2.2]]])), [true, false]); assert.equal(LA.onLine([[0, 2.2], [24, 2.2], [24, 9]], undefined), false);
   for (let level = 6; level <= 10; level++) { const n = [1, 2, 3, 4, 5].filter(no => LA.lampOf({ level, no, time: 19.35 }) > .05).length; assert.ok(n >= 2 && n <= 5, `${level}: ${n}`); }
 });
 await test('blue hour: rooms nobody has opened glow, without a jump, the one somebody looks at stays', () => {
   for (let t = 0; t < 24; t += 1 / 60) { const g = LA.glow(t); assert.ok(g >= 1 && g <= 2.5 && Math.abs(LA.glow(t + 1 / 60) / g - 1) < .05, `${t} ${g}`); assert.ok(Math.abs(LA.lampOf({ level: 4, no: 6, time: t, held: true }) * g - 1) < 1e-9); }
+  LA.setSunset(19.21); assert.equal(LA.glow(18.8), 1); LA.setSunset(16.7); assert.ok(LA.glow(16.95) > 2.49 && LA.glow(19.45) === 1, 'a day in winter'); LA.setSunset(19.21);
   assert.ok(LA.glow(19.45) > 2.49); for (const t of [12, 18.8, 20.6, 2]) assert.equal(LA.glow(t), 1); for (const time of [12, 19.45]) assert.ok(Math.abs(LA.lampOf({ level: 4, no: 6, time, held: true, lights: 'on' }) * LA.glow(time) - 1) < 1e-9, 'lights switched on: the opened room is as bright as at any other hour');
 });
 await test('office ids, node names, layout look-up', () => {

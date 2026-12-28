@@ -1,9 +1,8 @@
 // Lighting of the uber shader: sun, sky, baked transfer maps / irradiance volume, analytic interiors, outdoor lamp map, emission.
 // Radiance in kilonits, irradiance in kilolux. CONTRACT.md section 6.
-/** the panes of the facade stand this far (m) behind the outer line of the plan (measured: tower .150, gaskets to .164, punched windows .225): fins and frames in front of them belong to the outside */
-import { BALCONY } from './balcony.glsl.js';
+import { BALCONY } from './balcony.glsl.js'; import { HOUSE, WELLS } from './house.glsl.js';
 import { snug } from '../../core/quality.js'; // phones with little room: the maps are half as large there (mat_maps.js), layer 12 as well
-export const GLASS_LINE = .157;
+/** the glass line of STATUS, for tests; the pages take that of their house, uHouseBay.w */ export const GLASS_LINE = .157;
 /** the table of the rooms, for vertices and pixels */
 export const UBER_ROOMS = /* glsl */`
 /** per office / per level: windows, room box, bounce light, floor outline (layout in mat_light.js); four lines per row behind the materials */
@@ -36,7 +35,7 @@ vec3 fieldE3(vec4 r, vec4 g, vec4 b, vec3 n) {
 }
 `;
 
-export const UBER_LIGHT = /* glsl */`
+export const UBER_LIGHT = /* glsl */`${HOUSE}
 uniform vec4 uGlassT;              // rgb transmittance of the facade glazing (sun and sky entering the rooms), a = share of the facade that is glass
 // ---- outdoor lamp map (computed once in mat_light.js): r street lamps, g shop-front spill, b facade LED, a sky visibility next to the building mass
 uniform sampler2D uOutTex; uniform vec4 uOutXf; uniform vec3 uOutCol[3];
@@ -44,7 +43,8 @@ uniform sampler2D uOutTex; uniform vec4 uOutXf; uniform vec3 uOutCol[3];
 uniform sampler2DArray uCeil;      // emitted radiance of the ceiling luminaires seen from below, one layer per level, box-filtered mips
 uniform vec4 uCeilXf;              // uv = xz * xy + zw, texel size in uCeilTexel
 uniform float uCeilTexel;
-uniform vec4 uWallXf[7]; // places of the wall maps in layer 5 b of uMapArr, L00 to L06, the storeys above are like L06
+uniform vec4 uWallXf[12]; // places of the wall maps in layer 5 b of uMapArr, one per storey (storeys with the same plan share one), x 0: none
+uniform vec4 uHouseWell[${WELLS}]; // boxes of the stairwells
 uniform float uCeilOn[12], uLevelOpen[12]; // open: 1 = ceiling taken off (cutaway, exploded view), daylight enters from above
 #endif
 #ifdef LIGHTMAP
@@ -85,11 +85,11 @@ vec3 lampTint() { return gRoom > 0 ? od(12, gRoom).rgb : vec3(1.); }
 #ifdef INTERIOR
 void lampRoom(vec3 Ng) {
 #ifndef INSTANCED
-  if (vIds.x == 0 && vIds.z > 0 && vIds.z < 11) { vec3 q = vLoc + Ng * .12; int o = officeBehind(vec2(q.x, -q.z), uOfficeCount + vIds.z); if (o > 0) { gRoom = o; gDim = od(10, o).a; } }
+  if (vIds.x == 0 && vIds.z >= 0 && vIds.z != uHouseAt.x && vIds.z <= uHouseAt.z) { vec3 q = vLoc + Ng * .12; int o = officeBehind(vec2(q.x, -q.z), uOfficeCount + vIds.z); if (o > 0) { gRoom = o; gDim = od(10, o).a; } }
 #endif
 }
 /** level of the lamps that light this place */
-float lampLevel() { return gRoom > 0 ? (vIds.z == 0 ? uLampB.y : uLampA.x * gDim) : max(uLampA.y, vIds.z == 0 ? uLampB.y : 0.); }
+float lampLevel() { return gRoom > 0 ? (vIds.z == uHouseAt.x ? uLampB.y : uLampA.x * gDim) : max(uLampA.y, vIds.z == uHouseAt.x ? uLampB.y : 0.); }
 vec3 edgeF(vec3 a, vec3 b) { float x = dot(a, b), y = abs(x), v = (.8543985 + (.4965155 + .0145206 * y) * y) / (3.417594 + (4.1616724 + y) * y); return cross(a, b) * (x > 0. ? v : .5 * inversesqrt(max(1. - x * x, 1e-7)) - v); }
 
 
@@ -98,7 +98,7 @@ float gWide = 0.; bool gFan = false; vec3 gV, gNg, gFrom = vec3(-1.); // set by 
 /** how far the light of a ceiling lamp can come from, seen from above: the way (m) from xz along d until an opaque wall stands in it, at most far. An edge that the ray only grazes takes its part, by the width of the
  *  lobe (metres per metre). Only for what lies between the offices: these have their own box */
 float clearWay(vec2 xz, vec2 d, int lv, float far, float wide) {
-  vec4 f = uWallXf[min(lv, 6)]; if (f.x <= 0. || lv > 10) return far; float e = .35 / (f.x * MAP.x), t = 0., end = far, w = 8. * (1. - textureLod(uMapArr, vec3(xz * f.xy + f.zw, 5.), 0.).b);
+  vec4 f = uWallXf[lv]; if (f.x <= 0. || lv > uHouseAt.z) return far; float e = .35 / (f.x * MAP.x), t = 0., end = far, w = 8. * (1. - textureLod(uMapArr, vec3(xz * f.xy + f.zw, 5.), 0.).b);
   for (int i = 0; i < 18; i++) {
     t += max(w, 1.5 * e); if (t >= end) break; float v = 8. * (1. - textureLod(uMapArr, vec3((xz + d * t) * f.xy + f.zw, 5.), 0.).b); if (v < e && v <= w) return min(end, t);
     if (v < w) { float k = clamp(v / (t * wide), 0., 1.); end = min(end, mix(t, far, k * k * (3. - 2. * k))); } w = v; }
@@ -115,8 +115,8 @@ vec3 lampSheen(vec3 p, vec3 n, float rough, float H, vec4 bb, float level, bool 
     vec2 h = p.xz + g * (q.z * H); sum += textureLod(uCeil, vec3(h * uCeilXf.xy + uCeilXf.zw, level), log2(max(r / uCeilTexel, 1.))).rgb * (clamp((way - q.z * H) / r + .5, 0., 1.) * a2 / (PI * d * d) * vis * nl * q.w * softBox(h.x - bb.x, bb.z - bb.x, r) * softBox(-h.y - bb.y, bb.w - bb.y, r)); }
   return sum * max(1.15 * rough - .27, .12) / max(envBRDF(nv, rough).x, .1);
 }
-/** both staircases (building frame, x and -z, the same on every storey) have no window */
-bool inStairs(vec2 q) { return (q.x > 20.85 && q.x < 23.7 && q.y > 19.88 && q.y < 26.06) || (q.x > 45. && q.x < 51.73 && q.y > 12.71 && q.y < 15.36); }
+/** stairwells (building frame, x and -z, the same on every storey) have no window */
+bool inStairs(vec2 q) { for (int i = 0; i < ${WELLS}; i++) { vec4 b = uHouseWell[i]; if (q.x > b.x && q.x < b.z && q.y > b.y && q.y < b.w) return true; } return false; }
 /** what stands in a window when one looks out at a flat angle: up to 9 m high and some 55 m away trees and houses instead of the sky L, as in the panes (mirrorEnv in glass_shade.glsl.js), here as their mean. r = mirror direction.
  *  Their share is fitted to the integral over the GGX lobe (.03 off on average): upright faces (up = 0) see them as a band, on a level top the horizon cuts a wide lobe, and what is left of it lies higher. Without it every polished top in the lobby is light blue */
 vec3 viewOut(vec3 L, vec3 r, float up, float rough) {
@@ -329,7 +329,7 @@ vec3 outdoorReflection(vec3 p, vec3 R, float rough, float skyVis) {
     if (i >= n) break; vec4 e = uFac[i]; vec2 ab = e.zw - e.xy; float len = length(ab); ab /= len; vec2 nn = vec2(ab.y, -ab.x); float dp = dot(o - e.xy, nn), rn = -dot(d, nn);
     if (dp > .02 && rn > -w) { float t = dp / max(rn, .5 * w), r = .05 + t * w, s = dot(o + d * t - e.xy, ab), y = p.y + R.y * t, c = softBox(s, len, r) * clamp(min(uFacPar.w - y, y + .5) / r * .5 + .5, 0., 1.) * smoothstep(-w, w, rn); // a ray along the face: half of its lobe still meets the building. Below its foot (street 0, yard -1) stands the ground: a ray that goes down has met the road long before
       if (c > .003) { float lod = log2(max(max(r / uFacPar.y * MAP.x, t * spread * 1.4 / uFacPar.z * MAP.y), 1.)), /* a texel is .26 m wide and .1 m high: sharp by the width, wide lobes by the height */ e2 = min(exp2(lod) * .5 / MAP.y, .25); vec4 f = textureLod(uMapArr, vec3((u0 + clamp(s, 0., len)) / uFacPar.y, clamp(y / uFacPar.z, e2, 1. - e2), 1.), lod); vec3 wn = vec3(nn.x, 0., -nn.y);
-        vec3 glow = f.r * f.r * uFacLamp[0] * uLampA.x + f.g * f.g * uFacLamp[1] * uLampB.y + f.b * uFacLamp[2] * mix(uLampA.w, uLampA.z, clamp((y - 6.) / r * .5 + .5, 0., 1.)); // signs below, light lines above: no hard limit in y, the relief of the paving would draw it
+        vec3 glow = f.r * f.r * uFacLamp[0] * uLampA.x + f.g * f.g * uFacLamp[1] * uLampB.y + f.b * uFacLamp[2] * mix(uLampA.w, uLampA.z, clamp((y - (uHouseRise.x - .9)) / r * .5 + .5, 0., 1.)); // signs below, light lines above: no hard limit in y, the relief of the paving would draw it
         vec3 body = mix(envRadiance(reflect(R, wn), .12) * .16, (skyIrradiance(wn) + uSunE * max(dot(wn, uSunDir), 0.) * .8) * .6 * INV_PI, f.a), q = (glow + body) * c;
         if (i == hit + 1 || (zero && i == n - 1)) { F += q; cov += c; if (cov > 1.) { F /= cov; cov = 1.; } } // soft edges of two faces that share a corner add up to one
         else if (t < best) { F = q + F * (1. - c); cov = c + cov * (1. - c); } else { F += q * (1. - cov); cov += c * (1. - cov); }
@@ -408,7 +408,7 @@ vec3 shade(Surf s, vec3 V, float dist) { gRoom = vIds.x; gDim = vInst.x;
   skyBehind = max(skyIrradiance(-s.N), vec3(0.)); vec3 roomBehind = vec3(0.); float roomShare = 0.; // light on the far side of the leaf
 #endif
 #ifdef INTERIOR
-  float inside = vInside; if (inside > .004 && inside < .996) { vec3 q = vLoc + s.Ng * .1; inside = smoothstep(-.004, .004, outlineDistance(vec2(q.x, -q.z), uOfficeCount + max(vIds.z, 0)) - ${GLASS_LINE}); }
+  float inside = vInside; if (inside > .004 && inside < .996) { vec3 q = vLoc + s.Ng * .1; inside = smoothstep(-.004, .004, outlineDistance(vec2(q.x, -q.z), uOfficeCount + max(vIds.z, 0)) - uHouseBay.w); }
   bool open_ = inside < .98;
 #elif defined(LIGHTMAP)
   bool open_ = !mapped();
@@ -479,8 +479,8 @@ vec3 shade(Surf s, vec3 V, float dist) { gRoom = vIds.x; gDim = vInst.x;
     for (int i = plain < 1. ? 0 : taps; i < taps + (s.coat > .01 ? 1 : 0); i++) { bool top = i == taps; float k = 1.; vec4 q = top ? vec4(Rc, s.coatRough) : taps > 1 ? fanTap(i, s, V, Ta, k) : vec4(R, s.rough); vec3 l = outdoorReflection(vW, q.xyz, q.w, sv); if (top) Lc = l; else { Lr += l * k; ws += k; } } Lr /= max(ws, 1e-4);
     if (plain > 0.) Lr = mix(Lr, envRadiance(R, s.rough) * mix(.35, 1., sv), plain);
   #if !defined(FOLIAGE) && !defined(INSTANCED) && !defined(PURE_ENV)
-    int up = vIds.z == 11 ? 11 : -1; vec3 q0 = up < 0 ? vec3(vW.x, 0., vW.z) : vLoc; // the roof terrace has its own map
-    if (uFurnOn[up < 0 ? 12 : 11] > .5 && s.Ng.y > .8 && dist < 160. && abs(q0.y) < .3) { float far_ = 1. - smoothstep(120., 160., dist); float sh_ = 1. - .9 * far_ * floorShade(q0.xz, up, dist * uPixelAngle); E *= sh_; rtfxLamp *= sh_; vec3 dark = E * .12 * INV_PI; bool c = s.coat > .02; float k = c ? 1. : 1. - smoothstep(.54, .72, s.own.x); if (k > 0.) { float b = k * standingBlock(q0.xz, max(q0.y, 0.), c ? Rc : R, c ? s.coatRough : s.rough, up) * far_; Lr = mix(Lr, dark, b); Lc = mix(Lc, dark, b); } }
+    int up = vIds.z == uHouseAt.w ? vIds.z : -1; vec3 q0 = up < 0 ? vec3(vW.x, 0., vW.z) : vLoc; // the roof terrace has its own map
+    if (uFurnOn[up < 0 ? 12 : up] > .5 && s.Ng.y > .8 && dist < 160. && abs(q0.y) < .3) { float far_ = 1. - smoothstep(120., 160., dist); float sh_ = 1. - .9 * far_ * floorShade(q0.xz, up, dist * uPixelAngle); E *= sh_; rtfxLamp *= sh_; vec3 dark = E * .12 * INV_PI; bool c = s.coat > .02; float k = c ? 1. : 1. - smoothstep(.54, .72, s.own.x); if (k > 0.) { float b = k * standingBlock(q0.xz, max(q0.y, 0.), c ? Rc : R, c ? s.coatRough : s.rough, up) * far_; Lr = mix(Lr, dark, b); Lc = mix(Lc, dark, b); } }
   #endif
   }
   Lr *= so; Lc *= soc; float sunLit = 1.;

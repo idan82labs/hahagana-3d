@@ -18,7 +18,6 @@ import { G } from '../render/globals.js';
 import { SKY, SKY_HD } from '../render/sky.js';
 import { BRDF } from '../render/glsl/brdf.glsl.js';
 import { GLASS_FAR, TYPES } from '../render/glsl/glass_optics.glsl.js';
-import { SQUARES } from './flags.js';
 
 const one = (data, format, type, internal) => { const t = new THREE.DataTexture(data, 1, 1, format, type); if (internal) t.internalFormat = internal; t.needsUpdate = true; return t; };
 const layer = () => { const t = new THREE.DataArrayTexture(new Uint8Array(4), 1, 1, 1); t.needsUpdate = true; return t; };
@@ -34,6 +33,8 @@ export const rtUniforms = {
   uRtRoom: { value: new THREE.Vector4(0, 0, 0, -1) },     // inside of the floor the camera is on: x where to start, y first cell of the lamp table, z number of lamps, w level
   uRtLevel: { value: Array.from({ length: 12 }, () => new THREE.Vector4(0, 0, -1, 0)) }, // per level: x height of the floor (m), y 1 = ceiling taken off, z place in uRtVol | -1, w 1 = ceiling map present
   uRtGlassT: { value: new THREE.Vector3(.42, .47, .48) }, // what the glazing lets through
+  uRtFix: { value: new THREE.Vector2(1 / 512, 8) }, // plan positions of the windows in the table: number * x - y (tables.js)
+  uRtSquares: { value: new THREE.Vector4(36, 20, 720, 6) }, // squares of 2 m that know their lights, from the origin of the plan: along x, along y, all of them · storey whose baked light the others borrow (flags.js)
   uRtVol: { value: (() => { const t = new THREE.Data3DTexture(new Uint16Array(4), 1, 1, 1); t.type = THREE.HalfFloatType; t.needsUpdate = true; return t; })() }, uRtVolXf: { value: new THREE.Vector4(1, 1, 0, 0) }, uRtVolH: { value: new THREE.Vector4(0, 0, 0, 0) }, uRtVolZ: { value: Array.from({ length: 12 }, () => new THREE.Vector2()) }, // baked light (volume.js)
   uRtLm: { value: layer() }, uRtLmPar: { value: new THREE.Vector4(0, 0, -1, 0) }, uRtLmScale: { value: Array.from({ length: 8 }, () => new THREE.Vector4(1, 1, 1, 1)) }, uRtLmTint: { value: Array.from({ length: 4 }, () => new THREE.Vector3(1, 1, 1)) }, // lightmaps of one floor: x 1 = there, y first layer, z level
   // lamp maps of the material system (mat_light.js); index.js keeps the values up to date
@@ -50,7 +51,7 @@ export const RT = /* glsl */`${SKY}${SKY_HD}${GLASS_FAR}${BRDF}
 #define RT_NONE 0xffffffffu
 #define RT_STACK 28
 uniform highp usampler2D uRtTex; uniform highp sampler2DArray uRtGround; uniform highp sampler2D uRtHeight;
-uniform vec4 uRtPar, uRtGrid, uRtGroundXf, uRtGroundNear, uRtGroundPar, uRtRoom, uRtLevel[12]; uniform vec3 uRtGlassT;
+uniform vec4 uRtPar, uRtGrid, uRtGroundXf, uRtGroundNear, uRtGroundPar, uRtRoom, uRtLevel[12]; uniform vec3 uRtGlassT; uniform ivec4 uRtSquares; uniform vec2 uRtFix;
 #ifndef RT_CAP
 #define RT_CAP uRtPar.x
 #endif
@@ -177,7 +178,7 @@ vec3 rtGroundLit(vec2 q, vec2 a, vec2 b) {
 /** the ground as a height field: shortens t and returns true if the ray meets it first */
 bool rtGroundHit(vec3 ro, vec3 rd, inout float t) {
   if (uRtGroundPar.w < .5) { // the picture is still being made: a plain at the level of the street, as far as the picture will reach. Without it a ray that goes down finds the horizon of the sky, at dusk an orange sea
-    float s = (-.9 - ro.y) / min(rd.y, -1e-4); vec2 q = abs(ro.xz + rd.xz * s - vec2(38., -14.)); if (rd.y > -1e-4 || ro.y < -.9 || s > t || max(q.x, q.y) > 180.) return false; t = s; return true; }
+    float s = (-.9 - ro.y) / min(rd.y, -1e-4); vec2 q = abs((ro.xz + rd.xz * s) * uRtGroundXf.xy + uRtGroundXf.zw - .5); if (rd.y > -1e-4 || ro.y < -.9 || s > t || max(q.x, q.y) > .5) return false; t = s; return true; }
   float lo = uRtGroundPar.x - .1, hi = uRtGroundPar.y + .1; vec2 y = (vec2(hi, lo) - ro.y) / (abs(rd.y) < 1e-5 ? -1e-5 : rd.y); float a = max(min(y.x, y.y), 0.), b = min(max(y.x, y.y), t);
   vec2 inv = 1. / (rd.xz + vec2(equal(rd.xz, vec2(0.))) * 1e-9), l = ((0. - uRtGroundXf.zw) / uRtGroundXf.xy - ro.xz) * inv, h = ((1. - uRtGroundXf.zw) / uRtGroundXf.xy - ro.xz) * inv, n = min(l, h), f = max(l, h);
   a = max(a, max(n.x, n.y)); b = min(b, min(f.x, f.y)); if (a >= b) return false;
@@ -243,7 +244,7 @@ vec3 rtOutside(vec3 p, vec3 n, vec4 m) {
     float q = n.y * b + dot(a, n.xz) * sqrt(b * (1. - b)) * (1. - clamp(h * .02, 0., 1.)); q = .5 * (q + sqrt(q * q + .64 * b * b * (1. - n.y * n.y))); E = max(E - skyIrradiance(vec3(0., 1., 0.)) * q * .75, E * .1) * (v / (1. - .75 * b));
     a *= 2. * smoothstep(.01, .05, b); o = vec3(rtSide(n, s, .06), rtSide(n, a, 1.4), rtSide(n, a * .45, .28)); }
   E += rtPaving(m) * (PI * low);
-  if (uLampA.z > .01 && p.y > uRtLevel[1].x - .1) { int l = 1; for (int i = 2; i < 11; i++) if (p.y > uRtLevel[i].x - .1) l = i; E += balconyLight(vec3(p.x, p.y - uRtLevel[l].x, p.z), l, n) * uLampA.z; }
+  if (uLampA.z > .01 && p.y > uRtLevel[uHouseAt.y].x - .1) { int l = uHouseAt.y; for (int i = 1; i < 12; i++) if (i <= uHouseAt.z && p.y > uRtLevel[i].x - .1) l = i; E += balconyLight(vec3(p.x, p.y - uRtLevel[l].x, p.z), l, n) * uLampA.z; }
   return E + uOutCol[0] * (m.r * uLampB.x * exp(-h * .12) * o.r) + uOutCol[1] * (m.g * uLampB.y * exp(-h * .3) * o.g) + uOutCol[2] * (m.b * uLampA.z * exp(-h * .15) * o.b);
 }
 /** what a surface outside mirrors: sky, or lit paving below the horizon */
@@ -260,7 +261,7 @@ vec3 rtLightmap(vec2 uv, int v, vec3 dim) {
 #endif
 /** how bright a group of lamps is now; dimmed screens turn to a warmer white */
 vec3 rtLampNow(int c) { return c < 4 ? vec3(uLampA[c]) : uLampB[c - 4] * (c == 6 ? mix(vec3(1.32, .93, .6), vec3(1.), saturate(uLampB.z * 1.34 - .34)) : vec3(1.)); }
-vec3 rtDimOf(uvec4 A, uvec4 B, int office, int level) { return vec3(uvec3(B.w, B.w >> 10u, B.w >> 20u) & 1023u) * ((office > 0 ? (level == 0 ? uLampB.y : uLampA.x * unpackHalf2x16(A.y).y) : level == 0 ? max(uLampA.y, uLampB.y) : uLampA.y) / 511.5); } // A, B: row of the office or floor in the table
+vec3 rtDimOf(uvec4 A, uvec4 B, int office, int level) { return vec3(uvec3(B.w, B.w >> 10u, B.w >> 20u) & 1023u) * ((office > 0 ? (level == uHouseAt.x ? uLampB.y : uLampA.x * unpackHalf2x16(A.y).y) : level == uHouseAt.x ? max(uLampA.y, uLampB.y) : uLampA.y) / 511.5); } // A, B: row of the office or floor in the table
 float rtDay = 1.; // share of the daylight of the probes that a thing in a furnished room gets: they were baked without furniture, see INSTANCED in uber_vertex.glsl.js
 #ifndef RT_NO_VOLUME
 /** baked light volume of a floor (uRtLevel[level].z >= 0) at q, metres above the floor, for a surface that looks along n */
@@ -269,13 +270,13 @@ vec3 rtVolume(vec3 q, vec3 n, int level, vec3 dim) {
   return max(vec3(dot(m, textureLod(uRtVol, c, 0.)), dot(m, textureLod(uRtVol, c + vec3(0., 0., .25), 0.)), dot(m, textureLod(uRtVol, c + vec3(0., 0., .5), 0.))) * rtDay + a.rgb * (dim * max(1. + a.a / max(luma(a.rgb), 1e-7) * n.y, .15)), 0.); // a.a: volume.js; .15: the ceiling above a lamp is not black
 }
 #endif
-/** what one sees through a facade pane at p, n towards the eye: floor, ceiling or back wall of a room 6 m deep in the light that this floor has now. a 0: its light is not known. Floors without a volume borrow the one of L06 */
+/** what one sees through a facade pane at p, n towards the eye: floor, ceiling or back wall of a room 6 m deep in the light that this floor has now. a 0: its light is not known. Floors without a volume borrow one (uRtSquares.w) */
 vec4 rtBehind(vec3 p, vec3 n, vec3 rd) {
   #ifndef RT_NO_VOLUME
-  int l = 0; for (int i = 1; i < 11; i++) if (p.y > uRtLevel[i].x - .1) l = i; int v = uRtLevel[l].z >= 0. ? l : 6; if (uRtLevel[v].z < 0.) return vec4(0.);
-  float y = p.y - uRtLevel[l].x, H = l == 0 ? 5.5 : 2.96; if (y > H) return vec4(0., 0., 0., 1.); // the void above a ceiling
+  int l = 0; for (int i = 1; i < 12; i++) if (i <= uHouseAt.z && p.y > uRtLevel[i].x - .1) l = i; int v = uRtLevel[l].z >= 0. ? l : uRtSquares.w; bool shop = l == uHouseAt.x; if (uRtLevel[v].z < 0.) return vec4(0.);
+  float y = p.y - uRtLevel[l].x, H = shop ? uHouseRise.x - 1.4 : uHouseBay.z + .01; if (y > H) return vec4(0., 0., 0., 1.); // the void above a ceiling
   float s = min(6. / max(-dot(rd, n), .05), 9.), t = (rd.y > 0. ? H - y : y) / max(abs(rd.y), 1e-4), a = .5; vec3 m = n; if (t < s) { s = max(t, .3); m = vec3(0., rd.y > 0. ? -1. : 1., 0.); a = rd.y > 0. ? .75 : .3; }
-  vec3 q = p + rd * s; q.y = clamp(q.y - uRtLevel[l].x, .05, H); return vec4(rtVolume(q + m * uRtVolH.w, m, v, vec3(l == 0 ? max(uLampA.y, uLampB.y) : uLampA.x)) * (a * (l == 0 ? .55 : .42) * INV_PI), 1.); // .55, .42: furnished, not all of them lit, measured against the drawn rooms
+  vec3 q = p + rd * s; q.y = clamp(q.y - uRtLevel[l].x, .05, H); return vec4(rtVolume(q + m * uRtVolH.w, m, v, vec3(shop ? max(uLampA.y, uLampB.y) : uLampA.x)) * (a * (shop ? .55 : .42) * INV_PI), 1.); // .55, .42: furnished, not all of them lit, measured against the drawn rooms
   #else
   return vec4(0.);
   #endif
@@ -298,7 +299,7 @@ vec3 rtInside(vec3 p, vec3 n, int office, int level, vec2 lm, out vec3 dim, out 
   E += b.rgb * (uintBitsToFloat(B.x) / max(max3(b.rgb), 1e-6)) * dim * (.55 + .45 * n.y);
   for (uint i = 0u; i < 4u; i++) {
     if (i >= (B.y & 255u)) break; uvec4 W; if ((i & 1u) == 0u) { rtRead((B.y >> 8u) + (i >> 1u), int(uRtPar.y), X, Y); W = X; } else W = Y;
-    vec2 u = rtFix(W.x) / 512. - 8., v = rtFix(W.y) / 512. - 8., s = rtFix(W.z) / 4096.; vec3 P = vec3(u.x, s.x, -u.y) - p, Q = vec3(v.x, s.x, -v.y) - p, d = normalize(Q - P), wn = vec3(-d.z, 0., d.x), up = vec3(0., s.y - s.x, 0.); if (dot(P, wn) < .02) continue; // wn: outwards
+    vec2 u = rtFix(W.x) * uRtFix.x - uRtFix.y, v = rtFix(W.y) * uRtFix.x - uRtFix.y, s = rtFix(W.z) / 4096.; vec3 P = vec3(u.x, s.x, -u.y) - p, Q = vec3(v.x, s.x, -v.y) - p, d = normalize(Q - P), wn = vec3(-d.z, 0., d.x), up = vec3(0., s.y - s.x, 0.); if (dot(P, wn) < .02) continue; // wn: outwards
     vec3 a0 = normalize(P), b0 = normalize(Q), b1 = normalize(Q + up), a1 = normalize(P + up), F = rtEdge(a0, b0) + rtEdge(b0, b1) + rtEdge(b1, a1) + rtEdge(a1, a0); if (dot(F, wn) < 0.) F = -F; float f = length(F);
     vec4 w = vec4(max(wn.x, 0.), max(-wn.z, 0.), max(-wn.x, 0.), max(wn.z, 0.)); w *= w; w /= max(w.x + w.y + w.z + w.w, 1e-4); vec3 sky = uSkyLow[0] * w.x + uSkyLow[1] * w.y + uSkyLow[2] * w.z + uSkyLow[3] * w.w;
     E += uRtGlassT * mix(ground, sky, clamp(n.y * .8 + .5, 0., 1.)) * (unpackHalf2x16(W.w).x * PI * max(f * f + dot(F, n), 0.) / (f + 1.));
@@ -309,12 +310,12 @@ vec3 rtInside(vec3 p, vec3 n, int office, int level, vec2 lm, out vec3 dim, out 
 /** lamps of an office (0: of the common areas) of a level: dimmer times colour, the dim of rtInside() alone */
 vec3 rtDim(int office, int level) { uvec4 A, B; rtRead(uint(office > 0 ? office : uOfficeCount + level), int(uRtPar.y), A, B); return rtDimOf(A, B, office, level); }
 
-// ---- lights of the floor the camera is on, term by term as in engine/crates/rt-wasm/src/lights.rs: ${SQUARES[0] * SQUARES[1]} squares of 2 m that know which lights matter there, then the lights
+// ---- lights of the floor the camera is on, term by term as in engine/crates/rt-wasm/src/lights.rs: squares of 2 m that know which lights matter there, then the lights
 int rtLampCount() { return int(uRtRoom.z); }
 /** shape: 0 rectangle, 1 disc, 2 sphere (radius h.x), 3 tube (half length h.x, radius h.y). p middle (world), n where it shines, u direction of h.x, L radiance as it is now (knits), beam exponent (1 = even), side: glowing strips along it, lid: way to the front of its housing as the rays know it */
 struct RtLight { vec3 p, n, u, L; vec2 h; float beam, side, lid; int shape; };
 void rtLight(int i, out RtLight l) {
-  uvec4 A, B; rtRead(uint(uRtRoom.y) + ${SQUARES[0] * SQUARES[1]}u + uint(i), 0, A, B); vec2 q = vec2(A.w & 65535u, A.w >> 16u) / 32767.5 - 1., g = unpackHalf2x16(B.y), c = unpackHalf2x16(B.z); float z = 1. - abs(q.x) - abs(q.y), t = max(-z, 0.);
+  uvec4 A, B; rtRead(uint(uRtRoom.y) + uint(uRtSquares.z) + uint(i), 0, A, B); vec2 q = vec2(A.w & 65535u, A.w >> 16u) / 32767.5 - 1., g = unpackHalf2x16(B.y), c = unpackHalf2x16(B.z); float z = 1. - abs(q.x) - abs(q.y), t = max(-z, 0.);
   vec3 n = normalize(vec3(q.x + (q.x < 0. ? t : -t), q.y + (q.y < 0. ? t : -t), z)); float s = n.z < 0. ? -1. : 1., a = -1. / (s + n.z), b = n.x * n.y * a, w = float(B.x & 4095u) * (2. * PI / 4096.); int k = int(B.w >> 18u & 7u);
   l.p = uintBitsToFloat(A.xyz) + vec3(0., uRtLevel[int(uRtRoom.w)].x, 0.); l.n = n; l.u = vec3(1. + s * n.x * n.x * a, s * b, -s * n.x) * cos(w) + vec3(b, s + n.y * n.y * a, -n.y) * sin(w);
   l.h = vec2(unpackHalf2x16(B.x).y, g.x); l.beam = g.y; l.side = float(B.x >> 12u & 15u) / 30.; l.shape = int(B.w >> 16u & 3u); l.lid = float(B.w >> 21u & 63u) * .001; l.L = vec3(c, unpackHalf2x16(B.w).x) * rtLampNow(k);
@@ -340,13 +341,13 @@ vec3 rtLightPoint(RtLight l, vec2 xi) {
 }
 
 uint rtSqAt = RT_NONE; uvec4 rtSqA, rtSqB, rtSqC; bool rtSqMore = false; // the square that was read last: 8 lights, the sum of all others, 8 more lights
-void rtSquare(vec3 q) { ivec2 s = clamp(ivec2(floor(vec2(q.x, -q.z) * .5)), ivec2(0), ivec2(${SQUARES[0]}, ${SQUARES[1]}) - 1); uint c = uint(uRtRoom.y) + uint(s.y * ${SQUARES[0]} + s.x); if (c != rtSqAt) { rtRead(c, 0, rtSqA, rtSqB); rtSqAt = c; rtSqMore = false; } }
+void rtSquare(vec3 q) { ivec2 s = clamp(ivec2(floor(vec2(q.x, -q.z) * .5)), ivec2(0), uRtSquares.xy - 1); uint c = uint(uRtRoom.y) + uint(s.y * uRtSquares.x + s.x); if (c != rtSqAt) { rtRead(c, 0, rtSqA, rtSqB); rtSqAt = c; rtSqMore = false; } }
 void rtSquareMore() { if (!rtSqMore) { rtSqC = texelFetch(uRtTex, ivec2(int(rtSqAt & 1023u) * 2, int(rtSqAt >> 10u & 1023u) + int(uRtPar.y)), 0); rtSqMore = true; } }
 /** the 16 lights that give most to the surroundings of q, strongest first, walls and furniture considered: k = 0 .. 15, -1 = no more */
 int rtLightNear(vec3 q, int k) { if (uRtRoom.z < 1. || k > 15) return -1; rtSquare(q); uint w; if (k < 8) w = rtSqA[k >> 1]; else { rtSquareMore(); w = rtSqC[(k - 8) >> 1]; } return int(w >> uint((k & 1) << 4) & 65535u) - 1; }
 /** one of all lights of the floor, drawn by its power with the random number r; pdf = its probability. -1 if it is one of the 16 of the square that was asked for last: they are not to be counted twice */
 int rtLightFar(float r, out float pdf) {
-  int n = rtLampCount(); pdf = 1.; if (n < 1) return -1; float x = r * float(n); int i = min(int(x), n - 1); uint c = uint(uRtRoom.y) + ${SQUARES[0] * SQUARES[1]}u + uint(i); uvec4 A = texelFetch(uRtTex, ivec2(int(c & 1023u) * 2, int(c >> 10u & 1023u) + int(uRtPar.y)), 0);
+  int n = rtLampCount(); pdf = 1.; if (n < 1) return -1; float x = r * float(n); int i = min(int(x), n - 1); uint c = uint(uRtRoom.y) + uint(uRtSquares.z) + uint(i); uvec4 A = texelFetch(uRtTex, ivec2(int(c & 1023u) * 2, int(c >> 10u & 1023u) + int(uRtPar.y)), 0);
   bool own = (x - float(i)) * 65535. < float(A.x & 65535u); pdf = uintBitsToFloat(own ? A.y : A.z); if (!own) i = int(A.x >> 16u); if (rtSqAt == RT_NONE) return i; rtSquareMore();
   uvec4 w = uvec4(i + 1); return any(equal(rtSqA & 65535u, w)) || any(equal(rtSqA >> 16u, w)) || any(equal(rtSqC & 65535u, w)) || any(equal(rtSqC >> 16u, w)) ? -1 : i;
 }
@@ -421,14 +422,14 @@ float rtAlike(RtHit h, vec3 v, vec3 d, float way) {
 #ifndef RT_NO_VOLUME
 /** The other floors have no stairs in the hierarchy: a ray that starts inside of the floor the camera is on and leaves its height through a stairwell would go on to the sky. How far it is to there, RT_FAR = the ray does not get there. After rtTrace(), t = its way; upwards not where the ceiling is taken off */
 float rtExit(vec3 ro, vec3 rd, float t) {
-  int l = int(uRtRoom.w); if (l < 0 || l > 10 || uRtLevel[l].z < 0. || (rd.y > 0. && uRtLevel[l].y > .5)) return RT_FAR;
-  float e = max(((rd.y > 0. ? uRtLevel[l + 1].x : uRtLevel[l].x - .05) - ro.y) / (abs(rd.y) < 1e-5 ? 1e-5 : rd.y), 0.); return e < min(t, rtPane) ? e : RT_FAR; }
+  int l = int(uRtRoom.w); if (l < 0 || l > uHouseAt.z || uRtLevel[l].z < 0. || (rd.y > 0. && uRtLevel[l].y > .5)) return RT_FAR;
+  float e = max(((rd.y > 0. ? (l < 11 ? uRtLevel[l + 1].x : 1e5) : uRtLevel[l].x - .05) - ro.y) / (abs(rd.y) < 1e-5 ? 1e-5 : rd.y), 0.); return e < min(t, rtPane) ? e : RT_FAR; }
 /** what comes from there (radiance): the mean of all that a surface in the opening would get which looks along the ray */
 vec3 rtBeyond(vec3 p, vec3 rd) { int l = int(uRtRoom.w); rtDay = 1.; return rtVolume(vec3(p.x, p.y - uRtLevel[l].x, p.z), rd, l, rtDim(0, l)) * INV_PI; }
 #endif
 vec3 rtReflect(vec3 ro, vec3 rd, out float dist) {
   RtHit h; vec3 L; if (rtTrace(ro, rd, 900., h)) { dist = h.t; L = rtShade(h, ro, rd); } else { dist = RT_FAR; L = skyRadianceHD(rd); }
-  return rtPane < dist ? L * (ro.y < 6.9 ? ${vec(TYPES.retail.t0)} : ${vec(TYPES.facade.t0)}) : L;
+  return rtPane < dist ? L * (ro.y < uHouseRise.x ? ${vec(TYPES.retail.t0)} : ${vec(TYPES.facade.t0)}) : L;
 }
 #endif
 `;

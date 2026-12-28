@@ -7,7 +7,7 @@ const soft = (v, m) => m + .5 * (v - m + Math.hypot(v - m, W)), unsoft = (V, m) 
 
 /** env: {top() volume height, margin() clearance to the façades, terrain(x,y) far ground or null, exact: a camera taken over may lie below the ground (overlay tests)} */
 export function createOrbit({ world, rig, env }) {
-  const s = { x: Spr(35), y: Spr(13), z: Spr(20), az: Spr(1), el: Spr(-.2), ld: Spr(Math.log(110)), fov: Spr(50) }, keys = Object.keys(s), sol = { eye: [0, 0, 0], el: 0, d: 1 };
+  const s = { x: Spr(world.home[0]), y: Spr(world.home[1]), z: Spr(world.midZ), az: Spr(1), el: Spr(-.2), ld: Spr(Math.log(110)), fov: Spr(50) }, keys = Object.keys(s), sol = { eye: [0, 0, 0], el: 0, d: 1 };
   let T = .3, mNow = 2.5, cNow = 1.1, rNow = 1, wish = -.2, grab = null, rate = Spr(0), slow = 0;
   const G = () => ({ x: s.x.g, y: s.y.g, z: s.z.g, az: s.az.g, el: s.el.g, ld: s.ld.g }), X = () => ({ x: s.x.x, y: s.y.x, z: s.z.x, az: s.az.x, el: s.el.x, ld: s.ld.x });
   const eyeAt = (q, el, d, out = []) => { const c = Math.cos(el) * d; out[0] = q.x - Math.cos(q.az) * c; out[1] = q.y - Math.sin(q.az) * c; out[2] = q.z - Math.sin(el) * d; return out; };

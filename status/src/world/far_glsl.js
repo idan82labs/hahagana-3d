@@ -28,22 +28,24 @@ vec4 farPosition(vec3 p) {
 }
 `;
 
+/** towns whose light stands over the horizon: far.js, uFarTown */ export const TOWNS = 4;
 export const FAR_LIGHT = /* glsl */`${FAR_SHADOW}
+uniform vec4 uFarAt; // plan metres: middle of the table of sunrise and sunset, middle of the map of street lamps
 uniform sampler2D uSunVis; uniform vec4 uFarT; // x hour of the day, y 1 = the light source is the sun, z share of lit homes, w street lamps
 uniform vec3 uFarSun; // sunlight in the open country (kilolux), not cut by the skyline of the building
 float ridgeSun(vec3 p) { // the sun rises and sets behind the hills at a different minute for every place
   if (uFarT.y < .5) return 1.;
-  vec2 q = vec2(p.x - 35., -p.z - 14.) / 24000. + .5; vec2 t = texture(uSunVis, q).rg * 24.;
+  vec2 q = (vec2(p.x, -p.z) - uFarAt.xy) / 24000. + .5; vec2 t = texture(uSunVis, q).rg * 24.;
   return smoothstep(t.x - .012, t.x + .035, uFarT.x) * (1. - smoothstep(t.y - .035, t.y + .012, uFarT.x));
 }
 uniform sampler2D uLampMap; uniform float uHaze;
 vec3 streetLight(vec3 p) { // kilolux from the street lamps at the foot of p; beyond the map only the glow of the town
-  vec2 q = (vec2(p.x, -p.z) - vec2(40., 17.5)) / 4096.; float in_ = 1. - smoothstep(.47, .5, max(abs(q.x), abs(q.y))); vec2 e = texture(uLampMap, q + .5).rg; e *= e * .080 * in_; return uFarT.w * (vec3(1., .54, .19) * e.x * 1.35 + vec3(1., .82, .60) * e.y + vec3(.00045, .00036, .00024));
+  vec2 q = (vec2(p.x, -p.z) - uFarAt.zw) / 4096.; float in_ = 1. - smoothstep(.47, .5, max(abs(q.x), abs(q.y))); vec2 e = texture(uLampMap, q + .5).rg; e *= e * .080 * in_; return uFarT.w * (vec3(1., .54, .19) * e.x * 1.35 + vec3(1., .82, .60) * e.y + vec3(.00045, .00036, .00024));
 }
-/** light of the towns in the haze, brightest towards Haifa, the refineries and the Krayot; d = unit direction */
-uniform vec3 uGlow;
+/** light of the towns in the haze, brightest towards each of them; d = unit direction */
+uniform vec3 uGlow; uniform vec4 uFarTown[${TOWNS}]; // direction (x, z), how bright, how narrow
 vec3 townGlow(vec3 d) {
-  vec2 a = d.xz / max(length(d.xz), 1e-4); float e = max(d.y, 0.), s = .40 + .75 * exp(5. * (dot(a, vec2(-.673, -.740)) - 1.)) + .35 * exp(8. * (dot(a, vec2(-.040, -.999)) - 1.)) + .55 * exp(5. * (dot(a, vec2(-.955, .297)) - 1.)) + .30 * exp(4. * (dot(a, vec2(.040, .999)) - 1.));
+  vec2 a = d.xz / max(length(d.xz), 1e-4); float e = max(d.y, 0.), s = .40; for (int i = 0; i < ${TOWNS}; i++) s += uFarTown[i].z * exp(uFarTown[i].w * (dot(a, uFarTown[i].xy) - 1.));
   return uGlow * s * (.72 * exp(-e / .045) + .28 * exp(-e / .16) * vec3(.80, .92, 1.15));
 }
 /** haze of a warm day over the bay: the air of the sky module, taken 'uHaze' times as thick in the distance; by day the hills 1 to 10 km away stand behind a bluer veil than the grey air at the horizon (measured on the drone panoramas) */
@@ -93,7 +95,7 @@ void main() {
     if (f > 0.) for (int j = 0; j < 9; j++) { vec2 i = i0 + vec2(j % 3 - 1, j / 3 - 1); vec3 r = hash33(vec3(i, 3.)); if (fract(r.z * 7.31) > wood * 1.15) continue; vec2 e = i + .5 + (r.xy - .5) * .8 - g; float l = dot(e, e) / (.50 + .75 * r.z); if (l < best) { best = l; dv = e; id = r.z; } }
     vec3 cn = normalize(vec3(-dv.x * 1.5, 1., dv.y * 1.5)); float crown = smoothstep(.60, .30, best); vec3 open_ = mix(c.rgb * 1.5 + vec3(.014, .008, 0.), c.rgb * .66, smoothstep(.55, .95, wood)), tree_ = c.rgb * mix(.62, 1., wood) * (.84 + .36 * id); c.rgb = mix(c.rgb, mix(open_, tree_, crown), f * smoothstep(.02, .25, wood));
     if (f < 1.) { // farther away one looks at the slopes from the side: rows of crowns as they are seen from the building, fixed in the direction and height angle from there, never finer than three pixels
-      vec2 e = vW.xz - vec2(35., -14.); float D = length(e), lv = log2(max(6.5 / D, 3.2 * uPixelAngle) * 1024.), l0 = floor(lv), t = smoothstep(.2, .8, lv - l0), w = wood * (1. - f) * smoothstep(12000., 7000., d);
+      vec2 e = vW.xz - vec2(uFarAt.x, -uFarAt.y); float D = length(e), lv = log2(max(6.5 / D, 3.2 * uPixelAngle) * 1024.), l0 = floor(lv), t = smoothstep(.2, .8, lv - l0), w = wood * (1. - f) * smoothstep(12000., 7000., d);
       vec2 a = vec2(atan(e.y, e.x), (vW.y - 30.) / D); vec3 ez = vec3(-e.x, 0., -e.y) / D, L = normalize(uSunDir * step(0., uSunDir.y) * sun * 1.2 + vec3(0., 1., 0.)); L = vec3(dot(L, vec3(ez.z, 0., -ez.x)), L.y, dot(L, ez));
       float c0 = exp2(l0) / 1024., k = t < 1. ? canopy(a, c0, l0, L) : 1.; if (t > 0.) k = mix(k, canopy(a, c0 * 2., l0 + 1., L), t); c.rgb *= mix(vec3(1.), vec3(.90, .99, 1.12) * k, w); }
     n = normalize(mix(n, normalize(n + (cn - vec3(0., 1., 0.)) * .7), wood * f * crown)); ao = mix(1., mix(.84, mix(.62, 1., crown), f), wood);

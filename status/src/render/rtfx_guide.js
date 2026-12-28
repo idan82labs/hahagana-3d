@@ -1,6 +1,6 @@
 // Where the daylight of a room comes from: the windows around the camera, and the spots on floor, walls and furniture that the sun reaches through them. The final gather (rtfx.js) aims at the windows and connects to the spots like to lamps,
 // instead of waiting until a ray gets there by chance. Light from elsewhere is found as before; nothing is lost and nothing counts twice (glsl/rtfx_gather.glsl.js, GUIDE). Rays: the Rust engine on the processor (rt.pick, rt.occluded).
-import * as THREE from 'three';
+import * as THREE from 'three'; import { houseOf } from '../core/house.js';
 
 const WIN = 8, SPOT = 64, PIECE = 2.8, LOOK = { medium: 8, high: 16, ultra: 24 }; // windows and sun spots the shader knows, longest piece of a curtain wall that is judged as one (m), spots a pixel looks at in a frame
 
@@ -12,7 +12,7 @@ export function createGuide(ctx) {
 
   /** the glazing of a storey in pieces: curtain walls every few metres, windows one by one */
   function cut(l) {
-    const F = light()?.plans?.[l]?.facade || [], L = ctx.levels.levels[l], top = L.h > 5 ? Math.min(L.h - .75, 6.2) : ctx.levels.ceiling || 2.95; pieces = [];
+    const F = light()?.plans?.[l]?.facade || [], top = Math.min(houseOf(ctx).levels[l]?.clear ?? 2.95, 6.2); pieces = [];
     for (const f of F) {
       if (f.screen) continue; const len = Math.hypot(f.b[0] - f.a[0], f.b[1] - f.a[1]), d = [(f.b[0] - f.a[0]) / len, (f.b[1] - f.a[1]) / len], p = s => [f.a[0] + d[0] * s, -(f.a[1] + d[1] * s)], n = Math.max(1, Math.round(len / PIECE));
       const parts = f.windows?.length ? f.windows.map(w => [w.s0, w.s1, Math.max(0, w.sill), Math.min(w.head, top)]) : Array.from({ length: n }, (_, i) => [len * i / n, len * (i + 1) / n, .05, Math.min(f.top ?? top, top)]);

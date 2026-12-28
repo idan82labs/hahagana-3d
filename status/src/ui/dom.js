@@ -17,8 +17,9 @@ const make = ns => (sel, props, ...kids) => {
   return fill(el, props, kids);
 };
 export const h = make(null), s = make(NS);
-/** what this device remembers; storage can be blocked (embedded page, private window) */
-export const mem = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* blocked */ } } };
+/** what this device remembers about this building (its names: index.html, __HOUSE.key); storage can be blocked (embedded page, private window) */
+const key = k => globalThis.__HOUSE?.key?.(k) ?? `status.${k}`;
+export const mem = { get: k => { try { return localStorage.getItem(key(k)); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(key(k), v); } catch { /* blocked */ } } };
 
 /** list where one element is in the tab order and the arrow keys move between them; `rtl()` flips left/right */
 export function roving(root, selector, { rtl = () => document.documentElement.dir === 'rtl', loop = true, onmove } = {}) {

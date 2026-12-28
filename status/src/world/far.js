@@ -1,5 +1,6 @@
 // Far view: everything between the hero ground (about 150 m) and the horizon – terrain, city, trees, water, lamps – plus its picture in the mirrors of the façade.
-// Data: assets/far/far.bin.gz (pipeline/site/far_build.py) and KTX2 ground pictures. Frame: B metres, converted to three.js axes here.
+// Data: assets/far/far.bin.gz (pipeline/site/far_build.py) and KTX2 ground pictures. Frame: B metres, converted to three.js axes here. A building has this only when `far` stands in data/site/manifest.json:
+//   { centre: [x, y] middle of everything, map: [x, y] middle of the ground heights and of the map of street lamps, eye: [x, y, z] from where the mirrors see it, glow: [[x, y, how bright, how narrow]] directions of the towns over the horizon }
 // create(ctx) -> { group, update, resize, dispose, ready, horizon(bearing), pano() }
 import * as THREE from 'three';
 import { G, LAYER } from '../render/globals.js';
@@ -11,7 +12,7 @@ import { createFarShadow } from './far_shadow.js';
 import { carry, carryPicture } from '../render/card.js';
 import { free } from '../core/unpack.js';
 import * as S from './far_glsl.js';
-import { held } from '../render/exposure.js'; import { shown } from '../render/direct.js'; import { direct, lightest, tight } from '../core/quality.js';
+import { houseOf } from '../core/house.js'; import { held } from '../render/exposure.js'; import { shown } from '../render/direct.js'; import { direct, lightest, tight } from '../core/quality.js';
 
 const TYPE = { f4: Float32Array, u4: Uint32Array, u2: Uint16Array, i2: Int16Array, u1: Uint8Array, i1: Int8Array }, DIR = 'assets/far/';
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -27,6 +28,7 @@ const GLOW = [.75, 4.0e-4];                                   // town glow at th
 const homes = (t, dark) => dark * (t < 5 ? .06 : t < 7 ? .22 : t < 12 ? .3 : t < 21 ? .42 : t < 23 ? .42 - .12 * (t - 21) : .18 - .09 * (t - 23));
 
 export async function create(ctx) {
+  const about = (await ctx.assets.jsonOpt('data/site/manifest.json', null))?.far; if (!about) return null; const { extent, crown, toPlan } = houseOf(ctx), [CX, CY] = about.centre || extent.c, [MX, MY] = about.map || [CX, CY], eyeAt = about.eye || [CX, CY, crown / 2];
   const { assets, renderer, params } = ctx, q = ctx.quality?.once || ctx.quality || { far: 1 }, group = new THREE.Group(); group.name = 'far'; group.matrixAutoUpdate = false;
   const SKY = await import('../render/sky.js').then(m => m.SKY, () => S.SKY_FALLBACK), D = await load(assets, q.lean), M = D.meta, disposables = [];
   const tex = (n, srgb) => assets.tex(`${DIR}${n}.ktx2`, { srgb, repeat: false, aniso: q.far < .75 ? 4 : q.far < 1 ? 8 : 12 }), blank = new THREE.DataTexture(new Uint8Array([0, 255, 0, 255]), 1, 1); blank.needsUpdate = true;
@@ -35,8 +37,8 @@ export async function create(ctx) {
   let vis = blank; if (D.sunvis) { const n = Math.round(Math.sqrt(D.sunvis.length / 2)); vis = new THREE.DataTexture(D.sunvis, n, n, THREE.RGFormat, THREE.HalfFloatType); vis.minFilter = vis.magFilter = THREE.LinearFilter; vis.needsUpdate = true; }
 
   const lampTex = new THREE.DataTexture(D.lampmap || new Uint8Array(2), D.lampmap ? 1024 : 1, D.lampmap ? 1024 : 1, THREE.RGFormat); lampTex.minFilter = THREE.LinearMipmapLinearFilter; lampTex.magFilter = THREE.LinearFilter; lampTex.generateMipmaps = true; lampTex.needsUpdate = true; disposables.push(lampTex);
-  const shade = createFarShadow(renderer, { size: q.lean ? 1024 : q.far < 1 ? 2048 : 3072, cards: { value: T[4] } });
-  const U = { ...G, ...shade.uniforms, uLampMap: { value: lampTex }, uHaze: { value: 1.7 }, uGlow: { value: new THREE.Vector3() }, uWin: { value: 1 }, uPano: { value: new THREE.Vector4() }, uFarEye: { value: new THREE.Vector3(35, 24, -13) }, uSunVis: { value: vis }, uFarT: { value: new THREE.Vector4(12, 1, 0, 0) }, uFarSun: { value: new THREE.Vector3() }, uG0: { value: T[0] }, uG1: { value: T[1] }, uG2: { value: T[2] }, uG3: { value: T[3] },
+  const shade = createFarShadow(renderer, { centre: [CX, -CY], size: q.lean ? 1024 : q.far < 1 ? 2048 : 3072, cards: { value: T[4] } });
+  const U = { ...G, ...shade.uniforms, uLampMap: { value: lampTex }, uHaze: { value: 1.7 }, uGlow: { value: new THREE.Vector3() }, uWin: { value: 1 }, uPano: { value: new THREE.Vector4() }, uFarEye: { value: new THREE.Vector3(eyeAt[0], eyeAt[2], -eyeAt[1]) }, uFarAt: { value: new THREE.Vector4(CX, CY, MX, MY) }, uFarTown: { value: Array.from({ length: S.TOWNS }, (_, i) => { const [x, y, k, w] = about.glow?.[i] || [1, 0, 0, 1]; return new THREE.Vector4(x, -y, k, w); }) }, uSunVis: { value: vis }, uFarT: { value: new THREE.Vector4(12, 1, 0, 0) }, uFarSun: { value: new THREE.Vector3() }, uG0: { value: T[0] }, uG1: { value: T[1] }, uG2: { value: T[2] }, uG3: { value: T[3] },
     uGC: { value: new THREE.Vector2(...M.ground[0]) }, uGH: { value: new THREE.Vector4(...M.ground[1]) }, uGS: { value: new THREE.Vector4(...M.scale) }, uFac: { value: fac }, uCardA: { value: T[4] }, uCardN: { value: T[5] }, uCut: { value: 0 }, uLod: { value: 1 }, uSize: { value: 1.45 }, uMove: { value: 1 } };
   const PU = { ...U, uPane: { value: new THREE.Vector4(1, 1, 1, 1) } /* no pane before it */, uPano: { value: new THREE.Vector4(1, 0, 2 / (PANO.t1 - PANO.t0), 0) }, uCut: { value: .4 }, uLod: { value: 1 }, uSize: { value: 2.2 }, uResolution: { value: new THREE.Vector2(1, 1) } }; PU.uPano.value.w = -1 - PANO.t0 * PU.uPano.value.z; // second set: panorama and cube
   const CU = { ...PU, uPano: { value: new THREE.Vector4() }, uSkySH: { value: Array.from({ length: 9 }, () => new THREE.Vector3()) } };
@@ -45,18 +47,18 @@ export async function create(ctx) {
     glow: mat('far:glow', S.glowVS, S.glowFS(SKY), null, { transparent: true, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, depthWrite: false }),
     lamp: mat('far:lamp', S.lampVS(SKY), S.lampFS, null, { transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, depthWrite: false }) };
   // No prepass (nothing out here needs ambient occlusion) and drawn after everything near, trees with their holes last. Parts with a ring draw only the directions the camera sees (far_cull.js)
-  const parts = [], ORDER = { city: 500, car: 501, move: 501, ter: 502, tree: 503 }, NEAR = 1000, hyp = (x, y) => Math.hypot(x - 35, y - 14); // { mesh, kind, ring }
+  const parts = [], ORDER = { city: 500, car: 501, move: 501, ter: 502, tree: 503 }, NEAR = 1000, hyp = (x, y) => Math.hypot(x - CX, y - CY); // { mesh, kind, ring }
   function add(kind, geo, { cls = THREE.Mesh, ring = null, name = kind } = {}) {
     const m = new cls(geo, K[kind].main); m.name = 'far:' + name; m.matrixAutoUpdate = false; m.frustumCulled = false; m.layers.set(LAYER.OPAQUE); m.renderOrder = ORDER[kind] ?? 0; m.userData = { depthMaterial: K[kind].depth || null, shadowMaterial: null, far: true, size: () => (kind === 'ter' ? .1 : 0) /* render/gate.js: the ground is missed as a strip along the horizon, the rest is far away */ };
     if (ring) m.onBeforeRender = (r, sc, camera) => ring.see(camera, geo); group.add(m); parts.push({ mesh: m, kind, ring }); return m;
   }
-  const sorted = (kind, base, o, name) => { for (const ring of wedges(base, o)) add(kind, ring.geometry(base), { ring, name }); };
+  const sorted = (kind, base, o, name) => { for (const ring of wedges(base, { at: [CX, -CY], ...o })) add(kind, ring.geometry(base), { ring, name }); };
 
   // --- terrain
   { const n = D.ter_p.length / 3, p = new Float32Array(n * 3), w = new Int8Array(n * 4); for (let i = 0; i < n; i++) { p[i * 3] = D.ter_p[i * 3]; p[i * 3 + 1] = D.ter_p[i * 3 + 2]; p[i * 3 + 2] = -D.ter_p[i * 3 + 1]; w[i * 4] = D.ter_n[i * 4]; w[i * 4 + 1] = D.ter_n[i * 4 + 2]; w[i * 4 + 2] = -D.ter_n[i * 4 + 1]; }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.BufferAttribute(w, 4, true)); g.setIndex(new THREE.BufferAttribute(D.ter_i, 1)); sorted('ter', g, { rings: [NEAR, Infinity] }); }
   // --- houses
-  for (const g of cityGeometry(D, { sectors: 1, detail: direct ? lightest ? 0 : tight ? 250 : 500 : q.far < 1 ? 700 : 1500, hide: direct ? 520 : 0 })) sorted('city', g, { rings: [NEAR, Infinity] });
+  for (const g of cityGeometry(D, { at: [CX, CY], south: toPlan(180), sectors: 1, detail: direct ? lightest ? 0 : tight ? 250 : 500 : q.far < 1 ? 700 : 1500, hide: direct ? 520 : 0 })) sorted('city', g, { rings: [NEAR, Infinity] });
   // --- trees: cards that face the eye
   { const n = D.tree.length / 4, L = []; for (let i = 0; i < n; i++) if (q.far >= 1 || hyp(D.tree[i * 4], D.tree[i * 4 + 1]) < 400 || i * .618034 % 1 < (direct && tight ? lightest ? .2 : .3 : .5)) L.push(i);
     const a = new Float32Array(L.length * 4), b = new Uint8Array(L.length * 4); L.forEach((i, k) => { a.set(D.tree.subarray(i * 4, i * 4 + 4), k * 4); b.set(D.tree_a.subarray(i * 4, i * 4 + 4), k * 4); });
@@ -85,7 +87,7 @@ export async function create(ctx) {
   // --- lamps: streets, plants, warning lights, and the lights of the moving vehicles at the end of the list
   { const n0 = D.lamp.length / 4, n1 = D.mk_l ? D.mk_l.length / 4 : 0, n2 = traffic ? traffic.n : 0, n = n0 + n1 + n2, a = new Float32Array(n * 4), c = new Uint8Array(n * 4), h = new Float32Array(n * 3); a.set(D.lamp); if (n1) { a.set(D.mk_l, n0 * 4); c.set(D.mk_lc, n0 * 4); } for (let i = 0; i < n0; i++) c.set((i * 7919) % 100 < 45 ? [255, 236, 205, 1] : [255, 190, 118, 1], i * 4); for (let i = n0 + n1; i < n; i++) { c[i * 4 + 3] = 3; a[i * 4 + 3] = 1; }
     const some = (p, q) => { const g = new THREE.BufferGeometry(), A = new THREE.BufferAttribute(a.subarray(p * 4, q * 4), 4), H = new THREE.BufferAttribute(h.subarray(p * 3, q * 3), 3); A.setUsage(THREE.DynamicDrawUsage); H.setUsage(THREE.DynamicDrawUsage); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array((q - p) * 3), 3)); g.setAttribute('aL', A); g.setAttribute('aC', new THREE.BufferAttribute(c.subarray(p * 4, q * 4), 4, true)); g.setAttribute('aH', H); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 2e4); return g; }, split = direct ? n0 + n1 : 0;
-    if (split) { const g = some(0, split); for (const ring of wedges(g, { points: true, pad: 8, up: 8, spot: (i, v) => { v[0] = a[i * 4]; v[1] = a[i * 4 + 2]; v[2] = -a[i * 4 + 1]; } })) add('lamp', ring.geometry(g), { cls: THREE.Points, ring }).renderOrder = 5; } // phones: those that stand still by directions, like everything out here
+    if (split) { const g = some(0, split); for (const ring of wedges(g, { at: [CX, -CY], points: true, pad: 8, up: 8, spot: (i, v) => { v[0] = a[i * 4]; v[1] = a[i * 4 + 2]; v[2] = -a[i * 4 + 1]; } })) add('lamp', ring.geometry(g), { cls: THREE.Points, ring }).renderOrder = 5; } // phones: those that stand still by directions, like everything out here
     const g = some(split, n), { aL: A, aH: H } = g.attributes; if (n > split) add('lamp', g, { cls: THREE.Points }).renderOrder = 5;
     if (traffic) traffic.lights = () => { const o = n0 + n1; for (let j = 0; j < n2; j++) { a[(o + j) * 4] = traffic.place[j * 4]; a[(o + j) * 4 + 1] = traffic.place[j * 4 + 1]; a[(o + j) * 4 + 2] = traffic.place[j * 4 + 2] + .7; h.set(traffic.head.subarray(j * 3, j * 3 + 3), (o + j) * 3); } A.clearUpdateRanges(); A.addUpdateRange((o - split) * 4, n2 * 4); A.needsUpdate = true; H.clearUpdateRanges(); H.addUpdateRange((o - split) * 3, n2 * 3); H.needsUpdate = true; }; }
   for (const p of parts) disposables.push(p.mesh.geometry);
@@ -96,11 +98,11 @@ export async function create(ctx) {
 
   // --- what throws shadows on the open country
   for (const p of parts) if (p.kind === 'city' || p.kind === 'tree') { const g = p.ring.geometry(p.mesh.geometry); shade.add(p.kind === 'tree' ? 'tree' : 'solid', g); disposables.push(g); }
-  if (D.shade_p) for (const g of cityGeometry({ city_p: D.shade_p, city_s: D.shade_s, city_r: D.shade_r, city_c: new Uint8Array((D.shade_s.length - 1) * 6) }, { sectors: 1, detail: 0 })) { shade.add('solid', g); disposables.push(g); }
+  if (D.shade_p) for (const g of cityGeometry({ city_p: D.shade_p, city_s: D.shade_s, city_r: D.shade_r, city_c: new Uint8Array((D.shade_s.length - 1) * 6) }, { at: [CX, CY], sectors: 1, detail: 0 })) { shade.add('solid', g); disposables.push(g); }
 
   // --- ground heights for the navigation (z in the building frame; the hero ground knows its own)
   const N = 257, cell = (k, u, v) => { const i = Math.min(N - 2, Math.floor(u)), j = Math.min(N - 2, Math.floor(v)), a = u - i, b = v - j, o = k * N * N + j * N + i, H = D.hgt; return ((H[o] * (1 - a) + H[o + 1] * a) * (1 - b) + (H[o + N] * (1 - a) + H[o + N + 1] * a) * b) / 10; };
-  const height = (x, y) => { if (!D.hgt) return null; for (const [k, h] of [[0, 512], [1, 6144]]) { const u = (x - 40 + h) / (2 * h) * (N - 1), v = (y - 17.5 + h) / (2 * h) * (N - 1); if (u >= 0 && v >= 0 && u <= N - 1 && v <= N - 1) return cell(k, u, v); } return null; };
+  const height = (x, y) => { if (!D.hgt) return null; for (const [k, h] of [[0, 512], [1, 6144]]) { const u = (x - MX + h) / (2 * h) * (N - 1), v = (y - MY + h) / (2 * h) * (N - 1); if (u >= 0 && v >= 0 && u <= N - 1 && v <= N - 1) return cell(k, u, v); } return null; };
 
   // ---------------------------------------------------------------- skyline
   const HZ = D.horizon, horizon = b => { const x = ((b % 360 + 360) % 360) / 360 * HZ.length, i = Math.floor(x), f = x - i; return HZ[i % HZ.length] * (1 - f) + HZ[(i + 1) % HZ.length] * f; }; ctx.sky?.setHorizon?.(horizon);

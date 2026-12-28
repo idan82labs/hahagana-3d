@@ -5,7 +5,8 @@
 // 4. the name of the graphics card, where it is certain   5. a measurement, where the browser hides the name or has one name for many cards (Firefox)
 // A card that turns out to be too slow after all: climb.js notices it, and the page starts once more as the fast version; the same when the 3D view is lost in the first minute of the full one (guard.js). Nothing goes back by itself.
 // Test: test/version.mjs   ?card=NAME: pretends that card, also on a Mac (NVIDIA: is measured)
-const KEY = 'status.version', FOUND = 30 * 864e5, PICKED = 180 * 864e5, nav = typeof navigator === 'undefined' ? {} : navigator, Q = typeof location === 'undefined' ? null : new URLSearchParams(location.search), agent = nav.userAgent || '';
+/** what this device remembers has a name for every building: index.html, __HOUSE.key */ export const key = k => globalThis.__HOUSE?.key?.(k) ?? `status.${k}`;
+const KEY = key('version'), FOUND = 30 * 864e5, PICKED = 180 * 864e5, nav = typeof navigator === 'undefined' ? {} : navigator, Q = typeof location === 'undefined' ? null : new URLSearchParams(location.search), agent = nav.userAgent || '';
 /** name of the release (tools/release.mjs --name), '' during development: shown wherever a visitor reports a fault from */ export const release = globalThis.document?.documentElement?.dataset?.release || '';
 /** phones and tablets, also when they ask for the page of a computer: the system closes a page that needs too much memory, what lies on the graphics card included */
 export const phone = /Android|iPhone|iPad|iPod|Mobile/i.test(agent) || (nav.maxTouchPoints > 2 && /Mac|Linux (arm|aarch)/.test(nav.platform || ''));
@@ -14,7 +15,7 @@ export const phone = /Android|iPhone|iPad|iPod|Mobile/i.test(agent) || (nav.maxT
  *  `medium` whole surfaces showed the sky. Pro, Max and Ultra are strong enough: they get it again when those surfaces are repaired */
 export const mac = !phone && (webkit || /Macintosh/.test(agent)) && !Q?.has('card');
 /** WebGPU has been seen to work here (src/wg/README.md): Apple's graphics in Safari from 26.4 on (in the ones before a canvas flickers: bugs.webkit.org/show_bug.cgi?id=301627) and in Chrome on a Mac */
-const able = !!nav.gpu && (webkit ? (v => !!v && v[1] * 100 + +v[2] >= 2604)(/Version\/(\d+)\.(\d+)/.exec(agent)) : mac), LIVE = 'status.live';
+const able = !!nav.gpu && (webkit ? (v => !!v && v[1] * 100 + +v[2] >= 2604)(/Version\/(\d+)\.(\d+)/.exec(agent)) : mac), LIVE = key('live');
 /** Live rays (src/wg/rays) on a phone. They need WebGPU, and with it the page takes 1.0 to 1.4 GB where WebGL takes .7 to .8 (Safari 27.2 on an M1); an iPhone closes it at 2, and a real iPhone 17 Pro has done so again and again with release 32
  *  (26 December 2026). So there somebody has to ask for them, in the quality panel, and the first visit that breaks off with them takes the wish back (guard.js).
  *  can: there is a choice, on: they are wanted, old: only because of the version of Safari there is none */
@@ -25,7 +26,7 @@ if (live.can) try { live.on = localStorage.getItem(LIVE) === '1'; } catch { live
 /** With Direct3D a first visit has to wait until Microsoft's compiler has built the programs of the full version: 95 s on GitHub's Windows machine, perhaps 45 to 70 on a usual one (an estimate, 26 December 2026). Then the browser keeps them.
  *  true: a computer that has never got to the end of that starts with the fast version, however strong its card is; the panel and a notice offer the full one, and the next visit gets it. Off for now: the building is being made shorter first.
  *  For tests: ?short=1 | 0 */
-const START_SHORT_ON_WINDOWS = false, BUILT = 'status.built', MADE = 31 /* to be raised when the programs of the full version change */;
+const START_SHORT_ON_WINDOWS = false, BUILT = key('built'), MADE = 32 /* to be raised when the programs of the full version change */;
 
 /** fast: which one this visit gets, why: test | phone | mac | hand | slow, lost (an earlier visit) | first (see above) | measured | name | '' (nobody has looked), own: the visitor may pick the other one, card: its name, speed: measured, in TFLOPS, 0 = not measured, took: ms */
 export const version = { fast: Q?.has('lean') ? Q.get('lean') !== '0' : phone || mac, why: Q?.has('lean') ? 'test' : phone ? 'phone' : mac ? 'mac' : '', own: false, card: '', speed: 0, took: 0 };

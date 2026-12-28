@@ -1,23 +1,19 @@
-// Everything the interface reads: offices, plans, fit-outs, palettes, assumptions. Files that do not exist yet are replaced by the stand-in
-// data of test/fixture.js (flagged with `sample`), so a missing file never breaks a panel.
-import { heart, bounds, pip } from './plan.js';
+// Everything the interface reads: offices, plans, fit-outs, palettes, assumptions, and what the files of the building say about it (data/building.json, levels.json, shots.json; which storey is what: core/house.js).
+// Every file may be missing: what it would have told is then not shown.
+import { heart, bounds, orient, pip } from './plan.js';
+import { getLang, nameOf, said } from './i18n.js'; import { numberOf, shortName } from '../nav/storeys.js'; import { houseOf } from '../core/house.js';
 
 const mod = b => ((b % 360) + 360) % 360, apart = (a, b) => Math.abs(mod(a - b + 180) - 180);
-export const SIDE = { SW: 242.3, NW: 332.3, NE: 62.3, SE: 131.3, N: 42 }; // compass bearing of the outward normal of each façade
 const LAYOUTS = ['plan', 'open', 'exec', 'clinic', 'studio', 'shell'];
-/** floors whose plan shows no rooms inside the offices (floor 1, brochure page 17): what the files call "plan" is a proposal there, not a drawing */
-const UNDRAWN = new Set(['L01']);
 const BARE = { walls: [], doors: [], items: [], zones: [] };
-/** the brochure prints 2.1 and 8.1 on floor 3; an id cannot carry the dot (2a, 8a) */
-const printed = no => no.replace(/^(\d+)a$/, '$1.1');
 
 /** contract: look_bearing_plan_deg is a plan angle (CCW from +x). Accept a compass bearing as well when that is what fits the façade. */
-function bearingOf(v) { const a = +v.look_bearing_plan_deg, c = SIDE[v.side]; if (!Number.isFinite(a)) return c ?? 0; const b = mod(152.3 - a); return c !== undefined && apart(b, c) > 60 && apart(a, c) < 60 ? mod(a) : b; }
+function bearingOf(v, house) { const a = +v.look_bearing_plan_deg, c = house.side(v.side); if (!Number.isFinite(a)) return c ?? 0; const b = house.toCompass(a); return c !== null && apart(b, c) > 60 && apart(a, c) < 60 ? mod(a) : b; }
 const list = x => (Array.isArray(x) ? x : Array.isArray(x?.offices) ? x.offices : []);
 
 const PARTS = ['walls', 'solids', 'doors', 'facade', 'stairs', 'elevators', 'rooms', 'fixtures', 'symbols', 'dims'], idOf = k => (k === 'fixtures' || k === 'symbols' ? 'uid' : 'id');
-/** The complete plan of a floor: what floors 2–10 share (common.json) + the differences of this floor + its own file, which wins. Same result as
- *  load_level() in pipeline/plan/plantools.py. `src` = floor whose plan is used (L06 for L07–L10). The files themselves stay untouched. */
+/** The complete plan of a floor: what several floors share (common.json, if there is one) + the differences of this floor + its own file, which wins. Same result as
+ *  load_level() in pipeline/plan/plantools.py. `src` = floor whose plan is used (levels.json, plan). The files themselves stay untouched. */
 export function mergePlan(level, src, common, own) {
   if (!common?.applies_to?.includes(level)) return own || null; const { differences, ...P } = common; for (const k of PARTS) if (P[k]) P[k] = [...P[k]];
   for (const d of differences?.[src] || []) {
@@ -30,25 +26,23 @@ export function mergePlan(level, src, common, own) {
 }
 
 export async function createData(ctx) {
-  const assets = ctx.assets, opt = (p, d = null) => assets.jsonOpt(p, d).catch(() => d); let fix = null, fixP = null;
-  const fixture = () => (fixP ||= import('./test/fixture.js').then(m => (fix = { ...m.makeFixture() })).catch(e => { ctx.report?.('ui.fixture', e); return (fix = { offices: [], plans: {}, layouts: {}, palettes: {} }); }));
-  const levels = ctx.levels.levels, sound = l => l.filter(o => o && typeof o.id === 'string' && levels.some(q => q.id === o.level)); let raw = sound(list(ctx.offices)); const sample = !raw.length; if (sample) raw = sound((await fixture()).offices);
-  const planId = Object.fromEntries(levels.map(l => [l.id, l.plan || l.id])), LIKE = sample ? { L03: 'L02', L05: 'L02' } : {}; // the stand-in data draws floors 3 and 5 like floor 2
-  // a floor where some office has no printed area of its own: the brochure prints one total for all of them (floor 1), so only the total is shown
+  const assets = ctx.assets, opt = (p, d = null) => assets.jsonOpt(p, d).catch(() => d), house = houseOf(ctx), F = house.facts, { levels, at } = house; orient(house);
+  const raw = list(ctx.offices).filter(o => o && typeof o.id === 'string' && house.byId[o.level]), planId = Object.fromEntries(levels.map(l => [l.id, l.plan || l.id]));
+  // a floor where some office has no printed area of its own: the plans print one total for all of them, so only the total is shown
   const whole = {}; for (const l of levels) { const q = raw.filter(o => o.level === l.id), own = q.filter(o => o.area_source !== 'measured'); if (own.length && own.length < q.length) whole[l.id] = own.reduce((a, o) => a + (+o.area || 0), 0); }
 
   const offices = raw.map(o => {
-    const facades = (Array.isArray(o.facades) ? o.facades : [o.facades]).filter(Boolean), views = (o.views || []).map((v, i) => ({ ...v, i, bearing: bearingOf(v) }));
-    const sides = [...new Set([...facades, ...views.map(v => v.side)])].filter(k => k in SIDE), no = String(o.no ?? o.id.split('-').slice(1).join('-'));
-    return { ...o, no: printed(no), facades, sides, views, area: +o.area > 0 && !whole[o.level] ? +o.area : null, part: !!whole[o.level], drawn: !UNDRAWN.has(o.level), poly: Array.isArray(o.poly) && o.poly.length > 2 ? o.poly : null };
+    const facades = (Array.isArray(o.facades) ? o.facades : [o.facades]).filter(Boolean), views = (o.views || []).map((v, i) => ({ ...v, i, bearing: bearingOf(v, house) }));
+    const sides = [...new Set([...facades, ...views.map(v => v.side)])].filter(k => house.side(k) !== null);
+    return { ...o, no: String(F.numbers?.[o.id] /* what is printed and an id cannot carry */ ?? o.no ?? o.id.split('-').slice(1).join('-')), facades, sides, faces: sides.map(house.side), views, area: +o.area > 0 && !whole[o.level] ? +o.area : null, part: !!whole[o.level], poly: Array.isArray(o.poly) && o.poly.length > 2 ? o.poly : null };
   });
   const byId = new Map(offices.map(o => [o.id, o])), collate = new Intl.Collator('en', { numeric: true }), byLevel = Object.create(null); // no prototype: ids also come out of links
   for (const l of levels) byLevel[l.id] = offices.filter(o => o.level === l.id).sort((a, b) => collate.compare(a.no, b.no));
 
-  // --- plans: L06 serves floors 6–10
+  // --- plans: one may serve several floors
   const plans = new Map(), ready = new Map();
   function plan(level) {
-    const id = planId[level] || level; if (!plans.has(id)) plans.set(id, (async () => { const r = (sample ? (await fixture()).plans[id] || fix.plans[LIKE[id]] : mergePlan(id, id, await opt('data/plan/common.json'), await opt(`data/plan/${id}.json`))) || null; if (r) for (const room of r.rooms || []) if (room.poly && !Array.isArray(room.poly[0])) room.poly = null; ready.set(id, r); return r; })()); return plans.get(id);
+    const id = planId[level] || level; if (!plans.has(id)) plans.set(id, (async () => { const r = mergePlan(id, id, await opt('data/plan/common.json'), await opt(`data/plan/${id}.json`)); if (r) for (const room of r.rooms || []) if (room.poly && !Array.isArray(room.poly[0])) room.poly = null; ready.set(id, r); return r; })()); return plans.get(id);
   }
   /** plan if it has been loaded already (synchronous) */
   const planNow = level => ready.get(planId[level] || level) || null;
@@ -56,11 +50,11 @@ export async function createData(ctx) {
   // --- fit-outs
   const sets = new Map(), fitReady = new Map();
   async function fitouts(level) {
-    const id = planId[level] || level; if (!sets.has(id)) sets.set(id, (async () => { const d = (sample ? (await fixture()).layouts[id] || fix.layouts[LIKE[id]] : await opt(`data/layouts/${id}.json`)) || {}; fitReady.set(id, d); return d; })()); return sets.get(id);
+    const id = planId[level] || level; if (!sets.has(id)) sets.set(id, (async () => { const d = await opt(`data/layouts/${id}.json`) || {}; fitReady.set(id, d); return d; })()); return sets.get(id);
   }
   const base = o => planId[o.level] || o.level; // L07-1 -> L06-1
   /** the same office may be called L02-4 or L02-04, and carry the name of the floor its plan was printed for */
-  const find = (d, o) => { for (const l of [o.level, base(o), LIKE[o.level]]) if (l) for (const k of [o.id.replace(o.level, l), `${l}-${o.no}`, `${l}-${o.no.padStart(2, '0')}`]) if (d[k]) return d[k]; return null; };
+  const find = (d, o) => { for (const l of [o.level, base(o)]) for (const k of [o.id.replace(o.level, l), `${l}-${o.no}`, `${l}-${o.no.padStart(2, '0')}`]) if (d[k]) return d[k]; return null; };
   /** {plan:{walls,doors,items,zones}, open:…} of one office: what its file holds, {} when there is none, null while loading */
   function fitsOf(o) { const d = fitReady.get(base(o)); if (!d) { fitouts(o.level); return null; } return find(d, o) || {}; }
   /** one layout; the bare shell needs no file */
@@ -69,7 +63,7 @@ export async function createData(ctx) {
   function shown(o, want) { const d = o && fitReady.get(base(o)); if (!d) return want; const f = find(d, o) || {}; return [want, o.layout_default, 'plan'].find(k => k && (f[k] || k === 'shell')) || 'shell'; }
 
   // --- palettes
-  const usable = src => Object.entries(src?.palettes || src || {}).filter(([k, p]) => !k.startsWith('_') && p && typeof p === 'object'); let pal = usable(await opt('data/palettes.json')); if (!pal.length) pal = usable((await fixture()).palettes);
+  const usable = src => Object.entries(src?.palettes || src || {}).filter(([k, p]) => !k.startsWith('_') && p && typeof p === 'object'); const pal = usable(await opt('data/palettes.json'));
   const hex = v => { if (!v) return null; if (typeof v === 'string') return /^#[0-9a-f]{3,8}$/i.test(v) ? v : ctx.matDefs?.[v]?.color || null; if (Array.isArray(v)) return v.length < 3 || !v.every(Number.isFinite) ? null : `rgb(${v.slice(0, 3).map(x => Math.round(255 * Math.min(1, x <= .0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - .055))).join(' ')})`; return v.color || v.hex || hex(v.material); };
   const swatches = p => { const s = p.swatches || p.colors || Object.values(p.slots || p.materials || p).filter(v => typeof v !== 'number'), o = []; for (const v of Array.isArray(s) ? s : Object.values(s)) { const c = hex(v); if (c && !o.includes(c)) o.push(c); } return o.slice(0, 5); };
   const palettes = pal.map(([k, p]) => ({ id: p.id || k, name_he: p.name_he, name_en: p.name_en, swatches: swatches(p) }));
@@ -82,10 +76,35 @@ export async function createData(ctx) {
     return sum || null;
   }
 
-  const outline = () => planNow('L02')?.slab?.outer || planNow('L05')?.slab?.outer || planNow('L06')?.slab?.outer || [[0, 0], [71, 0], [60.5, 27.3], [32.5, 27.3], [32.55, 39.1], [0, 27.07]];
+  /** outline of the usual floor, for the small drawings; before its plan is there the rough one of navigation */
+  const outline = () => [at.low, at.typical, at.last].map(i => planNow(levels[i]?.id)?.slab?.outer).find(P => P?.length > 2) || ctx.nav?.outline?.(null) || (([a, b, c, d]) => [[a, b], [c, b], [c, d], [a, d]])(house.extent.box);
+
+  /** the front of a storey in pieces along x, [[from, to, metres behind the front]], for the strip: `bar` of levels.json (of the storey, or one for all closed ones), else read off its plan; null = not known (yet). A roof is only known from levels.json, there the third number is a height */
+  const fronts = new Map(); function front(l) {
+    const B = l.bar || (l.role === 'roof' ? null : ctx.levels.bar), k = planId[l.id]; if (B || l.role === 'roof') return B; if (fronts.has(k)) return fronts.get(k); const P = planNow(k)?.outline || planNow(k)?.slab?.outer; if (!(P?.length > 2)) return null;
+    const [x0, , x1] = bounds(P), n = 100, w = (x1 - x0) / n, y = Array.from({ length: n }, (_, i) => { const x = x0 + (i + .5) * w; return P.reduce((m, a, j) => { const b = P[(j + 1) % P.length]; return a[0] > x !== b[0] > x ? Math.min(m, a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0])) : m; }, 1e9); }), line = [...y].sort((a, b) => a - b)[n >> 1] /* most of it stands on this line */, out = [];
+    y.forEach((v, i) => { const back = Math.max(0, v - line), last = out.at(-1), at = x0 + i * w; if (last && back > 1 === last[2] > 1) { last[1] = at + w; last[2] = Math.max(last[2], back); } else out.push([at, at + w, back]); });
+    for (;;) { const i = out.reduce((m, p, j) => (p[1] - p[0] < out[m][1] - out[m][0] ? j : m), 0); if (out.length < 2 || (out.length < 8 && out[i][1] - out[i][0] > (x1 - x0) * .075)) break; const [p] = out.splice(i, 1), q = out[Math.max(0, i - 1)]; q[0] = Math.min(q[0], p[0]); q[1] = Math.max(q[1], p[1]); const r = out[i]; if (r && i && r[2] > 1 === q[2] > 1) { q[1] = r[1]; out.splice(i, 1); } } // slivers join their neighbour
+    fronts.set(k, out); return out;
+  }
+
+  // --- what the building's own files say
+  /** what one sees in a compass direction: { seen: a word or two, see: a line }, '' = nobody has written it down (then only the direction is named). `outlook` of building.json, else the side that looks there */
+  function outlook(b) {
+    b = mod(b); const o = (F.outlook || []).find(q => (q.from <= q.to ? b >= q.from && b < q.to : b >= q.from || b < q.to)) || (F.sides || []).filter(q => (q.see || q.seen) && apart(q.bearing, b) < 40).sort((p, q) => apart(p.bearing, b) - apart(q.bearing, b))[0]; return { seen: said(o?.seen), see: said(o?.see) };
+  }
+  const shots = ctx.shots || {}, shotNames = Object.keys(shots).filter(k => k[0] !== '_' && shots[k]?.eye);
+  /** views that belong to a storey: those it names itself, else those that stand or look there without being about one office */
+  const shotsAt = id => (house.byId[id]?.shots || shotNames.filter(k => shots[k].level === id && !shots[k].office)).filter(k => shotNames.includes(k));
+  /** a text of a storey in levels.json: about, note */ const told = (id, k) => nameOf({ name_he: house.byId[id]?.[`${k}_he`], name_en: house.byId[id]?.[`${k}_en`] });
+  const some = l => Array.isArray(l) && l.length > 0, link = k => { try { const u = new URL(F.links?.[k]); return /^https?:$/.test(u.protocol) ? u : null; } catch { return null; } };
   return {
-    offices, byId, byLevel, levels, planId, sample, plan, planNow, fitouts, fitsOf, fitOf, shown, whole, palettes, layoutIds: LAYOUTS, balconyOf, outline, bounds, pip, sizes: await opt('data/furniture.json', {}) || {},
-    level: id => levels.find(l => l.id === id), gaps: () => opt('data/gaps.json'), credits: () => opt('data/credits.json'),
+    house, facts: F, offices, byId, byLevel, levels, planId, plan, planNow, fitouts, fitsOf, fitOf, shown, whole, palettes, layoutIds: LAYOUTS, balconyOf, outline, bounds, pip, sizes: await opt('data/furniture.json', {}) || {},
+    level: id => house.byId[id], outlook, told, /** name of the building, in full or as short as in a file name */ name: () => said(F.name) || house.id, short: said(F.short) || said({ en: F.name?.en }) || house.id, /** in the place of a picture mark */ initials: ((said(F.short) || said({ en: F.name?.en }) || house.id).match(/[\p{L}\p{N}]+/gu) || []).slice(0, 2).map(w => (/^\d+$/.test(w) ? w.slice(0, 3) : w[0].toUpperCase())).join(''),
+    /** names of views (shots.json) */ shots: shotNames, shotsAt, shotName: k => nameOf({ name_he: shots[k]?.title_he, name_en: shots[k]?.title_en }, k), /** the opening one */ first: shots[house.start]?.eye ? house.start : shotNames[0],
+    /** 0 = ground floor, 1 … above, -1 … below */ number: l => numberOf(l, house), byNumber: n => levels.find(l => l.role !== 'roof' && numberOf(l, house) === n), /** its short name: strip, lift, chips */ no: l => shortName(l, getLang() === 'he', house), front,
+    /** addresses that the building gives, as URL or null */ link, /** is there anything to say about where it is and how large? */ hasPlace: !!(said(F.address) || some(F.drive) || some(F.facts) || link('website') || link('maps') || F.links?.phone),
+    gaps: () => opt('data/gaps.json'), credits: () => opt('data/credits.json'),
   };
 }
 

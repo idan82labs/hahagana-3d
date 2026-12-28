@@ -15,7 +15,7 @@ import { BALCONY } from './balcony.glsl.js';
 import { PROBES, UBER_VERTEX } from './uber_vertex.glsl.js';
 import { SEAMS } from './uber_surface.glsl.js';
 import { ARRIVED, MAP_NOISE, UNIT_UV } from './uber_wear.glsl.js';
-import { FIELD_E3, GLASS_LINE, UBER_OUTLINE, UBER_ROOMS } from './uber_light.glsl.js';
+import { FIELD_E3, UBER_OUTLINE, UBER_ROOMS } from './uber_light.glsl.js';
 import { BEYOND } from '../exposure.js';
 import { MIRRORED } from './mirror.glsl.js';
 import { ROOM_SEEN, ROOM_QUICK } from './probes.glsl.js';
@@ -103,8 +103,8 @@ void main() {
   #endif
 #endif
 #ifdef CORNERS
-  if (in_ > .3 && in_ < .7) { vec3 q = vLoc + n * .1; in_ = step(${GLASS_LINE}, edgeDistance(vec2(q.x, -q.z), uOfficeCount + max(vIds.z, 0))); }
-  if (in_ < .5) { float sky; vec3 E = outdoorLight(vW, n, sky); lL = vIds.z == 11 ? lL + E : E;
+  if (in_ > .3 && in_ < .7) { vec3 q = vLoc + n * .1; in_ = step(uHouseBay.w, edgeDistance(vec2(q.x, -q.z), uOfficeCount + max(vIds.z, 0))); }
+  if (in_ < .5) { float sky; vec3 E = outdoorLight(vW, n, sky); lL = vIds.z == uHouseAt.w ? lL + E : E;
     if (uLampA.z > .01 && vIds.z > 0) lL += balconyLight(vLoc, vIds.z, n) * uLampA.z;
   #ifdef FOLIAGE
     lD = max(skyIrradiance(-n), vec3(0.)) * mix(1., sky, .5 - .5 * n.y) + lampsAt(outdoorMap(vW), max(vW.y - 1., 0.)) * max(.45 - .55 * n.y, .25);
@@ -352,12 +352,12 @@ ${quick ? '#endif\n' : ''}  #ifndef INSTANCED
   if (!model && lL.z < -.5) { mapped = true; E = baked(lL.xy, gLamp, int(lA.z >> 22 & 1u)); }
 #endif
 #if defined(INTERIOR) && !defined(CORNERS)
-  if (!model) { if (!inside) in_ = 0.; else if (in_ > .004 && in_ < .996) { vec3 q = vLoc + Ng * .1; in_ = ${direct ? 'behindLine(q.xz, max(lv, 0))' : `smoothstep(-.004, .004, outlineDistance(vec2(q.x, -q.z), uOfficeCount + max(lv, 0)) - ${GLASS_LINE})`}; } }
+  if (!model) { if (!inside) in_ = 0.; else if (in_ > .004 && in_ < .996) { vec3 q = vLoc + Ng * .1; in_ = ${direct ? 'behindLine(q.xz, max(lv, 0))' : `smoothstep(-.004, .004, outlineDistance(vec2(q.x, -q.z), uOfficeCount + max(lv, 0)) - uHouseBay.w)`}; } }
 #elif !defined(CORNERS)
   in_ = 0.;
 #endif
 #ifdef PROBED
-  if (probed && !mapped && lv >= 0 && (in_ > .3 || lv == 11)) { vec4 r, g, b; probesAt(vLoc + Ng * .1, lv, gLamp, in_ > .3 ? 1. : 0., r, g, b); if (r.x > -1.) { const vec3 Y = vec3(.2126, .7152, .0722); E = fieldE3(r, g, b, Ng); way = vec3(dot(vec3(r.y, g.y, b.y), Y), dot(vec3(r.z, g.z, b.z), Y), dot(vec3(r.w, g.w, b.w), Y)) / max(dot(vec3(r.x, g.x, b.x), Y), 1e-6); } }
+  if (probed && !mapped && lv >= 0 && (in_ > .3 || lv == uHouseAt.w)) { vec4 r, g, b; probesAt(vLoc + Ng * .1, lv, gLamp, in_ > .3 ? 1. : 0., r, g, b); if (r.x > -1.) { const vec3 Y = vec3(.2126, .7152, .0722); E = fieldE3(r, g, b, Ng); way = vec3(dot(vec3(r.y, g.y, b.y), Y), dot(vec3(r.z, g.z, b.z), Y), dot(vec3(r.w, g.w, b.w), Y)) / max(dot(vec3(r.x, g.x, b.x), Y), 1e-6); } }
 #endif
 #ifndef FOLIAGE
   float half_ = min(.5 * luma(alb), .42); vec3 dir = way + half_ * Ng; float rel = clamp(max(1. - half_ + dot(dir, N), .25) / max(1. - half_ + dot(dir, Ng), .25), .4, 2.2); // light on the relief against light on the plain face; what the face throws back into the room comes from behind and does not count
@@ -366,14 +366,14 @@ ${quick ? '#endif\n' : ''}  #ifndef INSTANCED
 #endif
 #ifndef CORNERS
   #ifdef INTERIOR
-  if (!model && (inside ? in_ < .98 : !mapped)) { vec3 o = outdoorLight(lW, N, sky) / max(rel, .3); if (uLampA.z > .01 && lv > 0) o += balconyLight(vLoc, lv, Ng) * uLampA.z; if (lv == 11) o += E; E = mix(o, E, in_); mapped = mapped && in_ > .5; }
+  if (!model && (inside ? in_ < .98 : !mapped)) { vec3 o = outdoorLight(lW, N, sky) / max(rel, .3); if (uLampA.z > .01 && lv > 0) o += balconyLight(vLoc, lv, Ng) * uLampA.z; if (lv == uHouseAt.w) o += E; E = mix(o, E, in_); mapped = mapped && in_ > .5; }
   #else
-  if (!mapped) { vec3 o = outdoorLight(lW, N, sky) / max(rel, .3); if (uLampA.z > .01 && lv > 0) o += balconyLight(vLoc, lv, Ng) * uLampA.z; E = lv == 11 ? o + E : o; }
+  if (!mapped) { vec3 o = outdoorLight(lW, N, sky) / max(rel, .3); if (uLampA.z > .01 && lv > 0) o += balconyLight(vLoc, lv, Ng) * uLampA.z; E = lv == uHouseAt.w ? o + E : o; }
   #endif
 #endif
   vec3 plain = E; E *= rel; float shade = 0.;
 #ifndef CORNERS
-  if (!model && Ng.y > .3) { int f = in_ > .5 ? max(lv, 0) : lv == 11 ? 11 : -1; float y = f < 0 ? lW.y : vLoc.y; // the shade of furniture, cars and plants on the floor below them, where no light map holds it
+  if (!model && Ng.y > .3) { int f = in_ > .5 ? max(lv, 0) : lv == uHouseAt.w ? lv : -1; float y = f < 0 ? lW.y : vLoc.y; // the shade of furniture, cars and plants on the floor below them, where no light map holds it
     #ifdef LIGHTMAP
     bool had = mapped && uLm.w > .5 && (lA.z >> 22 & 1u) == 0u && in_ > .5;
     #else

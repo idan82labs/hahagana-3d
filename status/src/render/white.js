@@ -7,7 +7,7 @@
 // The room data is the CPU side of the material lighting; its layout is described at the top of mat_light.js.
 import * as THREE from 'three';
 import { G } from './globals.js';
-import { inPoly } from './mat_light.js'; import { direct } from '../core/quality.js';
+import { inPoly } from './mat_light.js'; import { direct } from '../core/quality.js'; import { houseOf } from '../core/house.js';
 
 const LUMA = [.2126, .7152, .0722], OW = 32; // texels per row of uOffData
 /** linear Rec.709 -> CAT16 cones, every row scaled so that D65 white gives 1 1 1; and back */
@@ -31,12 +31,12 @@ const corner = (s, v, d) => Math.atan(s * v / (d * Math.sqrt(d * d + s * s + v *
 function wall(x, z, k) { const S = G.uSkySH.value; return Math.max(0, S[0][k] + S[2][k] * z + S[3][k] * x + S[6][k] * (3 * z * z - 1) + S[7][k] * x * z + S[8][k] * x * x); }
 
 export function createWhite(ctx) {
-  const now = new Float32Array(9), goal = new Float32Array(9), plain = new Float32Array(9), sunny = [0, 0, 0], lamp = [0, 0, 0], mix = [0, 0, 0], axis = ['x', 'y', 'z']; let started = false, place = 0; const was = new Float64Array(11);
+  const house = houseOf(ctx), { ground, last, typical } = house.at, now = new Float32Array(9), goal = new Float32Array(9), plain = new Float32Array(9), sunny = [0, 0, 0], lamp = [0, 0, 0], mix = [0, 0, 0], axis = ['x', 'y', 'z']; let started = false, place = 0; const was = new Float64Array(11);
   /** share (0 … 1) of the ground and the facades in view, up to 40 m away, that lie in the shade of the building: 15 rays against the level ground and the outline of the tower */
   function shaded(P, cam) {
     const m = cam.matrixWorld.elements, Q = cam.projectionMatrix.elements, s = G.uSunDir.value, n = P.length; let hits = 0, dark = 0;
     /** way along a ray (B frame, u = up) to the wall of the tower that it meets first from outside; the wall */
-    const meet = (x, y, z, dx, dy, dz) => { let t = 1e9, w = null; for (let i = 0; i < n; i++) { const a = P[i], b = P[(i + 1) % n], ex = b[0] - a[0], ey = b[1] - a[1], D = dx * ey - dy * ex; if (D >= 0) continue; /* from behind or alongside */ const k = ((a[0] - x) * ey - (a[1] - y) * ex) / D, v = ((a[0] - x) * dy - (a[1] - y) * dx) / D, h = z + dz * k; if (k > .02 && k < t && v >= 0 && v <= 1 && h > -1 && h < 44.9) { t = k; w = [ey, -ex]; } } return w && [t, w]; };
+    const meet = (x, y, z, dx, dy, dz) => { let t = 1e9, w = null; for (let i = 0; i < n; i++) { const a = P[i], b = P[(i + 1) % n], ex = b[0] - a[0], ey = b[1] - a[1], D = dx * ey - dy * ex; if (D >= 0) continue; /* from behind or alongside */ const k = ((a[0] - x) * ey - (a[1] - y) * ex) / D, v = ((a[0] - x) * dy - (a[1] - y) * dx) / D, h = z + dz * k; if (k > .02 && k < t && v >= 0 && v <= 1 && h > -1 && h < house.roofAt) { t = k; w = [ey, -ex]; } } return w && [t, w]; };
     for (let j = 0; j < 3; j++) for (let i = 0; i < 5; i++) {
       const X = (i * .4 - .8 + Q[8]) / Q[0], Y = (j * .4 - .8 + Q[9]) / Q[5]; let x = X * m[0] + Y * m[4] - m[8], u = X * m[1] + Y * m[5] - m[9], z = X * m[2] + Y * m[6] - m[10]; const l = Math.hypot(x, u, z); x /= l; u /= l; z /= l;
       const px = m[12], py = -m[14], h = m[13], g = u < 0 ? h / -u : 1e9, f = meet(px, py, h, x, -z, u), t = Math.min(g, f ? f[0] : 1e9); if (!(t > 0 && t < 40)) continue; hits++;
@@ -70,7 +70,7 @@ export function createWhite(ctx) {
   }
   /** row of the room the camera stands in, -1 outside */
   function rowAt(U, light, p) {
-    const levels = ctx.levels.levels, x = p.x, y = -p.z; for (let l = 0; l < Math.min(11, levels.length); l++) {
+    const levels = ctx.levels.levels, x = p.x, y = -p.z; for (let l = 0; l <= last; l++) {
       const y0 = U.uLevelY.value[l]; if (p.y < y0 - .1 || p.y > y0 + levels[l].h - .1 || !light.inside(l, x, y)) continue; self.level = l;
       const o = (ctx.offices || []).find(o => o.level === levels[l].id && o.index > 0 && o.poly?.length > 2 && inPoly(o.poly, x, y)); const a = U.uOffData.value.image.data, c = G.uOfficeCount.value + l; return o && a[o.index * OW * 4 + 1] >= 1 ? o.index : c; // a row without a height is not filled yet
     } return -1;
@@ -84,8 +84,8 @@ export function createWhite(ctx) {
   /** fills `sunny` and `lamp`: illuminance (kilolux, mean over all directions) at the camera */
   function measure(U, light, row, p) {
     const a = U.uOffData.value.image.data, o = row * OW * 4, l = self.level, h = p.y - U.uLevelY.value[l], office = row < G.uOfficeCount.value, T = U.uGlassT.value, open = U.uLevelOpen.value[l], A = G.uLampA.value, B = G.uLampB.value;
-    const dim = l === 0 ? (office ? B.y : Math.max(A.y, B.y)) : office ? A.x * G.uOfficeTex.value.image.data[row * 4 + 1] / 255 : A.y, top = Math.max(a[o + 44], a[o + 45], a[o + 46], 1e-9);
-    for (let c = 0; c < 3; c++) { sunny[c] = a[o + 40 + c] + open * .5 * (G.uSkyZen.value[axis[c]] + G.uSunE.value[axis[c]]); lamp[c] = dim * (a[o + 44 + c] + .35 * a[o + 47] * a[o + 44 + c] / top) * (office && l > 0 ? a[o + 48 + c] || 1 : 1); } // .35: ceiling light, horizontal -> all directions
+    const dim = l === ground ? (office ? B.y : Math.max(A.y, B.y)) : office ? A.x * G.uOfficeTex.value.image.data[row * 4 + 1] / 255 : A.y, top = Math.max(a[o + 44], a[o + 45], a[o + 46], 1e-9); self.dim = dim;
+    for (let c = 0; c < 3; c++) { sunny[c] = a[o + 40 + c] + open * .5 * (G.uSkyZen.value[axis[c]] + G.uSunE.value[axis[c]]); lamp[c] = dim * (a[o + 44 + c] + .35 * a[o + 47] * a[o + 44 + c] / top) * (office && l !== ground ? a[o + 48 + c] || 1 : 1); } // .35: ceiling light, horizontal -> all directions
     for (let i = 0; i < a[o]; i++) {
       const w = o + 4 + i * 4, q = o + 20 + i * 4, dx = a[w + 2] - a[w], dy = a[w + 3] - a[w + 1], L = Math.hypot(dx, dy); if (L < .05) continue; const ux = dx / L, uy = dy / L, px = p.x - a[w], py = -p.z - a[w + 1], d = px * -uy + py * ux; if (d < .05) continue; // glass lies to the right of a -> b
       const s = px * ux + py * uy, k = Math.max(0, solidAngle(-s, L - s, a[q] - h, a[q + 1] - h, d)) * a[q + 2] * a[o + 3] / (4 * Math.PI); for (let c = 0; c < 3; c++) sunny[c] += k * T[axis[c]] * wall(uy, ux, axis[c]);
@@ -105,14 +105,14 @@ export function createWhite(ctx) {
     /** outside by day: how far the balance follows sun + sky, how far that white moves on towards the light of the sky alone when all that is in view lies in the shade of the building (paving and white cladding would be light blue), and the elevations of the sun between which this sets in */ day: { share: .75, shade: .5, from: 6, full: 22 }, /** share of the view in the shade; follows softly while the camera or the sun moves and is held while they rest */ shade: 0,
     /** outside after sunset: colour temperature by day and in the blue hour, and the elevations of the sun between which it slides (sunset to 25 minutes later) */ camera: { day: 6500, dusk: 4900, from: 0, full: -6 },
     /** how far the balance follows the light of a room: [offices, lobby and halls, shops and cafe]. Where people work, between red and green nearly all the way, between blue and yellow less, so white walls stay a little warm in the evening but never turn salmon; lobby and halls keep more of the gold of their lamps and of the low sun, as in the pictures of the brochure; shops have warm lamps and much wood, which makes their light yet warmer: there the eye goes further, or cream bricks turn orange */ share: [.88, .7, .9], blue: [.72, .5, .8], /** seconds for about two thirds of the way */ time: .35,
-    /** 0 outside … 1 inside a room (moves smoothly) */ inside: 0, /** 0 office … 1 lobby or hall (moves smoothly) */ common: 0, level: -1, row: -1, /** daylight and lamp light at the camera, kilolux */ light: { day: sunny, lamp }, /** phones that do not measure their picture (exposure.js, plain): share of it that is the view through the windows of the room */ panes: 0, /** column-major, linear Rec.709 */ matrix: now, hull, notch,
+    /** 0 outside … 1 inside a room (moves smoothly) */ inside: 0, /** 0 office … 1 lobby or hall (moves smoothly) */ common: 0, level: -1, row: -1, /** daylight and lamp light at the camera, kilolux */ light: { day: sunny, lamp }, /** 0 .. 1: how far the lamps of its room are turned up */ dim: 0, /** phones that do not measure their picture (exposure.js, plain): share of it that is the view through the windows of the room */ panes: 0, /** column-major, linear Rec.709 */ matrix: now, hull, notch,
     /** does the point (world) belong to the view outside, seen from the floor the camera stands on */ beyond(x, z) { for (const v of hull) if (v.x * x + v.y * z > v.z) return true; return pocket(0, x, z) || pocket(3, x, z); },
     /** el: elevation of the sun; gain: r g b trim of the look in the open; p: where the camera stands; snap: no gliding */
     update(el, gain, p, dt, snap) {
-      const M = ctx.materials, U = M?.uniforms; self.row = U?.uOffData?.value && G.uOfficeTex.value && M.light?.inside ? rowAt(U, M.light, p) : -1; const O5 = M?.light?.outlines?.[5], m = ctx.camera?.matrixWorld.elements, d = G.uSunDir.value;
+      const M = ctx.materials, U = M?.uniforms; self.row = U?.uOffData?.value && G.uOfficeTex.value && M.light?.inside ? rowAt(U, M.light, p) : -1; const O5 = M?.light?.outlines?.[typical], m = ctx.camera?.matrixWorld.elements, d = G.uSunDir.value;
       if (O5?.length && m) { const key = [m[0], m[1], m[2], m[8], m[9], m[10], m[12], m[13], m[14], d.x, d.y], moved = key.some((v, i) => Math.abs(v - was[i]) > (i > 5 && i < 9 ? 2e-3 : 2e-5)); if (moved || snap || !started) { was.set(key); const to = self.row >= 0 || el <= self.day.from ? 0 : shaded(area(O5) > 0 ? O5 : [...O5].reverse(), ctx.camera); self.shade += (to - self.shade) * (snap || !started ? 1 : 1 - Math.exp(-dt / .8)); } }
       open(el, gain);
-      if (self.row >= 0) { const O = M.light.outlines?.[self.level]; if (O && O !== hullOf) buildHull(O, self.level > 0 ? .3 : .05); for (const v of notch) if (v.x || v.y) v.w = v.x * p.x + v.y * p.z - v.z; const shut = self.row >= G.uOfficeCount.value && isClosed(M.light.plans?.[self.level], p.x, -p.z); measure(U, M.light, self.row, p); if (direct && ctx.camera) self.panes = panes(U, self.row, p, ctx.camera); for (let c = 0; c < 3; c++) mix[c] = (sunny[c] *= shut ? .08 : 1) + lamp[c]; const E = LUMA[0] * mix[0] + LUMA[1] * mix[1] + LUMA[2] * mix[2], k = E / (E + 2e-5), c = self.row < G.uOfficeCount.value || shut ? 0 : self.level === 0 && inShop(M.light.plans?.[0], p.x, -p.z) ? 2 : 1, part = a => a[c] * k; place = c === 1 ? 1 : 0; adaptation(mix, part(self.share), goal, part(self.blue)); } else goal.set(plain); // in the dark nothing adapts
+      if (self.row >= 0) { const O = M.light.outlines?.[self.level]; if (O && O !== hullOf) buildHull(O, self.level !== ground ? .3 : .05); for (const v of notch) if (v.x || v.y) v.w = v.x * p.x + v.y * p.z - v.z; const shut = self.row >= G.uOfficeCount.value && isClosed(M.light.plans?.[self.level], p.x, -p.z); measure(U, M.light, self.row, p); if (direct && ctx.camera) self.panes = panes(U, self.row, p, ctx.camera); for (let c = 0; c < 3; c++) mix[c] = (sunny[c] *= shut ? .08 : 1) + lamp[c]; const E = LUMA[0] * mix[0] + LUMA[1] * mix[1] + LUMA[2] * mix[2], k = E / (E + 2e-5), c = self.row < G.uOfficeCount.value || shut ? 0 : self.level === ground && inShop(M.light.plans?.[ground], p.x, -p.z) ? 2 : 1, part = a => a[c] * k; place = c === 1 ? 1 : 0; adaptation(mix, part(self.share), goal, part(self.blue)); } else goal.set(plain); // in the dark nothing adapts
       const k = snap || !started ? 1 : 1 - Math.exp(-dt / self.time); started = true; for (let i = 0; i < 9; i++) now[i] += (goal[i] - now[i]) * k; self.common += (place - self.common) * (self.inside < .01 ? 1 : k); self.inside += ((self.row >= 0 ? 1 : 0) - self.inside) * k; return now;
     },
   };

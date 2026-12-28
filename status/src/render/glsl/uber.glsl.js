@@ -5,7 +5,7 @@ import { BRDF } from './brdf.glsl.js';
 import { HAS, UBER_VERTEX, UBER_VERTEX_DESK } from './uber_vertex.glsl.js';
 import { UBER_SURFACE } from './uber_surface.glsl.js';
 import { ARRIVED, MAP_NOISE, UBER_WEAR } from './uber_wear.glsl.js';
-import { GLASS_LINE, UBER_LIGHT, UBER_OUTLINE } from './uber_light.glsl.js';
+import { UBER_LIGHT, UBER_OUTLINE } from './uber_light.glsl.js';
 import { GLASS_CAUSTICS } from './glass_caustics.glsl.js';
 import { RTFX_LAYERS } from './rtfx_layers.glsl.js';
 
@@ -60,7 +60,7 @@ uniform vec4 uObj;
 #else
 ${BRDF}${UBER_WEAR}${UBER_SURFACE}${UBER_OUTLINE}${RTFX_LAYERS}
 vec4 mirrorLayer() {
-  if (uRtfxOn.x <= 0.) return vec4(0.); vec3 Ng = inWall(normalize(gl_FrontFacing ? vN : -vN)); float in_ = vInside; if (in_ > .004 && in_ < .996) { vec3 q = vLoc + Ng * .1; in_ = outlineDistance(vec2(q.x, -q.z), uOfficeCount + max(vIds.z, 0)) > ${GLASS_LINE} ? 1. : 0.; } // as in shade()
+  if (uRtfxOn.x <= 0.) return vec4(0.); vec3 Ng = inWall(normalize(gl_FrontFacing ? vN : -vN)); float in_ = vInside; if (in_ > .004 && in_ < .996) { vec3 q = vLoc + Ng * .1; in_ = outlineDistance(vec2(q.x, -q.z), uOfficeCount + max(vIds.z, 0)) > uHouseBay.w ? 1. : 0.; } // as in shade()
   bool inside = in_ > .5, moves = (vIds.w & 512) != 0; if (inside && vIds.z != int(uRtfxOn.w)) return vec4(0.); vec4 m1 = mt(1), m4 = mt(4), plain = glPlain(Ng, inside, moves); if (mt(0).a > .55 && m1.y < .01 && ((int(m4.y + .5) & F_WET) == 0 || uWet <= 0.)) return plain;
   vec3 V = uCamPos - vW; float dist = length(V); V /= max(dist, 1e-4); Surf s = surface(V, dist, 1.); float r = glKeep(s.rough, specularAA(s.N, s.rough)), cr = s.coat > .01 ? glKeep(s.coatRough, specularAA(s.coatN, s.coatRough)) : 1., fc = s.coat * (s.coatF0 + (1. - s.coatF0) * pow5(1. - clamp(dot(s.coatN, V), 0., 1.)));
   vec4 g = glPack(s.N, s.coatN, r, cr, s.own, max3(specAlbedo(vec3(mix(.08 * m4.x, .75, s.metal)), envBRDF(clamp(dot(s.N, V), 1e-3, 1.), r))) * (1. - fc), fc, s.T, s.aniso * step(.5, s.metal), inside, moves); return g.w > 0. ? g : plain;

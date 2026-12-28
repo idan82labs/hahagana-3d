@@ -7,12 +7,12 @@
 // - A quality picked by hand keeps its models, shaders and shadows; rays and pixels still give way until 24 pictures a second hold.
 // - Where not even the lowest rung of the full version makes 20 pictures a second for some seconds, the page starts once more as the fast version, with the same view, and that is kept for a month (version.js).
 // For tests: ?ladder=0 off (pixels and rays each for themselves, as before) | cover=1 | 0 the picture of before | rung=N always this one, 1 = the lowest | fps=N as if the machine made N pictures a second on the first rung. ctx.deterministic: off
-import { TIERS, guessTier, power, cardName, direct, lean, desk, lite, snug, webkit } from './quality.js'; import { SOFT, finished, version } from './version.js';
+import { TIERS, guessTier, power, cardName, direct, lean, desk, lite, snug, webkit } from './quality.js'; import { SOFT, finished, key, version } from './version.js';
 import { GROUPS, createLadder, find, first, rank, rungs } from './ladder.js';
 import { createResolution } from './resolution.js';
 import { change, dropGpu, ended } from './guard.js';
 
-const KEY = 'status.ladder', MADE = 6 /* to be raised when rungs or costs change */, DAY = 864e5, KEPT = 90 * DAY, FEW = 6 /* screens */, REST = 12 /* frames without movement before another quality comes in */, PATIENT = 5000 /* ms of fewer than 20 pictures a second, even on the lowest rung */, PATIENCE = 15e3 /* ms that a quality picked by hand waits for its shaders */, LONGING = 2e4 /* ms that a better quality waits for the view to rest */, HASTE = 5e3 /* … in the first minute, while the rooms are still filling up anyway */, SETTLED = 2000 /* ms after the last shader until slow pictures count against the version */, PAUSE = 500 /* ms after the start of a pause that src/wg makes so that Safari shows 60 pictures a second again */;
+const KEY = key('ladder'), MADE = 6 /* to be raised when rungs or costs change */, DAY = 864e5, KEPT = 90 * DAY, FEW = 6 /* screens */, REST = 12 /* frames without movement before another quality comes in */, PATIENT = 5000 /* ms of fewer than 20 pictures a second, even on the lowest rung */, PATIENCE = 15e3 /* ms that a quality picked by hand waits for its shaders */, LONGING = 2e4 /* ms that a better quality waits for the view to rest */, HASTE = 5e3 /* … in the first minute, while the rooms are still filling up anyway */, SETTLED = 2000 /* ms after the last shader until slow pictures count against the version */, PAUSE = 500 /* ms after the start of a pause that src/wg makes so that Safari shows 60 pictures a second again */;
 /** shaders of a quality: 0 the short ones, 1 the others */ const code = tier => (lite || tier !== 'low' ? 1 : 0);
 const read = () => { try { const v = JSON.parse(localStorage.getItem(KEY)); return v?.v === MADE && v.at ? v : null; } catch { return null; } }, write = v => { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch { /* storage is blocked */ } };
 
@@ -101,7 +101,7 @@ export function createClimb({ store, renderer, wg = null, broke = 0, params: Q, 
     const r = ladder.list[i]; if (strict && i > ladder.state.at && (enough() || r.set.px !== rung.set.px /* a larger canvas */)) return false; if (same(r, rung)) return true; const rests = !shown || (size.state.calm >= REST && now() - rested > 250), c = code(r.tier); if (c !== code(rung.tier) && (!shaders(c) || (ctx.pipeline?.gate && !rests) /* there things only appear a few at a time */)) return false; if (rests || i < ladder.state.at) return true; if (now() - asked > 1000) longing = now(); asked = now(); return now() - longing > (now() - born < 6e4 || rung.soft ? HASTE : LONGING); }
   /** path tracing at rest belongs to the best quality, unless somebody has decided otherwise (ui: status.paths) */
   function trace() {
-    if (lean || test || !ctx.gpu?.state || ctx.gpu.state === 'none') return; let chosen = null; try { chosen = localStorage.getItem('status.paths'); } catch { /* blocked */ } if (chosen) { paths = false; return; }
+    if (lean || test || !ctx.gpu?.state || ctx.gpu.state === 'none') return; let chosen = null; try { chosen = localStorage.getItem(key('paths')); } catch { /* blocked */ } if (chosen) { paths = false; return; }
     const s = ladder.state, want = rung.paths && s.settled[s.place] === rung.id; if (want && !paths && store.get('paths') === 'off') { paths = true; store.set({ paths: 'auto' }); } else if (paths && !rung.paths) { paths = false; store.set({ paths: 'off' }); } }
   let told = '';
   function remember() { // a rung has held for the first time, or for the first time here

@@ -1,5 +1,5 @@
 // Sun shadows of the open country, about 1.7 km around the building: one height picture along the sun rays ("the highest thing on the way to the sun"), drawn on the
-// ground plane so that a texel has the same size everywhere. Redrawn only when the sun has moved. Casters: far houses, neighbours, STATUS itself (boxes), trees, masts.
+// ground plane so that a texel has the same size everywhere. Redrawn only when the sun has moved. Casters: far houses, neighbours, the building itself (boxes), trees, masts.
 import * as THREE from 'three';
 import { G } from '../render/globals.js';
 
@@ -24,7 +24,7 @@ void main() { // the card stands square to the sun, as high and wide as the crow
   float s = floor(aA.y * 255. + .5), v = aA.w > .5 ? 1. : 0., fl = fract(aA.w * 7.3) > .5 ? 1. : -1.; vUV = vec2((s * 2. + v + .5 + k.x * fl * .49) / 16., (fract(aA.w * 3.17) > .5 ? .5 : 0.) + .003 + k.y * .494); gl_Position = sunClip(p + vec3(0., aT.w * .52, 0.) + r * (k.x * R) + u * ((k.y - .5) * h)); }`,
 `precision highp float; uniform sampler2D uCardA; in vec2 vUV; out vec4 o; void main() { if (texture(uCardA, vUV).a < .42) discard; o = vec4(1.); }`];
 
-export function createFarShadow(renderer, { size = 3072, half = 1700, centre = [35, -14], cards }) {
+export function createFarShadow(renderer, { size = 3072, half = 1700, centre = [0, 0], cards }) {
   const depth = new THREE.DepthTexture(size, size, THREE.UnsignedShortType); depth.compareFunction = THREE.LessEqualCompare; depth.minFilter = depth.magFilter = THREE.LinearFilter;
   const none = new THREE.DepthTexture(1, 1, THREE.UnsignedShortType); none.compareFunction = THREE.LessEqualCompare; none.minFilter = none.magFilter = THREE.LinearFilter; none.needsUpdate = true; // bound until the first picture exists: the sampler needs a depth texture with compare mode
   const rt = new THREE.WebGLRenderTarget(size, size, { format: THREE.RedFormat, type: THREE.UnsignedByteType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthTexture: depth, generateMipmaps: false });

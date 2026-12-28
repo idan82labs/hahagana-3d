@@ -3,7 +3,7 @@
 const down = [0, -1, 0], up = [0, 1, 0];
 /** irradiance (kilolux) of the sky on a surface that looks along n, from the nine numbers of sky.js */
 export function irradiance(sh, n, out = [0, 0, 0]) { const [x, y, z] = n, w = [1, y, z, x, x * y, y * z, 3 * z * z - 1, x * z, x * x - y * y]; for (let k = 0; k < 3; k++) { let s = 0; for (let i = 0; i < 9; i++) s += w[i] * sh[i].getComponent(k); out[k] = Math.max(s, 0); } return out; }
-const gain = get => Math.min(Math.max(get('uExposure') || 1, 1e-6), 1e6);
+const gain = get => Math.min(Math.max(get('uExposure') || 1, 1e-6), 1e6), at = (k, none) => get => get('uHouseAt')?.[k] ?? none;
 export const FRAME = [
   // written by the code (index.js). size: full picture, picture of the rays · walk: roots of the static hierarchy and of the top level, most cells per ray, big pixels per small one and side
   // far: how far a ray goes (m) · gain: exposure of the picture, dim: 1 / gain · tiles: how many of 8 x 8 small pixels · soft: size of the picture that rough surfaces are blurred in · sign: row of the material whose lit back stands in front of panes · most: how long the average may get (code of settle)
@@ -19,6 +19,8 @@ export const FRAME = [
   ['lampA', 'vec4f', 'uLampA'], ['lampB', 'vec4f', 'uLampB'], ['skyPar', 'vec4f', 'uSkyPar'], ['nightZen', 'vec3f', 'uNightZen'], ['nightHor', 'vec3f', 'uNightHor'], ['glow', 'vec3f', 'uGroundGlow'], ['paneRim', 'vec3f', 'uPaneRim'], ['paneGrad', 'vec3f', 'uPaneGrad'], ['paneBand', 'vec3f', 'uPaneBand'], ['fin', 'vec4f', 'uGlassFin'],
   ['grid', 'vec4f', 'uRtGrid'], ['groundXf', 'vec4f', 'uRtGroundXf'], ['groundNear', 'vec4f', 'uRtGroundNear'], ['groundPar', 'vec4f', 'uRtGroundPar'], ['room', 'vec4f', 'uRtRoom'], ['level', 'vec4f', 'uRtLevel', 12], ['glassT', 'vec3f', 'uRtGlassT'],
   ['volXf', 'vec4f', 'uRtVolXf'], ['volH', 'vec4f', 'uRtVolH'], ['volPart', 'f32', get => get('uRtVolH').y || .25], ['volShare', 'f32', get => get('uRtVolH').x], ['volZ', 'vec2f', 'uRtVolZ', 12], ['lmPar', 'vec4f', 'uRtLmPar'], ['lmScale', 'vec4f', 'uRtLmScale', 8], ['lmTint', 'vec3f', 'uRtLmTint', 4], ['outXf', 'vec4f', 'uOutXf'], ['outCol', 'vec3f', 'uOutCol', 3],
+  // the building (render/glsl/house.glsl.js): places of the ground floor, the lowest office floor and the highest storey with rooms in `level`, the storey whose baked light the others borrow · edge of the shops, from floor to floor, y * z + w = storeys · free height of the rooms (z), glass line (w) · rows of lamps in the soffits of the balconies (balcony.glsl.js)
+  ['atGround', 'i32', at('x', 0)], ['atFirst', 'i32', at('y', 1)], ['atLast', 'i32', at('z', 10)], ['lend', 'i32', get => get('uRtSquares')?.w ?? 6], ['rise', 'vec4f', 'uHouseRise'], ['bay', 'vec4f', 'uHouseBay'], ['deckRow', 'vec4f', 'uDeckRow', 6], ['deckOut', 'vec4f', 'uDeckOut', 6], ['deckBox', 'vec4f', 'uDeckBox', 6], ['deckOn', 'vec4f', 'uDeckOn', 6],
   // rooms (index.js). ready: the storey whose rooms stand in the hierarchies complete, -1 none: only there rays may begin inside of the building · rim: corners of the outlines (plan, two to a vec4f), rimAt: per storey the first one and, from bit 16, their number (0: nobody asks)
   ['ready', 'i32', 'ready'], ['rim', 'vec4f', 'rim', 40], ['rimAt', 'vec4u', 'rimAt', 3],
 ];

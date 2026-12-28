@@ -1,21 +1,21 @@
-// Interface of the STATUS model. create(ctx) fills #ui and returns { update, resize, toast, insets, link, act, state }.
+// Interface of the model. create(ctx) fills #ui and returns { update, resize, toast, insets, link, act, state }.
 // Two stores drive everything: ctx.store (what the model shows, shared with all modules) and app.ui (what the interface shows).
 // Form factors: 'desk' = building strip, side panel, corner bar, sun dock; 'port' / 'land' = phones with tabs and sheets.
 import { createStore } from '../core/store.js'; import { release } from '../core/version.js';
 import { h, scope, slot, clamp, reduced, trap, mem } from './dom.js';
 import { icon } from './icons.js';
 import { iconBtn, eyebrow } from './controls.js';
-import { t, num, has, setLang, getLang, rtl, nameOf, officeName, dirName, sector } from './i18n.js';
+import { t, num, has, setLang, getLang, rtl, nameOf, officeName, dirName, said } from './i18n.js';
 import { createData } from './data.js';
 import { createCamera } from './camera.js';
 import { createActions } from './actions.js';
 import { buildCode, buildLink, decodeFit, encodeFit, read, restore, settle, show } from './share.js';
-import { strip, chips, floorList, floorShort, floorFacts } from './strip.js';
+import { strip, chips, floorList, floorFacts } from './strip.js';
 import { floorPanel } from './floor.js';
 import { officeCard } from './office.js';
 import { timeDock, compass } from './time.js';
 import { viewsPanel } from './views.js';
-import { useSky } from './sun.js';
+import { useSky, T0, T1 } from './sun.js';
 import { sectionPanel, qualityPanel, photoPanel, sharePanel, placePanel, morePanel } from './tools.js';
 import { helpSheet, aboutSheet, pictureSheet } from './sheets.js';
 import { RAYS, rayWatch, raysLine } from './rays.js';
@@ -33,9 +33,9 @@ function createClock(app) {
 
 export async function create(ctx) {
   const root = document.getElementById('ui'), { store } = ctx; setLang(store.get('lang'));
-  useSky(ctx.sky); const data = await createData(ctx), fitFov = await import('../nav/rig.js').then(m => m.fitFov, () => null), ui = createStore({ form: formOf(innerWidth, innerHeight), start: false, end: null, tab: null, snap: 'half', sheet: null, hidden: false, big: false, viewIndex: 0, hoverLevel: null, hoverOffice: null, compare: {}, home: null, before: null, place: null, lift: null, shot: null, photo: 'idle', spp: 256, hint: false, /** rays at work */ traced: false, /** what the running performance test does */ bench: null });
-  if (!ctx.deterministic && !ctx.version?.live?.can && store.get('rays') === 'auto' && RAYS.includes(mem.get('status.rays'))) store.set({ rays: mem.get('status.rays') }); // per device, like the quality
-  if (!ctx.deterministic && ['auto', 'off'].includes(mem.get('status.paths'))) store.set({ paths: mem.get('status.paths') });
+  const data = await createData(ctx), { house } = data; useSky(ctx.sky, house); if (!globalThis.__HOUSE?.facts) globalThis.__HOUSE?.dress?.(data.facts); /* a release whose page does not say which building it is */ const fitFov = await import('../nav/rig.js').then(m => m.fitFov, () => null), ui = createStore({ form: formOf(innerWidth, innerHeight), start: false, end: null, tab: null, snap: 'half', sheet: null, hidden: false, big: false, viewIndex: 0, hoverLevel: null, hoverOffice: null, compare: {}, home: null, before: null, place: null, lift: null, shot: null, photo: 'idle', spp: 256, hint: false, /** rays at work */ traced: false, /** what the running performance test does */ bench: null });
+  if (!ctx.deterministic && !ctx.version?.live?.can && store.get('rays') === 'auto' && RAYS.includes(mem.get('rays'))) store.set({ rays: mem.get('rays') }); // per device, like the quality
+  if (!ctx.deterministic && ['auto', 'off'].includes(mem.get('paths'))) store.set({ paths: mem.get('paths') });
   ui.merge = ui.merge.bind(ui); const app = { ctx, store, data, ui, fitFov, dir: dirName, touch: () => matchMedia('(pointer: coarse)').matches };
   app.clock = createClock(app); app.cam = createCamera(app); app.act = createActions(app); app.bench = createBenchmark(app); const { act } = app, S = scope(); let part = null, dial = null, mode = null, line = null, seen = {};
   const guard = (name, f) => { try { return f(); } catch (e) { ctx.report?.(`ui.${name}`, e); return h('p.empty', null, name); } };
@@ -56,7 +56,7 @@ export async function create(ctx) {
   const startKind = () => (store.get('office') && data.byId.has(store.get('office')) ? 'office' : store.get('level') && data.level(store.get('level')) ? 'floor' : null);
   const startBody = s => { const k = startKind(); return k === 'office' ? guard('office', () => officeCard(app, s, store.get('office'))) : k === 'floor' ? guard('floor', () => floorPanel(app, s, store.get('level'))) : null; };
   const tool = (s, name) => [guard(name, () => TOOLS[name](app, s))].flat();
-  const logo = cls => h(`button.mark.${cls}`, { type: 'button', 'data-k': 'mark', 'aria-label': `STATUS Business House. ${t('home')}`, onclick: () => act.home() }, h('i'));
+  const logo = cls => h(`button.mark.${cls}`, { type: 'button', 'data-k': 'mark', 'aria-label': `${data.name()}. ${t('home')}`, onclick: () => act.home() }, data.facts.brand?.mark ? h('i') /* its picture: --mark, index.html */ : h('b', { 'aria-hidden': 'true' }, data.initials));
   const langBtn = cls => h(`button.ib.lang.${cls}`, { type: 'button', 'data-k': 'lang', lang: getLang() === 'he' ? 'en' : 'he', 'aria-label': t('switchLang'), 'data-tip': t('switchLang'), onclick: () => act.lang() }, t('otherLang'));
 
   /** where a walking visitor is: "Lobby, Ground floor" */
@@ -69,7 +69,7 @@ export async function create(ctx) {
     const exit = (label, k) => h('button.btn.line.sm', { type: 'button', 'data-k': 'exit', onclick: () => act.leave() }, icon(k, 16), label), ctl = (k, ic, label, run, cls) => iconBtn(ic, label, run, { 'data-k': k, cls });
     function sync() {
       const m = store.get('mode'), o = data.byId.get(store.get('office')), k = document.activeElement?.closest?.('.modebar [data-k]')?.dataset.k; kind = m === 'office' && o ? 'office' : m === 'walk' || m === 'office' ? 'walk' : m === 'tour' ? 'tour' : null; el.classList.toggle('on', !!kind); el.dataset.kind = kind || ''; el.inert = !kind; segs = []; if (!kind) return;
-      if (kind === 'office') { const v = o.views[ui.get('viewIndex')], q = act.other(); el.replaceChildren(h('div.mb-t', null, h('b', null, t('mode.at', { office: officeName(o), floor: nameOf(data.level(o.level)) })), look, v && !port && h('span.mb-s', null, t(`see.${sector(v.bearing)}`))), h('div.mb-a', null, (q || ctx.nav?.otherSide) && h('button.btn.sm', { type: 'button', 'data-k': 'flip', 'data-tip': `${t('mode.flip')} (O)`, onclick: () => act.flip() }, icon('swap', 16), t('mode.flipShort')), h('button.btn.line.sm', { type: 'button', 'data-k': 'openfit', 'aria-pressed': String(form === 'desk' ? ui.get('start') : ui.get('tab') === 'floors'), onclick: () => (form === 'desk' ? ui.set({ start: !ui.get('start') }) : act.tab('floors')) }, icon('fit', 16), t('openFit')), exit(t('exit'), 'close'))); }
+      if (kind === 'office') { const v = o.views[ui.get('viewIndex')], q = act.other(); el.replaceChildren(h('div.mb-t', null, h('b', null, t('mode.at', { office: officeName(o), floor: nameOf(data.level(o.level)) })), look, v && !port && h('span.mb-s', null, data.outlook(v.bearing).see)), h('div.mb-a', null, (q || ctx.nav?.otherSide) && h('button.btn.sm', { type: 'button', 'data-k': 'flip', 'data-tip': `${t('mode.flip')} (O)`, onclick: () => act.flip() }, icon('swap', 16), t('mode.flipShort')), h('button.btn.line.sm', { type: 'button', 'data-k': 'openfit', 'aria-pressed': String(form === 'desk' ? ui.get('start') : ui.get('tab') === 'floors'), onclick: () => (form === 'desk' ? ui.set({ start: !ui.get('start') }) : act.tab('floors')) }, icon('fit', 16), t('openFit')), exit(t('exit'), 'close'))); }
       else if (kind === 'walk') el.replaceChildren(h('div.mb-t', null, h('b', null, placeText()), look, h('span.mb-s', null, t(app.touch() ? 'mode.walkTouch' : 'mode.walkHint'))), h('div.mb-a', null, exit(t('mode.exitWalk'), 'close')));
       else { const q = tourNow(); step = q ? `${q.index}|${q.playing}` : ''; segs = Array.from({ length: q?.count || 0 }, () => h('i')); el.replaceChildren(h('div.mb-t', null, h('b', null, q?.name || t('mode.tour')), h('span.mb-l', null, q && t('mode.step', { i: q.index + 1, n: q.count }))), h('div.mb-a.tc', null, q && ctl('tprev', 'chevron', t('tour.prev'), () => app.cam.stepTour(-1), 'rev'), q && ctl('tplay', q.playing ? 'pause' : 'play', t(q.playing ? 'tour.pause' : 'tour.play'), () => app.cam.pauseTour()), q && ctl('tnext', 'chevron', t('tour.next'), () => app.cam.stepTour(1)), exit(t('mode.stop'), 'stop')), h('div.mb-p', { 'aria-hidden': 'true' }, ...segs)); tick(q); }
       if (k) (el.querySelector(`[data-k="${k}"]`) || el.querySelector('[data-k="exit"]'))?.focus({ preventScroll: true });
@@ -82,7 +82,7 @@ export async function create(ctx) {
   function caption(s) { const el = h('div.caption', { 'aria-live': 'polite' }); let key = ''; const say = q => { const k = q ? `${q.id}${q.index}` : ''; if (k === key) return; key = k; el.classList.toggle('on', !!(q && (q.title || q.text))); if (q) el.replaceChildren(h('b', null, q.title), h('p', null, q.text)); }; mode.say = say; const f = () => say(store.get('mode') === 'tour' ? tourNow() : null); s.on(store, 'mode', f); f(); return el; }
   /** in front of a lift: which floor? */
   function liftBox(s) {
-    const el = h('div.lift.field', { role: 'group', 'aria-label': t('lift') }), sync = () => { const q = ui.get('lift'), on = !!q && store.get('mode') === 'walk'; el.classList.toggle('on', on); el.inert = !on; if (on) el.replaceChildren(h('p', null, t('lift.ask')), h('div.lift-f', null, ...q.levels.map(id => data.level(id)).filter(Boolean).map(l => h('button.chip', { type: 'button', 'data-k': `lift${l.id}`, 'aria-label': nameOf(l), 'aria-current': l.id === q.level ? 'true' : null, disabled: l.id === q.level, onclick: () => act.ride(l.id) }, floorShort(l))))); }; s.on(ui, 'lift', sync); s.on(store, 'mode', sync); sync(); return el;
+    const el = h('div.lift.field', { role: 'group', 'aria-label': t('lift') }), sync = () => { const q = ui.get('lift'), on = !!q && store.get('mode') === 'walk'; el.classList.toggle('on', on); el.inert = !on; if (on) el.replaceChildren(h('p', null, t('lift.ask')), h('div.lift-f', null, ...q.levels.map(id => data.level(id)).filter(Boolean).map(l => h('button.chip', { type: 'button', 'data-k': `lift${l.id}`, 'aria-label': nameOf(l), 'aria-current': l.id === q.level ? 'true' : null, disabled: l.id === q.level, onclick: () => act.ride(l.id) }, data.no(l))))); }; s.on(ui, 'lift', sync); s.on(store, 'mode', sync); sync(); return el;
   }
 
   function desk(s) {
@@ -93,7 +93,7 @@ export async function create(ctx) {
 
     const item = (k, run, pressed = () => ui.get('end') === k) => { const b = h('button.bi', { type: 'button', 'data-k': `bar${k}`, onclick: run }, t(k)); const f = () => b.setAttribute('aria-expanded', String(pressed())); s.on(ui, 'end', f); f(); return b; }, ico = (k, ic) => { const b = iconBtn(ic, t(k), () => act.end(k), { 'data-k': `bar${k}` }), f = () => b.setAttribute('aria-expanded', String(ui.get('end') === k)); s.on(ui, 'end', f); f(); return b; };
     const walk = h('button.bi', { type: 'button', 'data-k': 'barwalk', onclick: () => (store.get('mode') === 'walk' ? act.leave() : act.walk()) }, t('walk')), wf = () => walk.setAttribute('aria-pressed', String(store.get('mode') === 'walk')); s.on(store, 'mode', wf); wf();
-    const bar = h('nav.bar.field', { 'aria-label': t('menu') }, h('div.bar-t', null, item('views', () => act.end('views')), walk, item('section', () => act.end('section')), item('photo', () => act.end('photo')), item('place', () => act.end('place'))), h('div.bar-i', null, h('span.in-only', null, ico('photo', 'camera')), ico('share', 'share'), ico('quality', 'gauge'), iconBtn('help', t('help'), () => act.sheet('help'), { 'data-k': 'help' }), iconBtn('info', t('about'), () => act.sheet('about'), { 'data-k': 'about' })));
+    const bar = h('nav.bar.field', { 'aria-label': t('menu') }, h('div.bar-t', null, item('views', () => act.end('views')), walk, item('section', () => act.end('section')), item('photo', () => act.end('photo')), data.hasPlace && item('place', () => act.end('place'))), h('div.bar-i', null, h('span.in-only', null, ico('photo', 'camera')), ico('share', 'share'), ico('quality', 'gauge'), iconBtn('help', t('help'), () => act.sheet('help'), { 'data-k': 'help' }), iconBtn('info', t('about'), () => act.sheet('about'), { 'data-k': 'about' })));
     const end = h('section.end.field'), fillEnd = slot(end, s, (c, name) => [h('header.eh', null, h('h2', { tabindex: '-1' }, t(name)), iconBtn('close', t('close'), () => ui.set({ end: null }), { 'data-k': 'endclose' })), h('div.eb-b', null, ...tool(c, name))]);
     const syncEnd = () => { const k = ui.get('end'), had = end.contains(document.activeElement); end.classList.toggle('on', !!k); end.inert = !k; if (k) { end.setAttribute('aria-label', t(k)); fillEnd(k); end.lastElementChild.scrollTop = 0; } else if (had) bar.querySelector(`[data-k="bar${seen.end}"]`)?.focus(); seen.end = k; layout(); }; s.on(ui, 'end', syncEnd);
     const dock = h('section.dock.field', { 'aria-label': t('time') }, guard('time', () => timeDock(app, s))); dial = guard('compass', () => compass(app, s)); line = ctx.deterministic ? null : raysLine(app); const mb = modeBar(s); // the line is left out of reproducible pictures
@@ -101,7 +101,7 @@ export async function create(ctx) {
   }
 
   function phone(s, form) {
-    const tabs = h('nav.tabs.field', { 'aria-label': t('menu') }), defs = [['floors', 'floors', t('floorsTab')], ['views', 'eye', t('views')], ['light', 'arc', t('lightTab')], ['section', 'layers', t('section')], ['more', 'more', t('more')]], MORE = ['photo', 'share', 'place', 'quality'], btn = new Map();
+    const tabs = h('nav.tabs.field', { 'aria-label': t('menu') }), defs = [['floors', 'floors', t('floorsTab')], ['views', 'eye', t('views')], ['light', 'arc', t('lightTab')], ['section', 'layers', t('section')], ['more', 'more', t('more')]], MORE = ['photo', 'share', ...(data.hasPlace ? ['place'] : []), 'quality'], btn = new Map();
     for (const [k, ic, label] of defs) { const b = h('button.tab', { type: 'button', 'data-k': `tab${k}`, onclick: () => act.tab(k === 'more' && MORE.includes(ui.get('tab')) ? ui.get('tab') : k) }, icon(ic, 22), h('span', null, label)); btn.set(k, b); tabs.append(b); }
     const grip = h('button.grip', { type: 'button', 'data-k': 'grip', 'aria-label': t('grip'), 'aria-expanded': 'false' }, h('i')), body = h('div.sh-b'), sheet = h('section.sheet.field', null, form === 'port' && grip, body);
     const title = (k, back) => h('header.eh', null, back && iconBtn('arrow', t('back'), () => act.tab('more'), { cls: 'rev', 'data-k': 'shback' }), h('h2', { tabindex: '-1' }, k === 'light' ? t('time') : t(k)), iconBtn('close', t('close'), () => ui.set({ tab: null }), { 'data-k': 'shclose' }));
@@ -125,7 +125,7 @@ export async function create(ctx) {
 
   // --- build / rebuild (language and form factor change the structure)
   let B = null; function build() {
-    const f = ui.get('form'), k = document.activeElement?.closest?.('#ui [data-k]')?.dataset.k, y = root.querySelector('.start,.sh-b')?.scrollTop || 0; B?.end(); B = S.child(); sizes.disconnect(); dial = null; mode = null; line = null; part = null; root.dataset.form = f; ctx.canvas?.setAttribute?.('aria-label', getLang() === 'he' ? 'מודל תלת־ממדי של בניין STATUS' : '3D model of the STATUS building');
+    const f = ui.get('form'), k = document.activeElement?.closest?.('#ui [data-k]')?.dataset.k, y = root.querySelector('.start,.sh-b')?.scrollTop || 0; B?.end(); B = S.child(); sizes.disconnect(); dial = null; mode = null; line = null; part = null; root.dataset.form = f; ctx.canvas?.setAttribute?.('aria-label', t('canvas', { name: said(data.facts.short) || data.name() }));
     const v = f === 'desk' ? desk(B) : phone(B, f); stage.replaceChildren(...v.els); v.after(); peek.replaceChildren(iconBtn('eye', t('show'), () => act.hide(false), { 'data-k': 'peek' })); sheetSync(); hint(); if (k) root.querySelector(`[data-k="${CSS.escape(k)}"]`)?.focus({ preventScroll: true }); const sc = root.querySelector('.start,.sh-b'); if (sc) sc.scrollTop = y; layout();
   }
 
@@ -139,8 +139,8 @@ export async function create(ctx) {
   S.on(ui, 'sheet', sheetSync);
 
   // --- first visit: one line that points at the building strip
-  function hint() { stage.querySelector('.hintbox')?.remove(); if (!ui.get('hint') || store.get('level') || act.inside() || (ui.get('form') !== 'desk' && ui.get('tab'))) return; const el = h('div.hintbox.field', { role: 'note' }, h('span', null, t('hintFloor')), h('button.txt', { type: 'button', 'data-k': 'gotit', onclick: () => { mem.set('status.seen', '1'); ui.set({ hint: false }); } }, t('gotIt'))); stage.append(el); }
-  S.on(ui, 'hint', hint); S.on(ui, 'tab', hint); S.on(store, 'level', v => { if (v && ui.get('hint')) { mem.set('status.seen', '1'); ui.set({ hint: false }); } }); S.on(store, 'mode', hint); if (!ctx.deterministic && !mem.get('status.seen')) ctx.events?.addEventListener('ready', () => setTimeout(() => ui.set({ hint: true }), 1400), { once: true });
+  function hint() { stage.querySelector('.hintbox')?.remove(); if (!ui.get('hint') || store.get('level') || act.inside() || (ui.get('form') !== 'desk' && ui.get('tab'))) return; const el = h('div.hintbox.field', { role: 'note' }, h('span', null, t('hintFloor')), h('button.txt', { type: 'button', 'data-k': 'gotit', onclick: () => { mem.set('seen', '1'); ui.set({ hint: false }); } }, t('gotIt'))); stage.append(el); }
+  S.on(ui, 'hint', hint); S.on(ui, 'tab', hint); S.on(store, 'level', v => { if (v && ui.get('hint')) { mem.set('seen', '1'); ui.set({ hint: false }); } }); S.on(store, 'mode', hint); if (!ctx.deterministic && !mem.get('seen')) ctx.events?.addEventListener('ready', () => setTimeout(() => ui.set({ hint: true }), 1400), { once: true });
 
   // --- tooltips
   let tipFor = null, tipT = 0; const hideTip = () => { clearTimeout(tipT); tipFor = null; tip.classList.remove('on'); }, showTip = (el, wait) => { if (el === tipFor) return; hideTip(); tipFor = el; tipT = setTimeout(() => { if (!el.isConnected) return; tip.textContent = el.dataset.tip; tip.classList.add('on'); const r = el.getBoundingClientRect(), w = tip.offsetWidth, hh = tip.offsetHeight, y = r.bottom + hh + 10 > innerHeight ? r.top - hh - 8 : r.bottom + 8, side = r.width < 90 && (r.left < 80 || r.right > innerWidth - 80) && r.top > 90; tip.style.left = `${side ? (r.left < 80 ? r.right + 10 : r.left - w - 10) : clamp(r.left + r.width / 2 - w / 2, 8, innerWidth - w - 8)}px`; tip.style.top = `${side ? r.top + r.height / 2 - hh / 2 : y}px`; }, wait); };
@@ -164,9 +164,9 @@ export async function create(ctx) {
     if (ui.get('bench')) { if (e.key === 'Escape') { app.bench.stop(); done(); } else if (!/^(?:Tab|Enter|NumpadEnter|Space|F\d+)$/.test(e.code)) done(); return; } // nobody walks during the performance test
     if (e.key === 'Escape') { if (act.escape()) done(); return; } if (typing || ui.get('sheet') || e.repeat && !/Bracket/.test(e.code)) return; const d = /^(?:Digit|Numpad)(\d)$/.exec(e.code);
     const m = store.get('mode'), nav = ctx.nav || {}; if (m === 'tour' && nav.tour && !el.closest?.('button')) { if (e.code === 'Space') { app.cam.pauseTour(); done(); return; } if (e.code === 'PageDown' || e.code === 'PageUp') { app.cam.stepTour(e.code === 'PageDown' ? 1 : -1); done(); return; } } // also what a presenter's remote control sends
-    if (e.code === 'KeyH') { act.hide(); done(); } else if (e.key === '?' || (e.code === 'Slash' && e.shiftKey)) { act.sheet('help'); done(); } else if (e.code === 'KeyL') { if ((m === 'walk' || m === 'office') && nav.pointerLock) return; act.lang(); done(); } else if (e.code === 'BracketLeft' || e.code === 'BracketRight') { app.clock.stop(); store.set({ time: clamp(Math.round((store.get('time') + (e.code === 'BracketRight' ? .25 : -.25)) * 4) / 4, 5.5, 22) }); done(); }
+    if (e.code === 'KeyH') { act.hide(); done(); } else if (e.key === '?' || (e.code === 'Slash' && e.shiftKey)) { act.sheet('help'); done(); } else if (e.code === 'KeyL') { if ((m === 'walk' || m === 'office') && nav.pointerLock) return; act.lang(); done(); } else if (e.code === 'BracketLeft' || e.code === 'BracketRight') { app.clock.stop(); store.set({ time: clamp(Math.round((store.get('time') + (e.code === 'BracketRight' ? .25 : -.25)) * 4) / 4, T0, T1) }); done(); }
     else if (TOOL[e.code]) { if (ui.get('hidden')) act.hide(false); act.tool(TOOL[e.code]); done(); } else if (m === 'tour') return;
-    else if (d) { const n = +d[1] || 10; act.toggleFloor(`L${String(n).padStart(2, '0')}`); done(); } else if (e.code === 'KeyG') { act.toggleFloor('L00'); done(); } else if (e.code === 'KeyR') { act.toggleFloor('L11'); done(); }
+    else { const l = d ? data.byNumber(+d[1] || 10) : e.code === 'KeyG' ? house.ground : e.code === 'KeyR' ? house.roof : null; if (l) { act.toggleFloor(l.id); done(); } }
   }, true);
 
   // --- the model answers: pointing, picking, places, lifts, tours (events of navigation)
@@ -182,12 +182,12 @@ export async function create(ctx) {
   on('elevator', d => { d.handled = true; ui.set({ lift: d.near && !d.ride && d.levels?.length ? { level: d.level, levels: d.levels.map(l => l.id) } : null }); }); on('place', d => ui.set({ place: { ...d } })); on('tour', () => mode?.tour()); if (ctx.nav?.place) ui.set({ place: { ...ctx.nav.place } });
 
   // --- reactions to the model state, whoever changed it
-  S.on(store, 'lang', l => { mem.set('status.lang', l); setLang(l); build(); app.say(t('newLang')); });
+  S.on(store, 'lang', l => { mem.set('lang', l); setLang(l); build(); app.say(t('newLang')); });
   S.on(store, 'office', id => { const o = data.byId.get(id); if (!o) return; if (store.get('level') !== o.level) store.set({ level: o.level }); if (!act.inside() && !ui.get('start')) ui.set({ start: true, ...(ui.get('form') !== 'desk' ? { tab: 'floors' } : {}) }); });
   S.on(store, 'mode', (m, old) => { if (m === 'tour') app.clock.stop(); if ((m === 'office' || m === 'walk') && old !== m && ui.get('end')) ui.set({ end: null }); if (m !== 'walk') ui.set({ lift: null }); if (m !== 'orbit') { label = false; hov.classList.remove('on'); } root.dataset.mode = m; layout(); }); root.dataset.mode = store.get('mode');
   S.on(ui, 'traced', on => { if (!on && store.get('weather') === 'wet') store.set({ weather: 'clouds' }); }); // rays switched off after rain: see time.js
   S.on(store, 'quality', () => { root.dataset.tier = ctx.quality?.name || 'high'; }); root.dataset.tier = ctx.quality?.name || 'high'; if (ctx.quality?.lean) root.dataset.lean = ''; S.on(ui, 'form', build); build(); wake();
-  const idle = window.requestIdleCallback || (f => setTimeout(f, 900)); if (!ctx.deterministic) ctx.events?.addEventListener('ready', () => idle(() => { data.plan('L02'); data.plan('L06'); }), { once: true });
+  const idle = window.requestIdleCallback || (f => setTimeout(f, 900)); if (!ctx.deterministic) ctx.events?.addEventListener('ready', () => idle(() => { for (const i of [house.at.low, house.at.last]) if (house.levels[i]) data.plan(house.levels[i].id); }), { once: true });
 
   const watch = rayWatch(app); let acc = 0, slow = 0, fresh = true; return {
     /** the performance test: { running, result } */ bench: app.bench,

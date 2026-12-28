@@ -6,6 +6,7 @@
  "sidewalk_w_corner": -0.82,
  "tower_top": 48.29,
  "roof_balustrade_h": 1.1,
+ "bar": [[0, 15.5], [15.5, 23.9, 2.2], [23.9, 71]],
  "facade": {
   "_doc": "absolute heights; *_rel are relative to the storey's FFL. tower_top = white cap on SW and NW; n_parapet_top = N wall",
   "door_transom": 3.91,
@@ -22,17 +23,17 @@
   "terrace_edge_L01": [6.42, 6.92]
  },
  "levels": [
-  { "id": "L00", "ffl": 0.0, "h": 6.9, "name_he": "קומת קרקע", "name_en": "Ground floor", "plan": "L00" },
-  { "id": "L01", "ffl": 6.9, "h": 3.8, "name_he": "קומה 1", "name_en": "Floor 1", "plan": "L01" },
-  { "id": "L02", "ffl": 10.7, "h": 3.8, "name_he": "קומה 2", "name_en": "Floor 2", "plan": "L02" },
-  { "id": "L03", "ffl": 14.5, "h": 3.8, "name_he": "קומה 3", "name_en": "Floor 3", "plan": "L03" },
-  { "id": "L04", "ffl": 18.3, "h": 3.8, "name_he": "קומה 4", "name_en": "Floor 4", "plan": "L04" },
-  { "id": "L05", "ffl": 22.1, "h": 3.8, "name_he": "קומה 5", "name_en": "Floor 5", "plan": "L05" },
-  { "id": "L06", "ffl": 25.9, "h": 3.8, "name_he": "קומה 6", "name_en": "Floor 6", "plan": "L06" },
-  { "id": "L07", "ffl": 29.7, "h": 3.8, "name_he": "קומה 7", "name_en": "Floor 7", "plan": "L06" },
-  { "id": "L08", "ffl": 33.5, "h": 3.8, "name_he": "קומה 8", "name_en": "Floor 8", "plan": "L06" },
-  { "id": "L09", "ffl": 37.3, "h": 3.8, "name_he": "קומה 9", "name_en": "Floor 9", "plan": "L06" },
-  { "id": "L10", "ffl": 41.1, "h": 3.8, "name_he": "קומה 10", "name_en": "Floor 10", "plan": "L06" },
-  { "id": "L11", "ffl": 44.9, "h": 3.25, "name_he": "גג", "name_en": "Rooftop", "plan": "L11" }
+  { "id": "L00", "ffl": 0.0, "h": 6.9, "name_he": "קומת קרקע", "name_en": "Ground floor", "plan": "L00", "role": "ground", "facade": null, "bar_in": [1.5, 3], "about_he": "לובי, בתי קפה וחנויות", "about_en": "Lobby, cafés and shops", "note_he": "שחזור שלנו לפי ההדמיות. לקומה הזו לא פורסמה תוכנית.", "note_en": "Our reconstruction from the renderings. No plan of this floor has been published.", "shots": ["entrance", "lobby", "elevator_lobby", "cafe"] },
+  { "id": "L01", "ffl": 6.9, "h": 3.8, "name_he": "קומה 1", "name_en": "Floor 1", "plan": "L01", "role": "office", "facade": "L01", "fit": {"name_he": "מרכז רפואי", "name_en": "Medical centre", "about_he": "חדרי ייעוץ, טיפול ורפואת שיניים, קבלה ואזורי המתנה. הצעה שלנו: בתוכנית הקומה לא שורטטו כאן חדרים.", "about_en": "Consultation, treatment and dental rooms, reception and waiting areas. Our proposal: the floor plan shows no rooms here."} },
+  { "id": "L02", "ffl": 10.7, "h": 3.8, "name_he": "קומה 2", "name_en": "Floor 2", "plan": "L02", "role": "office", "facade": "typ" },
+  { "id": "L03", "ffl": 14.5, "h": 3.8, "name_he": "קומה 3", "name_en": "Floor 3", "plan": "L03", "role": "office", "facade": "typ" },
+  { "id": "L04", "ffl": 18.3, "h": 3.8, "name_he": "קומה 4", "name_en": "Floor 4", "plan": "L04", "role": "office", "facade": "typ" },
+  { "id": "L05", "ffl": 22.1, "h": 3.8, "name_he": "קומה 5", "name_en": "Floor 5", "plan": "L05", "role": "office", "facade": "typ" },
+  { "id": "L06", "ffl": 25.9, "h": 3.8, "name_he": "קומה 6", "name_en": "Floor 6", "plan": "L06", "role": "office", "facade": "typ" },
+  { "id": "L07", "ffl": 29.7, "h": 3.8, "name_he": "קומה 7", "name_en": "Floor 7", "plan": "L06", "role": "office", "facade": "typ" },
+  { "id": "L08", "ffl": 33.5, "h": 3.8, "name_he": "קומה 8", "name_en": "Floor 8", "plan": "L06", "role": "office", "facade": "typ" },
+  { "id": "L09", "ffl": 37.3, "h": 3.8, "name_he": "קומה 9", "name_en": "Floor 9", "plan": "L06", "role": "office", "facade": "typ" },
+  { "id": "L10", "ffl": 41.1, "h": 3.8, "name_he": "קומה 10", "name_en": "Floor 10", "plan": "L06", "role": "office", "facade": "typ" },
+  { "id": "L11", "ffl": 44.9, "h": 3.25, "name_he": "גג", "name_en": "Rooftop", "plan": "L11", "role": "roof", "facade": null, "about_he": "מרפסת הגג", "about_en": "The roof terrace", "note_he": "שחזור שלנו לפי ההדמיות. לקומה הזו לא פורסמה תוכנית.", "note_en": "Our reconstruction from the renderings. No plan of this floor has been published.", "shots": ["roof_terrace", "aerial_roof", "top"], "bar": [[0, 15.5, 3.1], [15.5, 23.9, 0.1], [23.9, 71, 0.6]] }
  ]
 }

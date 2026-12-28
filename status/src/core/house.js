@@ -1,0 +1,56 @@
+// What everybody has to know about the building and no model says: which storey is what, how large and how high it is, where it stands and which way it looks. Made once (main.js: ctx.house) from the building's data and nothing else:
+// no number of a building is written down in the code. What a file does not say gets a sensible value; STATUS comes out with exactly the numbers that it always had (test/house.mjs).
+// makeHouse({ levels, frames, building, offices, plans }): pure, no three.js, never throws. All but `levels` may be missing; plans: { id of a plan: the file }.
+/** what the tables of the renderer hold: storeys with basements and roof, offices, offices of a storey, corners of an outline, metres from end to end */
+export const LIMITS = { levels: 12, offices: 255, perLevel: 31, corners: 36, size: 160 };
+/** the house that the code was first written for: its place, size and look, for data without them (levels.json and frames.json of STATUS, before there was a building.json) */
+const FIRST = { box: [-.245, -.225, 71.405, 39.289], c: [35, 13], bearing: 152.3, lat: 32.7682, lon: 35.0507, tz: 'Asia/Jerusalem', date: '04-21' };
+const COMPASS = { N: 0, NE: 45, E: 90, SE: 135, S: 180, SW: 225, W: 270, NW: 315 }, turn = a => (a % 360 + 360) % 360, num = (...v) => v.find(x => Number.isFinite(x)), r2 = x => Math.round(x * 100) / 100;
+
+/** hours from UTC to the time of a place on a day: tz = a name ("Asia/Jerusalem") or the hours themselves */
+export function offset(tz, [y, m, d]) {
+  if (Number.isFinite(tz)) return tz; try { const t = Date.UTC(y, m - 1, d, 12), p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }).formatToParts(t).map(x => [x.type, +x.value])); return (Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - t) / 36e5; } catch { return null; }
+}
+const day = d => { const [a, b, c] = Array.isArray(d) ? d : String(d || FIRST.date).split('-').map(Number); return c ? [a, b, c] : [2026, a, b]; };
+const bounds = polys => { const b = [1e9, 1e9, -1e9, -1e9]; for (const p of polys) for (const [x, y] of p || []) { b[0] = Math.min(b[0], x); b[1] = Math.min(b[1], y); b[2] = Math.max(b[2], x); b[3] = Math.max(b[3], y); } return b[0] < b[2] && b[1] < b[3] ? b : null; };
+
+export function makeHouse({ levels: file, frames, building, offices, plans } = {}) {
+  const B = building || {}, P = B.place || {}, list = file?.levels || [], n = list.length, id = B.id || globalThis.__HOUSE?.id || 'status' /* index.html knows the name of the folder */, own = id === 'status', drawn = Object.values(plans || {}).filter(Boolean);
+  // --- storeys. Files without roles: the first one is the ground floor, the last one the roof; without façades: the first storey above the ground has its own, all others share one
+  const role = (l, i) => l.role || (i === 0 ? 'ground' : i === n - 1 ? 'roof' : 'office'), ceiling = file?.ceiling || 2.95;
+  const levels = list.map((l, i) => ({ ...l, i, role: role(l, i), plan: l.plan || l.id, facade: l.facade !== undefined ? l.facade : role(l, i) !== 'office' ? null : i === 1 && !list.some(x => x.facade) ? 'L01' : 'typ', /** free height under the ceiling; how high above the floor the eye can be and still be on this storey */ clear: l.ceiling || (l.h > (file?.storey || 3.8) + .6 ? l.h - .75 : ceiling), air: r2(l.h - (l.h > (file?.storey || 3.8) + .6 ? .5 : .4)) })); // a tall ground floor has ducts under its slab
+  const of = r => levels.filter(l => l.role === r), up = of('office'), ground = of('ground')[0] || null, roof = of('roof').pop() || null, closed = levels.filter(l => l.role !== 'roof'), byId = Object.fromEntries(levels.map(l => [l.id, l]));
+  const last = closed[closed.length - 1]?.i ?? -1, first = up[0]?.i ?? ground?.i ?? 0, typical = up.length ? up[up.length - 1 >> 1].i : first, low = levels.find(l => l.role === 'office' && l.facade === levels[typical]?.facade)?.i ?? first;
+  /** positions in the list, by which all tables of the renderer are sorted. ground, roof: -1 = there is none; first: lowest office floor, last: highest closed storey, typical: the office floor in the middle, low: the lowest one that has the façade of that, common: the one that lends its plan to most others */
+  const share = up.map(l => byId[l.plan] || l), users = x => share.filter(l => l === x).length, common = share.reduce((a, b) => (users(b) > users(a) ? b : a), levels[typical])?.i ?? first;
+  const at = { ground: ground?.i ?? -1, first, last, roof: roof?.i ?? -1, typical, low, common };
+  // --- size
+  const X = B.extent || {}, box = X.box || bounds(drawn.flatMap(p => [p.outline, p.slab?.outer])) || (own ? FIRST.box : bounds((offices || []).map(o => o.poly || o.polygon))) || FIRST.box, mid = [r2((box[0] + box[2]) / 2), r2((box[1] + box[3]) / 2)], c = X.c || X.centre || (own ? FIRST.c : mid);
+  const end = levels[last], roofAt = roof?.ffl ?? (end ? r2(end.ffl + (end.h || 3.8)) : 0), top = num(X.top, file?.tower_top, roofAt + 1.2);
+  // --- place
+  const date = day(P.date), g = frames?.local_EN_origin, r4 = x => (Number.isFinite(x) ? +x.toFixed(4) : undefined), bearing = num(frames?.building_frame?.x_bearing_deg, P.bearing, FIRST.bearing);
+  const place = { lat: num(r4(g?.lat), r4(P.lat), FIRST.lat), lon: num(r4(g?.lon), r4(P.lon), FIRST.lon), tz: P.tz || FIRST.tz, year: date[0], date: date.slice(1), offset: num(offset(P.tz || FIRST.tz, date), Math.round(num(r4(g?.lon), P.lon, FIRST.lon) / 15)) };
+  const toCompass = a => turn(bearing - a), toPlan = b => turn(bearing - b), sides = {}; for (const s of B.sides || []) if (Number.isFinite(s.bearing)) sides[s.id] = s.bearing;
+  if (!B.sides) { const sum = {}; for (const p of drawn) { const o = p.outline || [], area = o.reduce((s, [x, y], i) => { const q = o[(i + 1) % o.length]; return s + x * q[1] - y * q[0]; }, 0), w = area < 0 ? -1 : 1; for (const f of p.facade || []) if (f.side && f.a && f.b) { const s = sum[f.side] ||= [0, 0]; s[0] += w * (f.b[1] - f.a[1]); s[1] -= w * (f.b[0] - f.a[0]); } } for (const [k, [x, y]] of Object.entries(sum)) if (Math.hypot(x, y) > .1) sides[k] = toCompass(Math.atan2(y, x) * 180 / Math.PI); }
+  // --- what is too much for the tables
+  const crowd = {}; for (const o of offices || []) crowd[o.level] = (crowd[o.level] || 0) + 1; const most = Math.max(0, ...Object.values(crowd)), size = Math.max(box[2] - box[0], box[3] - box[1]), corners = Math.max(0, ...drawn.map(p => p.outline?.length || 0)), too = [];
+  if (n > LIMITS.levels) too.push(`${n} storeys, at most ${LIMITS.levels} can be drawn`); if ((offices?.length || 0) > LIMITS.offices) too.push(`${offices.length} offices, at most ${LIMITS.offices}`); if (most > LIMITS.perLevel) too.push(`${most} offices on one storey, at most ${LIMITS.perLevel}`); if (corners > LIMITS.corners) too.push(`an outline with ${corners} corners, at most ${LIMITS.corners}`); if (size > LIMITS.size) too.push(`${Math.round(size)} m long, the tables are made for ${LIMITS.size} m`);
+  return {
+    id, /** building.json as it is, {} without one */ facts: B, n, levels, byId, role: id => byId[id]?.role ?? null, ground, roof, offices: up, basements: of('basement'), at,
+    /** is this position a storey with rooms (not the roof, not outside)? */ closed: i => i >= 0 && i <= last, /** storey that the height y belongs to, -1 below all */ storey: y => { let k = -1; for (const l of levels) if (y > l.ffl - .1) k = l.i; return k; },
+    /** how high above the floor an eye is still on that storey, for every storey with rooms */ air: levels.slice(0, last + 1).map(l => l.air),
+    /** what holds for most storeys: from floor to floor, free height; edge: floor of the first storey above the ground, roof: floor of the roof */ storeyH: num(file?.storey, levels[typical]?.h, 3.8), ceiling, edge: levels[Math.max(at.ground, 0) + 1]?.ffl ?? roofAt, roofAt, /** where the walls end that one sees from the street: `facade.parapet_top` of levels.json */ crown: num(file?.facade?.parapet_top, r2(roofAt + 2.6)),
+    /** plan metres: box = [x0, y0, x1, y1] of all storeys, c = where to look, r = from there to the farthest corner, top = highest edge */ extent: { box, c, r: num(X.r, r2(Math.max(...[[0, 1], [2, 1], [0, 3], [2, 3]].map(([i, j]) => Math.hypot(box[i] - c[0], box[j] - c[1]))))), top },
+    bearing, toCompass, toPlan, sides, /** compass direction in which a façade of that name looks */ side: name => sides[name] ?? COMPASS[name] ?? null, place, /** name of the opening view, '' = the first one */ start: B.start || (own ? 'dusk_corner' : ''), key: name => `${id}.${name}`,
+    /** a table over the plan as the code has it: { x, y, cell, w, h } (corner, size of a cell in metres, cells). It stays as it is where the house and `room` metres around it lie inside; else it moves, and only when that is not enough its cells grow. whole: the corner is a whole number of cells away from the origin of the plan */
+    fit({ x, y, cell, w, h }, room = 1.5, whole = false) { const [a, b, d, e] = [box[0] - room, box[1] - room, box[2] + room, box[3] + room]; if (a >= x && b >= y && d <= x + w * cell && e <= y + h * cell) return { x, y, cell, w, h }; const n = whole ? 1 : 0, k = Math.max(cell, Math.ceil(Math.max((d - a) / (w - n), (e - b) / (h - n)) * 1000 - 1e-6) / 1000), at = (p, m) => (whole ? Math.round((p / k - m) / 2) * k : r2((p - m * k) / 2)); return { x: at(a + d, w), y: at(b + e, h), cell: k, w, h }; },
+    /** stairwells, where no window lights the walls: [{ id, box: [x0, y0, x1, y1], levels? (ids, missing: all) }], from building.json (light.stairs), else from the stairs of the plans */
+    wells(files = plans || {}) { if (B.light?.stairs) return B.light.stairs; const out = {}; for (const l of levels) for (const s of (files[l.plan] || files[l.i])?.stairs || []) { const b = bounds([s.poly]); if (b) { const k = [s.id, ...b].join(); (out[k] ||= { id: s.id, box: [r2(b[0] - .05), r2(b[1] - .05), r2(b[2] + .05), r2(b[3] + .05)], levels: [] }).levels.push(l.id); } } return Object.values(out); },
+    /** the curtain wall: module = from post to post, glass = how far behind the outline the inside begins (3 cm behind the outer face of the panes). From the longest glazed run of a typical storey */
+    bay(files = plans || {}) { const l = levels[typical], runs = ((l && (files[l.plan] || files[l.i]))?.facade || []).filter(f => !f.screen && f.a && f.b).map(f => ({ f, l: Math.hypot(f.b[0] - f.a[0], f.b[1] - f.a[1]) })).sort((a, b) => b.l - a.l), glazed = runs.find(r => r.f.kind === 'curtain')?.f || runs[0]?.f, s = glazed?.stations || [], d = s.slice(1).map((x, i) => x - s[i]).sort((a, b) => a - b), g = glazed?.profile?.glass?.[0];
+      return { module: num(B.light?.module, d.length > 2 ? Math.round(d[d.length >> 1] * 1000) / 1000 : undefined, 1.36), glass: num(B.light?.glass, Number.isFinite(g) ? Math.round((g + .032) * 1000) / 1000 : undefined, .157) }; },
+    /** what this viewer cannot hold, in words; [] = everything fits */ too,
+  };
+}
+/** the house of a page that has none yet (test pages without main.js) */
+export const houseOf = ctx => (ctx.house ??= makeHouse({ levels: ctx.levels, frames: ctx.frameDef, building: ctx.facts, offices: ctx.offices }));

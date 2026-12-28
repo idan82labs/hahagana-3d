@@ -4,6 +4,7 @@
 // What becomes of it: photo_pack.js (pack and helpers, handed on here)
 import * as THREE from 'three';
 import { G, LAYER } from '../../render/globals.js';
+import { houseOf } from '../../core/house.js';
 import { createReader, layoutOf } from './photo_read.js';
 export { pack, hash12, storeyOf, viewOf, dimmers, tints } from './photo_pack.js';
 
@@ -11,13 +12,13 @@ const NAMES = ['position', 'normal', 'uv', 'aMat', 'color', 'aPane'], SIZE = { p
 
 // ================================================================ the running app
 export function collect(ctx) {
-  const { scene, renderer, materials: M, instancer: I, building: B } = ctx, gl = renderer.getContext(), T = M.table, keys = new Map(), of = a => { const o = a.data || a, k = o.buffer && o.isGLBufferAttribute ? `${number(o.buffer)}+${o.first || 0}` : number(o); return k; }, number = o => { if (!keys.has(o)) keys.set(o, keys.size + 1); return keys.get(o); };
+  const house = houseOf(ctx), { scene, renderer, materials: M, instancer: I, building: B } = ctx, gl = renderer.getContext(), T = M.table, keys = new Map(), of = a => { const o = a.data || a, k = o.buffer && o.isGLBufferAttribute ? `${number(o.buffer)}+${o.first || 0}` : number(o); return k; }, number = o => { if (!keys.has(o)) keys.set(o, keys.size + 1); return keys.get(o); };
   const roof = new Set((B?.floors || []).flatMap(f => (f.roof || []).map(q => q.mesh))), objects = [], meshes = []; scene.updateMatrixWorld(true);
   scene.traverseVisible(o => {
     const g = o.geometry, u = o.userData; if (!o.isMesh || !g?.attributes.aMat || !g.index || u.instanced || u.shadowOnly || u.far || o.layers.mask & (1 << LAYER.PROXY | 1 << LAYER.OVERLAY)) return;
     const n = g.index.count, r = g.drawRange, whole = roof.has(o), start = whole ? 0 : r.start, end = whole ? n : Math.min(n, r.start + r.count); if (end <= start) return; // the roof is only drawn as far as it can be seen
     if (!g.boundingSphere) g.computeBoundingSphere(); const s = g.boundingSphere.clone().applyMatrix4(o.matrixWorld), cut = g.userData.cut, level = u.level ?? -1;
-    objects.push(o); meshes.push({ name: o.name, level, inner: level > 0 && level < 11 && /\/(inner|fitout)/.test(o.name), add: o.material.uniforms?.uObj?.value.x ?? u.office ?? 0, matrix: Array.from(o.matrixWorld.elements), sphere: [s.center.x, s.center.y, s.center.z, s.radius], start, count: end - start,
+    objects.push(o); meshes.push({ name: o.name, level, inner: house.closed(level) && level !== house.at.ground && /\/(inner|fitout)/.test(o.name), add: o.material.uniforms?.uObj?.value.x ?? u.office ?? 0, matrix: Array.from(o.matrixWorld.elements), sphere: [s.center.x, s.center.y, s.center.z, s.radius], start, count: end - start,
       key: `${of(g.attributes.position)}|${of(g.attributes.aMat)}|${of(g.index)}|${start}|${end}`, hidden: cut && !start && end === cut.open && end < n ? [end, n - end] : null }); // hidden: ceiling and lamps of an open floor
   });
   const far = ctx.wg ? createReader(ctx.wg) : null, layouts = far && objects.map(o => layoutOf(o.geometry)), buffers = far ? null : probe(renderer, objects);
@@ -28,7 +29,7 @@ export function collect(ctx) {
   return {
     /** material table of the shaders (32 numbers per row), wear (uWear), colour of the lamps of every office: 128 numbers per row, from 48 on */ table: { data: table.data, wide, wear: W.y, smudge: W.x > -.5, units: W.w > .5 }, tones: { data: tones.data, wide: tones.width * 4 },
     rows: [...T.ids], defs: T.defs, /** strength of the large stains in colour and roughness, share of the rain that stays, flags: as in the material table of the shaders */ macro: T.ids.map((_, i) => [value(i, 24), value(i, 25), value(i, 28), value(i, 17)]), palette: { data: pal.data, width: pal.width, count: pal.height }, offices: offices.data, lamps: [...G.uLampA.value.toArray(), ...G.uLampB.value.toArray()], levelY: Array.from(M.uniforms.uLevelY.value), /** joint lines of the clad walls */ seam: (M.uniforms.uSeam?.value || []).flatMap(v => v.toArray()), open: Array.from(M.uniforms.uLevelOpen.value), mask: Array.from(I?.levelMask || []),
-    outlines: M.light.outlines, wet: G.uWet.value, foliage: ctx.quality.foliage ?? 1, glass: glass?.types || {}, blinds: own && { office: own.uBlindTex.value.image.data, plan: own.uPlanTex.value.image.data }, meshes,
+    outlines: M.light.outlines, house: { air: house.air, ground: house.at.ground, storey: house.storeyH, ceiling: house.ceiling, grid: G.uHouseGrid.value.toArray() }, wet: G.uWet.value, foliage: ctx.quality.foliage ?? 1, glass: glass?.types || {}, blinds: own && { office: own.uBlindTex.value.image.data, plan: own.uPlanTex.value.image.data }, meshes,
     assets: assets.map(a => ({ path: a.path, ready: a.state === 'ready', hx: a.hx, hy: a.hy, hz: a.hz, cy: a.cy, r: a.r, border: a.border, stretch: a.stretch, plant: a.plant, emit: !!a.emit, lods: a.lods.map(l => l.ranges.map(r => ({ page: pages.indexOf(r.page), start: r.start / (r.page?.size || 4), count: r.count, ...(far && r.nv ? { v: r.v, nv: r.nv } : {}) }))) })),
     handles: [...(I?.handles || [])].filter(h => h.visible || h.light).map(h => ({ office: h.office, level: h.level, inside: h.inside, dynamic: !!h.dynamic, visible: h.visible, parts: [...h.parts].map(([a, list]) => [at.get(a), list]) })),
     /** vertex data of mesh i for the triangles start .. start + count; the arrays begin at vertex `lo`. WebGPU: a promise of bytes for decode() */

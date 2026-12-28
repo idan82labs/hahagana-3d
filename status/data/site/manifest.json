@@ -1,0 +1,26 @@
+{
+  "_doc": "What the surroundings consist of (src/world/site.js): models of assets/geo in the order in which they load, and lists of data/instances. ground: the loading screen waits for it; cells: drawn and culled in squares of 60 m; shadow: casts sun shadows; lo: there is a coarse file FILE_lo.glb as well, for the low and medium tier; stands: people walk around these things, cameras rise over them. traffic: data/site/traffic.json exists; centre: parked cars nearest to this place get a soft shade first (without it the middle of the building). far: src/world/far.js.",
+  "schema": "showcase-site/1",
+  "models": [
+    {"file": "site_ground", "order": 0, "ground": true, "cells": true, "lo": true},
+    {"file": "site_plaza", "order": 1, "shadow": true},
+    {"file": "site_near_civic", "order": 3, "shadow": true, "cells": true},
+    {"file": "site_near_yard", "order": 3.1, "shadow": true, "cells": true},
+    {"file": "site_mid", "order": 4, "shadow": true, "cells": true}
+  ],
+  "lists": [
+    {"file": "plaza_plants", "order": 2, "stands": true},
+    {"file": "plaza_furniture", "order": 2.1, "stands": true},
+    {"file": "plaza_lights", "order": 2.2, "stands": true},
+    {"file": "plaza_trees", "order": 2.3, "stands": true},
+    {"file": "site_trees", "order": 3.2},
+    {"file": "site_street", "order": 3.3, "stands": true},
+    {"file": "site_yard", "order": 3.4, "stands": true},
+    {"file": "site_civic", "order": 3.5},
+    {"file": "site_parked", "order": 3.6, "stands": true},
+    {"file": "site_scrub", "order": 4.1, "stands": true},
+    {"file": "site_mid", "order": 4.2}
+  ],
+  "traffic": {"centre": [36, 14]},
+  "far": {"centre": [35, 14], "map": [40, 17.5], "eye": [35, 13, 24], "glow": [[-0.673, 0.740, 0.75, 5], [-0.040, 0.999, 0.35, 8], [-0.955, -0.297, 0.55, 5], [0.040, -0.999, 0.30, 4]]}
+}

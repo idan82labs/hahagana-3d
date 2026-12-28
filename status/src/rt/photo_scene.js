@@ -5,18 +5,19 @@
 // Rules of what is visible are those of render/instancer.js and world/building.js; models are finer than in real time, things outside the picture coarser (they still light it and are mirrored).
 import * as THREE from 'three';
 import { G, LAYER } from '../render/globals.js';
+import { houseOf } from '../core/house.js';
 
 const NAMES = ['position', 'normal', 'uv', 'aMat', 'color', 'aPane'], SIZE = { position: [Float32Array, 3], normal: [Int16Array, 4], uv: [Float32Array, 2], aMat: [Uint16Array, 2], color: [Uint8Array, 4], aPane: [Float32Array, 4] };
 
 // ================================================================ the running app
 export function collect(ctx) {
-  const { scene, renderer, materials: M, instancer: I, building: B } = ctx, gl = renderer.getContext(), T = M.table, keys = new Map(), keyOf = o => { if (!keys.has(o)) keys.set(o, keys.size + 1); return keys.get(o); };
+  const house = houseOf(ctx), { scene, renderer, materials: M, instancer: I, building: B } = ctx, gl = renderer.getContext(), T = M.table, keys = new Map(), keyOf = o => { if (!keys.has(o)) keys.set(o, keys.size + 1); return keys.get(o); };
   const roof = new Set((B?.floors || []).flatMap(f => (f.roof || []).map(q => q.mesh))), objects = [], meshes = []; scene.updateMatrixWorld(true);
   scene.traverseVisible(o => {
     const g = o.geometry, u = o.userData; if (!o.isMesh || !g?.attributes.aMat || !g.index || u.instanced || u.shadowOnly || u.far || o.layers.mask & (1 << LAYER.PROXY | 1 << LAYER.OVERLAY)) return;
     const n = g.index.count, r = g.drawRange, whole = roof.has(o), start = whole ? 0 : r.start, end = whole ? n : Math.min(n, r.start + r.count); if (end <= start) return; // the roof is only drawn as far as it can be seen
     if (!g.boundingSphere) g.computeBoundingSphere(); const s = g.boundingSphere.clone().applyMatrix4(o.matrixWorld), cut = g.userData.cut, level = u.level ?? -1;
-    objects.push(o); meshes.push({ name: o.name, level, inner: level > 0 && level < 11 && /\/(inner|fitout)/.test(o.name), add: o.material.uniforms?.uObj?.value.x ?? u.office ?? 0, matrix: Array.from(o.matrixWorld.elements), sphere: [s.center.x, s.center.y, s.center.z, s.radius], start, count: end - start,
+    objects.push(o); meshes.push({ name: o.name, level, inner: house.closed(level) && level !== house.at.ground && /\/(inner|fitout)/.test(o.name), add: o.material.uniforms?.uObj?.value.x ?? u.office ?? 0, matrix: Array.from(o.matrixWorld.elements), sphere: [s.center.x, s.center.y, s.center.z, s.radius], start, count: end - start,
       key: `${keyOf(g.attributes.position)}|${keyOf(g.attributes.aMat.data || g.attributes.aMat)}|${keyOf(g.index)}|${start}|${end}`, hidden: cut && !start && end === cut.open && end < n ? [end, n - end] : null }); // hidden: ceiling and lamps of an open floor
   });
   const buffers = probe(renderer, objects);
@@ -27,7 +28,7 @@ export function collect(ctx) {
   return {
     /** material table of the shaders (32 numbers per row), wear (uWear), colour of the lamps of every office: 128 numbers per row, from 48 on */ table: { data: table.data, wide, wear: W.y, smudge: W.x > -.5, units: W.w > .5 }, tones: { data: tones.data, wide: tones.width * 4 },
     rows: [...T.ids], defs: T.defs, /** strength of the large stains in colour and roughness, share of the rain that stays, flags: as in the material table of the shaders */ macro: T.ids.map((_, i) => [value(i, 24), value(i, 25), value(i, 28), value(i, 17)]), palette: { data: pal.data, width: pal.width, count: pal.height }, offices: offices.data, lamps: [...G.uLampA.value.toArray(), ...G.uLampB.value.toArray()], levelY: Array.from(M.uniforms.uLevelY.value), /** joint lines of the clad walls */ seam: (M.uniforms.uSeam?.value || []).flatMap(v => v.toArray()), open: Array.from(M.uniforms.uLevelOpen.value), mask: Array.from(I?.levelMask || []),
-    outlines: M.light.outlines, wet: G.uWet.value, foliage: ctx.quality.foliage ?? 1, glass: glass?.types || {}, blinds: own && { office: own.uBlindTex.value.image.data, plan: own.uPlanTex.value.image.data }, meshes,
+    outlines: M.light.outlines, house: { air: house.air, ground: house.at.ground, storey: house.storeyH, ceiling: house.ceiling, grid: G.uHouseGrid.value.toArray() }, wet: G.uWet.value, foliage: ctx.quality.foliage ?? 1, glass: glass?.types || {}, blinds: own && { office: own.uBlindTex.value.image.data, plan: own.uPlanTex.value.image.data }, meshes,
     assets: assets.map(a => ({ path: a.path, ready: a.state === 'ready', hx: a.hx, hy: a.hy, hz: a.hz, cy: a.cy, r: a.r, border: a.border, stretch: a.stretch, plant: a.plant, emit: !!a.emit, lods: a.lods.map(l => l.ranges.map(r => ({ page: pages.indexOf(r.page), start: r.start / 4, count: r.count }))) })),
     handles: [...(I?.handles || [])].filter(h => h.visible || h.light).map(h => ({ office: h.office, level: h.level, inside: h.inside, dynamic: !!h.dynamic, visible: h.visible, parts: [...h.parts].map(([a, list]) => [at.get(a), list]) })),
     /** vertex data of mesh i for the triangles start .. start + count; the arrays begin at vertex `lo` */
@@ -63,8 +64,10 @@ const toHex = c => '#' + c.map(v => Math.round(255 * clamp(v <= .0031308 ? v * 1
 /** unit vector (any length) -> two 16 bit numbers, as oct_encode of the engine */
 function oct(x, y, z) { const s = Math.abs(x) + Math.abs(y) + Math.abs(z) || 1; x /= s; y /= s; if (z < 0) { const t = (1 - Math.abs(y)) * (x < 0 ? -1 : 1); y = (1 - Math.abs(x)) * (y < 0 ? -1 : 1); x = t; } return (Math.round(clamp(x, -1, 1) * 32767) & 65535 | Math.round(clamp(y, -1, 1) * 32767) << 16) >>> 0; }
 function inPoly(p, x, y) { let a = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) if (p[i][1] > y !== p[j][1] > y && x < (p[j][0] - p[i][0]) * (y - p[i][1]) / (p[j][1] - p[i][1]) + p[i][0]) a = !a; return a; }
+/** what a source without `house` was made of (stored ones of the tests): air = free height over the floor of every storey with rooms, grid = places in blinds.plan */
+const HOUSE = { air: [6.4, ...Array(10).fill(3.4)], ground: 0, storey: 3.8, ceiling: 2.95, grid: [4, 4, 2] };
 /** number of the storey the eye is in (point of the page's world), -1: outside */
-export function storeyOf(eye, levelY, outlines) { let here = -1; for (let l = 0; l < 11; l++) if (eye[1] > levelY[l] && eye[1] < levelY[l] + (l ? 3.4 : 6.4) && outlines[l] && inPoly(outlines[l], eye[0], -eye[2])) here = l; return here; }
+export function storeyOf(eye, levelY, outlines, air = HOUSE.air) { let here = -1; for (let l = 0; l < air.length; l++) if (eye[1] > levelY[l] && eye[1] < levelY[l] + air[l] && outlines[l] && inPoly(outlines[l], eye[0], -eye[2])) here = l; return here; }
 function toEdge(p, x, y) { let d = 1e9; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const ax = p[j][0] - x, ay = p[j][1] - y, ux = p[i][0] - p[j][0], uy = p[i][1] - p[j][1], t = clamp(-(ax * ux + ay * uy) / Math.max(ux * ux + uy * uy, 1e-9), 0, 1); d = Math.min(d, Math.hypot(ax + ux * t, ay + uy * t)); } return d; }
 /** 9-slice stretching of the instancer: the rigid border moves, the middle scales */
 const stretch = (x, h, d, b) => { const a = Math.abs(x), i = Math.max(h - b, .3 * h); return Math.sign(x) * (a > i ? a + d : a * (i + d) / i); };
@@ -91,8 +94,8 @@ const LOD = [.05, .012, .0015], BEHIND_GLASS = 1 / .45, BACKING = [.03, .052, .0
  */
 export function* pack(S, view, { triangles = 1.2e6, coarser = 0, around = false, app = false, /** false: cars that drive stay out */ moving = true } = {}) {
   const V = viewOf(view), { eye } = V, pixel = 2 * V.tan / view.height, stats = { meshes: 0, instances: 0, unique: 0, total: 0, blinds: 0, lamps: 0, coarse: 1 };
-  const isIn = (l, x, y) => l >= 0 && l < 11 && !!S.outlines[l] && inPoly(S.outlines[l], x, y);
-  const here = storeyOf(eye, S.levelY, S.outlines);
+  const { air, ground, storey, ceiling, grid: [gx0, gy0, gk] } = S.house || HOUSE, isIn = (l, x, y) => l >= 0 && l < air.length && !!S.outlines[l] && inPoly(S.outlines[l], x, y);
+  const here = storeyOf(eye, S.levelY, S.outlines, air);
   /** < 0: outside of the picture (distance in metres beyond its edge) */
   const inside = around ? () => 1 : (x, y, z, r) => { let d = r; for (const p of V.planes) d = Math.min(d, p[0] * (x - eye[0]) + p[1] * (y - eye[1]) + p[2] * (z - eye[2]) + r); return d; };
 
@@ -165,9 +168,9 @@ export function* pack(S, view, { triangles = 1.2e6, coarser = 0, around = false,
         for (const it of list) {
           const [x, y, z, rot, s, variant, wd, k] = it, room = h.inside ?? it[8] ?? isIn(lv, x, y); if (here >= 0 && lv >= 0 && lv !== here && room) continue; let sc = s, dx = 0, dz = 0;
           if (wd) { const w = wd[0] / s, d = wd[1] / s, W = a.hx * 2, D = a.hz * 2; if (a.stretch) { dx = (w - W) / 2; if (a.stretch === 'wd') dz = (d - D) / 2; if (Math.abs(dx) < .004) dx = 0; if (Math.abs(dz) < .004) dz = 0; } else if (Math.abs(w / W - 1) > .06) sc *= Math.sqrt(Math.max(.4, (w / W) * (d / D))); }
-          const r = (a.r + Math.max(dx, 0) + Math.max(dz, 0)) * sc, wy = base + z, ex = x - eye[0], ey = wy - eye[1], ez = -y - eye[2], d = Math.max(Math.hypot(ex, ey, ez), .05), behind = here < 0 && room && lv > 0 && lv < 11 && !(S.open[lv] > .01);
+          const r = (a.r + Math.max(dx, 0) + Math.max(dz, 0)) * sc, wy = base + z, ex = x - eye[0], ey = wy - eye[1], ez = -y - eye[2], d = Math.max(Math.hypot(ex, ey, ez), .05), behind = here < 0 && room && lv >= 0 && lv !== ground && lv < air.length && !(S.open[lv] > .01);
           if (a.plant && r < 1.2 && S.foliage < 1 && seedOf(x, y, k) > S.foliage) continue;
-          if (behind) { const rh = Math.hypot(a.hx + Math.max(dx, 0), a.hz + Math.max(dz, 0)) * sc, edge = it[9] ?? Math.max(toEdge(S.outlines[lv], x, y) - .2, 0), e = Math.max(edge - rh, 0) / (Math.hypot(ex, ez) + rh), t = wy + (a.cy + a.hy) * sc, b = wy + (a.cy - a.hy) * sc; if (!a.emit && (eye[1] < base ? t - (t - eye[1]) * e < base + .05 : b + (eye[1] - b) * e > base + 3)) continue; } // hidden by the edge of the floor
+          if (behind) { const rh = Math.hypot(a.hx + Math.max(dx, 0), a.hz + Math.max(dz, 0)) * sc, edge = it[9] ?? Math.max(toEdge(S.outlines[lv], x, y) - .2, 0), e = Math.max(edge - rh, 0) / (Math.hypot(ex, ez) + rh), t = wy + (a.cy + a.hy) * sc, b = wy + (a.cy - a.hy) * sc; if (!a.emit && (eye[1] < base ? t - (t - eye[1]) * e < base + .05 : b + (eye[1] - b) * e > base + ceiling + .05)) continue; } // hidden by the edge of the floor
           const seen = inside(x, wy + a.cy * sc, -y, r * 1.1) > 0, rel = r / (d * V.tan) * (behind ? 1 / BEHIND_GLASS : 1) * (seen ? 1 : .3) / coarse.k; if (rel < LOD[2] && !(a.emit && rel > LOD[2] * .2)) continue;
           let l = rel > LOD[0] ? 0 : rel > LOD[1] ? 1 : 2; if (!h.visible) l = 2; l = Math.min(l, a.lods.length - 1);
           const pal = h.office ? S.offices[h.office * 4] : 255, id = `${ai}|${l}|${dx.toFixed(3)}|${dz.toFixed(3)}|${h.visible ? '' : 'h'}`; if (count) { if (!used.has(id)) { used.add(id); for (const q of a.lods[l]) sum += q.count / 3; } continue; }
@@ -210,7 +213,7 @@ export function* pack(S, view, { triangles = 1.2e6, coarser = 0, around = false,
     const tones = new Map(), cloth = (key, back, thin) => { let i = tones.get(key); if (i === undefined) { const c = back.map((v, k) => v + thin[k]); tones.set(key, i = define('blind ' + key, { color: toHex(c), rough: .95, spec: .2, translucency: lum(thin) / lum(c), flags: ['two_sided'] })); } return i; }, fresh = () => new Bag(40000, 40000), done = b => { const q = emitMesh(b); if (q) q.items.push(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0); }; let bag = fresh();
     for (const { m, w, h, rnd, office, uv, p, n } of panes) {
       const M = m.matrix, l = Math.hypot(...n), N = [0, 1, 2].map(k => (M[k] * n[0] + M[k + 4] * n[1] + M[k + 8] * n[2]) / l), e = Math.abs(N[1]) > .99 ? [0, 0, -1] : [0, 1, 0]; let U = [e[1] * N[2] - e[2] * N[1], e[2] * N[0] - e[0] * N[2], e[0] * N[1] - e[1] * N[0]]; const lu = Math.hypot(...U); U = U.map(v => v / lu); const Y = [N[1] * U[2] - N[2] * U[1], N[2] * U[0] - N[0] * U[2], N[0] * U[1] - N[1] * U[0]];
-      const c = [0, 1, 2].map(k => M[k] * p[0] + M[k + 4] * p[1] + M[k + 8] * p[2] + M[k + 12] - U[k] * (uv[0] - .5) * w - Y[k] * (uv[1] - .5) * h), lv = m.level >= 0 ? m.level : Math.floor(c[1] / 3.8), gx = Math.floor((c[0] - N[0] * 1.2) * 2) + 4, gy = Math.floor((-c[2] + N[2] * 1.2) * 2) + 4;
+      const c = [0, 1, 2].map(k => M[k] * p[0] + M[k + 4] * p[1] + M[k + 8] * p[2] + M[k + 12] - U[k] * (uv[0] - .5) * w - Y[k] * (uv[1] - .5) * h), lv = m.level >= 0 ? m.level : Math.floor(c[1] / storey), gx = Math.floor((c[0] - N[0] * 1.2) * gk) + gx0, gy = Math.floor((-c[2] + N[2] * 1.2) * gk) + gy0;
       let id = office; if (!id && m.level >= 0 && gx >= 0 && gx < 160 && gy >= 0 && gy < 88) id = S.blinds.plan[(gy + 88 * m.level) * 160 + gx]; const o = Math.min(id, 255) * 4, O = [0, 1, 2, 3].map(k => S.blinds.office[o + k] / 255), room = id > 0 ? id : Math.floor((c[0] * U[0] + c[1] * U[1] + c[2] * U[2]) / 5.42 + 60) + 131 * lv, q = hash12(room, fr(fr(rnd) + 1.5)); if (!(q < O[0])) continue;
       const k = fract(fr(q * fr(97.3))), shut = q < .26 * O[0] && ((lv + Math.floor(rnd * 64)) & 1) === 0, drop0 = shut ? 1 : clamp(O[1] * mix(.25, 1.75, mix(k, hash12(room, fr(9.1)), .6)), .05, 1), curtain = !shut && S.blinds.office[o + 2] === 1, tone = Math.round(O[3] * 12) / 12, side = fract(fr(q * fr(531.7))), room_ = here >= 0 && m.level === here, D = room_ ? .02 : .115;
       const at = (x, y, z) => [0, 1, 2].map(j => c[j] + U[j] * (x - w / 2) + Y[j] * (y - h / 2) - N[j] * z), far = Math.hypot(c[0] - eye[0], c[1] - eye[1], c[2] - eye[2]), strip = (xs, y0, y1, zs, row, dir) => { let a = -1, b = -1; xs.forEach((x, j) => { const v = bag.corner(at(x, y0, zs[j]), dir[j], [x, y0]), u = bag.corner(at(x, y1, zs[j]), dir[j], [x, y1]); if (j) { bag.tri(a, v, u, row); bag.tri(a, u, b, row); } a = v; b = u; }); }; if (bag.nv > bag.verts.length / 8 - 600) { done(bag); bag = fresh(); }
@@ -242,7 +245,7 @@ export function* pack(S, view, { triangles = 1.2e6, coarser = 0, around = false,
   /** rows of the shaders for this scene: third column = where the thing stands, then the rows with the colours of the copies behind all others */
   function realRows() {
     const T = S.table, more = new Map(), of = r => T.data.subarray(r * T.wide, r * T.wide + 32); for (const q of rows) if (q.app) { const v = of(q.app[0])[18]; if (v > 7.5 && !more.has(v)) more.set(v, rows.length + more.size); }
-    const o = new Float32Array((rows.length + more.size) * 32); rows.forEach((q, i) => { if (!q.app) return; const [r, at] = q.app, d = i * 32, s = of(r); o.set(s, d); o.set([at, 1, 0, 0], d + 8); if (s[18] > 7.5) o[d + 18] = 8 + more.get(s[18]); if (!T.units) o[d + 29] = Math.floor(s[29] / 32768) * 32768; }); for (const [v, i] of more) o.set(of(Math.round(v) - 8), i * 32); return { app: o, wear: T.wear, levels: [...S.levelY], seam: S.seam };
+    const o = new Float32Array((rows.length + more.size) * 32); rows.forEach((q, i) => { if (!q.app) return; const [r, at] = q.app, d = i * 32, s = of(r); o.set(s, d); o.set([at, 1, 0, 0], d + 8); if (s[18] > 7.5) o[d + 18] = 8 + more.get(s[18]); if (!T.units) o[d + 29] = Math.floor(s[29] / 32768) * 32768; }); for (const [v, i] of more) o.set(of(Math.round(v) - 8), i * 32); return { app: o, wear: T.wear, levels: [...S.levelY], seam: S.seam, house: [ground, air.length - 1, storey, 0] };
   }
   // ---------------------------------------------------------------- description
   flush(); from = bytes; for (const q of meshes) { q.x = put(new Float32Array(q.items)); delete q.items; } if (bytes > from) chunks.push([from, bytes]); // the last chunk: where everything stands

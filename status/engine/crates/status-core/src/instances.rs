@@ -128,6 +128,12 @@ pub struct Instances {
     /// casters of the last cascade
     shades: Run,
     slab: Vec<Vec<u8>>,
+    /// corner of the slabs in the plan, cells per metre
+    grid: [f64; 3],
+    /// positions of the ground floor and of the highest storey with rooms; height above a floor at which its windows end
+    ground: i32,
+    last: i32,
+    pane: f64,
     lists: [Lists; 2],
 }
 
@@ -234,9 +240,10 @@ impl Instances {
         }
         v.planes.iter().all(|p| (0..3).map(|a| p[a] * m[a] + p[a].abs() * b.half[a]).sum::<f32>() + p[3] >= -wide)
     }
-    /// lies this place on the slab of the floor with all four corners of its .4 m square?
+    /// lies this place on the slab of the floor with all four corners of its cell?
     fn on_slab(&self, l: usize, x: f64, z: f64) -> bool {
-        let (i, j) = (((x + 3.0) * 2.5).floor(), ((4.0 - z) * 2.5).floor());
+        let [x0, y0, k] = self.grid;
+        let (i, j) = (((x - x0) * k).floor(), ((-z - y0) * k).floor());
         i >= 0.0 && j >= 0.0 && i < SX as f64 && j < SY as f64 && self.slab.get(l).is_some_and(|s| s.len() == SX * SY && s[j as usize * SX + i as usize] == 1)
     }
     /// `only_moving`: the camera stands still, the others keep their masks. Returns the number of visible ones among those looked at
@@ -266,8 +273,8 @@ impl Instances {
             if !Self::block(&b, &f, y as f32) {
                 continue;
             }
-            let glass = k > 1.0 && l > 0 && open >> l & 1 == 0;
-            let slabs = !glass && v.slabs != 0.0 && (0..11).contains(&l) && open >> l & 1 != 0;
+            let glass = k > 1.0 && l != self.ground && open >> l & 1 == 0;
+            let slabs = !glass && v.slabs != 0.0 && (0..=self.last).contains(&l) && open >> l & 1 != 0;
             let (leaves, moves, low) = (b.flags & PLANT != 0, b.flags & MOVES != 0, (v.eye[1] < y) as u32 as f32);
             let thin = leaves && v.foliage < 1.0;
             for i in (b.from as usize..b.to as usize).step_by(4) {
@@ -291,7 +298,7 @@ impl Instances {
                     // where its sight line meets the facade at the earliest
                     let (rh, top, bot) = (get(&self.col[6]), y0 + top, y0 + bot);
                     let e = (get(&self.col[5]) - rh).max(f4(0.0)) / (flat.sqrt() + rh);
-                    free = free.min(if low > 0.0 { top - (top - f4(f.eye[1])) * e - f4(y as f32 + 0.05) } else { f4(y as f32 + 3.0) - bot - (f4(f.eye[1]) - bot) * e });
+                    free = free.min(if low > 0.0 { top - (top - f4(f.eye[1])) * e - f4(y as f32 + 0.05) } else { f4(y as f32 + self.pane as f32) - bot - (f4(f.eye[1]) - bot) * e });
                 }
                 let eps = f4(0.01) + dk * f4(1e-5);
                 let some = free.ge(f4(0.0) - eps).bits() & ((1 << (b.to as usize - i).min(4)) - 1);
@@ -353,7 +360,7 @@ impl Instances {
     }
     /// open floor (exploded view, cutaway): hidden by its own slab from below, by the slab of the next floor from above. The sight lines to the nearest and the most exposed point decide
     fn hidden(&self, v: &View, i: usize, l: i32, floor: f64) -> bool {
-        let next = if l < 10 && v.level_on[l as usize + 1] != 0.0 { v.level_y[l as usize + 1] } else { 1e9 };
+        let next = if l < self.last && v.level_on[l as usize + 1] != 0.0 { v.level_y[l as usize + 1] } else { 1e9 };
         let ([ex, ey, ez], up) = (v.eye, v.eye[1] < floor);
         if !up && ey <= next {
             return false;
@@ -390,7 +397,7 @@ impl Instances {
         if glass {
             let (rh, top, bot) = (c(6), y0 + c(7), y0 + c(8));
             let e = (c(5) - rh).max(0.0) / ((x * x + z * z).sqrt() + rh);
-            if if ey < floor { top - (top - ey) * e < floor + 0.05 } else { bot + (ey - bot) * e > floor + 3.0 } {
+            if if ey < floor { top - (top - ey) * e < floor + 0.05 } else { bot + (ey - bot) * e > floor + self.pane } {
                 return None;
             }
         } else if slabs && self.hidden(v, i, l, floor) {
@@ -520,7 +527,7 @@ fn changed<T: Copy + Default + PartialEq>(now: &[T], sent: &mut Vec<T>, rows: us
 // ---- for JavaScript: an address of the object and addresses of its arrays
 #[no_mangle]
 pub extern "C" fn inst_new() -> *mut Instances {
-    Box::into_raw(Box::new(Instances { slab: vec![vec![]; 12], ..Default::default() }))
+    Box::into_raw(Box::new(Instances { slab: vec![vec![]; 12], grid: [-3.0, -4.0, 2.5], last: 10, pane: 3.0, ..Default::default() }))
 }
 /// # Safety
 /// All functions here: `s` comes from `inst_new`, other addresses from `room` or from this file
@@ -528,6 +535,12 @@ pub extern "C" fn inst_new() -> *mut Instances {
 pub unsafe extern "C" fn inst_reserve(s: *mut Instances, cap: usize, assets: usize) {
     (*s).reserve(cap);
     (*s).assets(assets);
+}
+/// what `grid`, `ground`, `last` and `pane` say about the house
+#[no_mangle]
+pub unsafe extern "C" fn inst_place(s: *mut Instances, x: f64, y: f64, per_metre: f64, ground: i32, last: i32, pane: f64) {
+    let s = &mut *s;
+    (s.grid, s.ground, s.last, s.pane) = ([x, y, per_metre], ground, last, pane);
 }
 /// k: 0-8 columns, 9 data, 10 asset, 11 level, 12 flags, 13 14 masks, 15 lods, 16 limits, 17 sizes; + 32 (view) or 64 (cascade): 0-2 calls, 3 used, 4 ids, 5 table, 6 out; 96 + l slab
 #[no_mangle]

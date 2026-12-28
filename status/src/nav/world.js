@@ -1,9 +1,10 @@
-// Walkable world: collision, routes, doors, stairs and floor heights, built from data/plan, data/layouts, data/furniture, data/site and, on the plaza and in the yard, data/instances.
-// Pure geometry (no three.js, no DOM) so the same code is used by the app, the node tests and the tour validator. Every source is optional.
+// Walkable world: collision, routes, doors, stairs and floor heights, built from data/plan, data/layouts, data/furniture, data/site/{walk,obstacles}.json and the lists of data/instances that stand on the ground outside.
+// Pure geometry (no three.js, no DOM) so the same code is used by the app, the node tests and the tour validator. Every source is optional. What a storey is (ground, office, roof, basement), says its role: core/house.js.
 import { bbox, centroid, D2R, hull, innerPoint, lerp, pip, polyArea, sat, sdPoly, segDist, segHit, segT } from './math.js';
 import { Lattice } from './grid.js';
 import { loadPlan } from './plan.js';
-import { survey } from './site.js';
+import { survey, unpackGrid } from './site.js';
+import { makeHouse } from '../core/house.js';
 import { around, dressed } from './around.js';
 import { doorZones, inTheWay } from '../world/lib/fitout.js'; // the rule by which the furniture module leaves out extras (pure functions)
 
@@ -13,19 +14,10 @@ export const EYE = 1.65, TALL = 1.4;
 const arr = v => (Array.isArray(v) ? v : v && typeof v === 'object' ? Object.values(v) : []);
 const isP = p => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]);
 const polyOK = P => Array.isArray(P) && P.length > 2 && P.every(isP);
-const T = { x: 0, y: 0 }, DRESS = ['plaza_furniture', 'plaza_lights', 'plaza_trees', 'plaza_plants', 'site_yard', 'site_scrub', 'site_street', 'site_parked']; // lists of data/instances that stand on the ground outside
+const T = { x: 0, y: 0 };
 
-/** Fallback outlines (CONTRACT section 1) – used per level when the digitised plan is missing. */
-export const FALLBACK = {
-  outline: [[0, 0], [15.5, 0], [15.5, 2.2], [23.9, 2.2], [23.9, 0], [71, 0], [60.5, 27.3], [30.4, 27.3], [30.4, 38.3], [0, 27.07]],
-  slab: [[0, 0], [71, 0], [60.5, 27.3], [32.55, 27.3], [32.55, 39.1], [0, 27.07]],
-  // edge of the raised plaza and the two flights of steps at the W corner, measured in the architect's aerial render (±0.4 m); data/site replaces them
-  plaza: [[-8.9, 24], [-8.9, 9], [-7.6, 1.4], [-4.3, -2.8], [-2.5, -4.6], [1.9, -5.3], [4.5, -5.5], [10.6, -4.2], [74, -4.5], [79, 0], [67, 33], [38, 46], [28, 44], [-6, 33]],
-  steps: { bottom: [-4.8, -5.1], top: [-3.45, -3.75], run: 2.3 }, crossing: [[-8.9, -13.4], [-5.1, -9.2]], entrance: { c: [.05, 20.85], n: [-1, 0], w: 2.8 },
-  // the STATUS slab sign at the steps and the totem in front of the SW glass (data/photogrammetry.json)
-  signs: [[[1.8, -7.69], [3.79, -7.69], [3.79, -6.67], [1.8, -6.67]], [[13.74, -.87], [14.97, -.87], [14.97, -.13], [13.74, -.13]]],
-  core: [[[8.1, 10.5], [15, 10.5], [15, 15], [8.1, 15]], [[17.4, 10.5], [23.85, 10.5], [23.85, 15.1], [17.4, 15.1]], [[8.1, 17.5], [15.1, 17.5], [15.1, 26.1], [8.1, 26.1]], [[17.9, 17.5], [23.85, 17.5], [23.85, 26.1], [17.9, 26.1]], [[41, 9.3], [51.7, 9.3], [51.7, 15.3], [41, 15.3]]],
-};
+/** outline of a building before its plans are there (or of a storey without one): what building.json gives, else the box around everything */
+export const rough = house => { const [a, b, c, d] = house.extent.box, P = house.facts.extent?.outline; return polyOK(P) ? P : [[a, b], [c, b], [c, d], [a, d]]; };
 
 /** walls that stick out of the slab (the screen beside the balcony) belong to the volume that cameras have to stay out of */
 const wings = (plan, slab) => arr(plan.walls).filter(w => w.kind === 'ext_solid' && isP(w.a) && isP(w.b) && [w.a, w.b].some(p => { const d = sdPoly(slab, ...p); return d > .5 && d < 6; })).map(w => { const l = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]) || 1, x = -(w.b[1] - w.a[1]) / l * (w.t || .2) / 2, y = (w.b[0] - w.a[0]) / l * (w.t || .2) / 2; return [[w.a[0] - x, w.a[1] - y], [w.b[0] - x, w.b[1] - y], [w.b[0] + x, w.b[1] + y], [w.a[0] + x, w.a[1] + y]]; });
@@ -68,13 +60,13 @@ const rotBox = (c, w, d, rot) => { const a = rot * D2R, cx = Math.cos(a), sx = M
 const spans = (L, cuts) => { let s = [[0, L]]; for (const [a, b] of cuts) s = s.flatMap(([p, q]) => (b <= p || a >= q ? [[p, q]] : [[p, a], [b, q]].filter(([u, v]) => v - u > .02))); return s; };
 
 export class LevelWorld {
-  /** @param def levels.json entry, @param plan data/plan/Lxx.json or null */
-  constructor(def, plan, { ground = null, h = def.h } = {}) {
+  /** @param def entry of house.levels, @param plan data/plan/Lxx.json or null; ground = height outside (x, y), outline = where there is no plan, limits = how far one can walk outside */
+  constructor(def, plan, { ground = null, h = def.h, outline = [[0, 0], [30, 0], [30, 20], [0, 20]], limits = null } = {}) {
     this.id = def.id; this.ffl = def.ffl; this.h = h; this.def = def; this.plan = plan || {}; this.fallback = !plan; this.ground = ground; this.obs = new Obstacles(); this.doors = []; this.stairs = []; this.elevators = []; this.offices = [];
-    const p = this.plan; this.outline = polyOK(p.outline) ? p.outline : FALLBACK.outline;
-    this.edge = polyOK(p.slab?.outer) ? p.slab.outer : p.outline || FALLBACK.slab; // walkable limit of upper floors
-    this.rooms = arr(p.rooms).filter(r => polyOK(r.poly)); this.open = def.id === 'L00'; // the ground floor continues outdoors
-    this.bounds = this.open ? [-95, -95, 170, 135] : bbox(this.edge);
+    const p = this.plan; this.outline = polyOK(p.outline) ? p.outline : polyOK(p.slab?.outer) ? p.slab.outer : outline;
+    this.edge = polyOK(p.slab?.outer) ? p.slab.outer : this.outline; // walkable limit of upper floors
+    this.rooms = arr(p.rooms).filter(r => polyOK(r.poly)); this.open = def.role === 'ground'; // the ground floor continues outdoors
+    const e = bbox(this.edge); this.bounds = !this.open ? e : limits || [e[0] - 60, e[1] - 60, e[2] + 60, e[3] + 60];
     const walls = arr(p.walls).filter(w => isP(w.a) && isP(w.b)), fac = arr(p.facade).filter(f => isP(f.a) && isP(f.b));
     // a punched façade is also in the plan as a solid wall: its windows are holes in that wall (glass is added below), so that one can look and fly through
     this.windows = fac.flatMap(f => { const l = Math.hypot(f.b[0] - f.a[0], f.b[1] - f.a[1]) || 1, u = [(f.b[0] - f.a[0]) / l, (f.b[1] - f.a[1]) / l]; return arr(f.windows).filter(q => q.s1 > q.s0 && (q.sill ?? 0) < 1.3 && (q.head ?? 3) > 1.75).map(q => { const s = (q.s0 + q.s1) / 2; return { c: [f.a[0] + u[0] * s, f.a[1] + u[1] * s], u, w: q.s1 - q.s0 - .1, id: f.id }; }); });
@@ -88,7 +80,7 @@ export class LevelWorld {
     for (const e of arr(p.elevators)) { const P = polyOK(e.shaft) ? e.shaft : e.car; if (polyOK(P)) this.obs.add('solid', P, e.id); this._elevator(e); }
     for (const r of this.rooms) if (r.kind === 'shaft') this.obs.add('solid', r.poly, r.id);
     for (const s of arr(p.stairs)) this._stairs(s);
-    if (this.fallback) { for (const c of FALLBACK.core) this.obs.add('solid', c, 'core'); if (!this.open) this._loop('glass', this.outline, .1); }
+    if (this.fallback) { if (!this.open) this._loop('glass', this.outline, .1); }
     else if (!this.open) this._loop('edge', this.edge, .06); else if (!fac.length) this._loop('glass', this.outline, .1);
   }
   _loop(kind, P, t) { for (let i = 0, j = P.length - 1; i < P.length; j = i++) this._wall(kind, P[j], P[i], t, 'edge'); }
@@ -240,43 +232,45 @@ export class LevelWorld {
 
 /** All levels + the building envelope. `load(path)` → parsed JSON or null (never throws). */
 export class World {
-  constructor({ levels, offices = [], load, layoutOf = () => null, turn = null /* phones: resolves with the next picture */ }) {
-    this.turn = turn; this.defs = levels.levels; this.byId = Object.fromEntries(this.defs.map(d => [d.id, d])); this.offices = offices || []; this.load = load; this.layoutOf = layoutOf; this.lv = {}; this.pending = {}; this.rims = {}; this.catalog = null; this.siteReady = null;
+  constructor({ levels, offices = [], load, layoutOf = () => null, house = null /* core/house.js; made from the levels alone when a test has none */, turn = null /* phones: resolves with the next picture */ }) {
+    this.house = house ||= makeHouse({ levels, offices }); this.turn = turn; this.defs = house.levels; this.byId = house.byId; this.offices = offices || []; this.load = load; this.layoutOf = layoutOf; this.lv = {}; this.pending = {}; this.rims = {}; this.catalog = null; this.siteReady = null;
     // every height comes from data/levels.json; what the file leaves out is derived from its storeys
-    const D = this.defs, last = D[D.length - 1]; this.roof = (this.byId.L11 || last).ffl; this.top = Math.max(levels.tower_top ?? last.ffl + last.h, this.roof + 1.2) + .3; this.slab = levels.slab ?? .35; this.ceil = levels.ceiling ?? last.h - 1; this.kerb = levels.sidewalk_w_corner ?? -1; this.rail = levels.roof_balustrade_h ?? 1.1;
-    this.outlines = [FALLBACK.slab]; this._ground = null; this.midZ = this.roof * .46; this.home = [35, 13, this.midZ];
+    const D = this.defs, last = D[D.length - 1]; this.roof = house.roof ? house.roof.ffl : last.ffl; this.top = Math.max(levels.tower_top ?? last.ffl + last.h, this.roof + 1.2) + .3; this.slab = levels.slab ?? .35; this.ceil = levels.ceiling ?? last.h - 1; this.kerb = levels.sidewalk_w_corner ?? 0; this.rail = levels.roof_balustrade_h ?? 1.1;
+    this.rough = rough(house); this.outlines = [this.rough]; this.guess = !polyOK(house.facts.extent?.outline) /* a box is only good until the first real outline is there */; this._ground = null; this.midZ = this.roof * .46; this.home = [...house.extent.c, this.midZ];
   }
   office(id) { return this.offices.find(o => o.id === id) || null; }
   officesOn(level) { return this.offices.filter(o => o.level === level); }
   /** phones: what is known of a storey that nobody has entered, its outline (limits of the camera, middle of the floor). With its walls, doors and furniture one takes about 1 MB in 50,000 objects, and all of them were a quarter of what the page held */
   async rim(id) {
     const def = this.byId[id]; if (!def || this.lv[id] || this.pending[id] || this.rims[id]) return; const plan = await loadPlan(this.load, id, def.plan || id); if (!plan || this.lv[id]) return;
-    const o = this.rims[id] = polyOK(plan.outline) ? plan.outline : FALLBACK.outline, e = polyOK(plan.slab?.outer) ? plan.slab.outer : o; if (id !== 'L11') this.outlines.push(e, o, ...(id === 'L00' ? [] : wings(plan, e)));
+    const o = this.rims[id] = polyOK(plan.outline) ? plan.outline : polyOK(plan.slab?.outer) ? plan.slab.outer : this.rough; this._solid(def, plan, o);
   }
+  /** the storey's part of the volume that cameras have to stay out of. A roof is open, and what lies in the ground does not count */
+  _solid(def, plan, o) { if (def.role === 'roof' || def.role === 'basement') return; const e = polyOK(plan.slab?.outer) ? plan.slab.outer : o; if (this.guess) { this.guess = false; this.outlines = []; } this.outlines.push(e, o, ...(def.role === 'ground' ? [] : wings(plan, e))); }
   /** load one storey (idempotent) */
   level(id) {
     if (this.lv[id]) return Promise.resolve(this.lv[id]); if (this.pending[id]) return this.pending[id]; const def = this.byId[id]; if (!def) return Promise.resolve(null);
     return this.pending[id] = (async () => {
-      const src = def.plan || id, [plan, lay, cat] = await Promise.all([loadPlan(this.load, id, src), this.load(`data/layouts/${src}.json`), this.catalog || this.load('data/furniture.json').then(c => c || this.load('data/furniture_catalog.json'))]); this.catalog = cat; if (id === 'L00') await this.site();
-      const w = new LevelWorld(def, plan, { ground: id === 'L00' ? (x, y) => this.ground(x, y) : null }); w.offices = this.officesOn(id).filter(o => polyOK(o.poly)); w.layouts = lay || {}; w.src = src;
-      const kinds = () => w.offices.map(o => this.layoutOf(o.id)).join(), was = kinds(); let t = performance.now(); for (const o of w.offices) { if (this.turn && performance.now() - t > 3) { await this.turn(); t = performance.now(); } this.fit(w, o.id); } if (kinds() !== was) for (const o of w.offices) this.fit(w, o.id); /* chosen in between */ const c = w.layouts._common || w.layouts.common; if (c) w.setFitout('_common', c.plan || c, cat); for (const it of arr(plan?.fixtures)) w.addItem(it, cat, '_fix'); for (const q of arr(plan?.symbols)) if (polyOK(q.poly) && /vanity|counter|desk|bench|kitchen|sink|toilet/.test(q.name || q.id)) w.obs.add('furn', q.poly, q.name, '_fix', .9); if (id === 'L00') this._siteObstacles(w);
-      if (plan) { const e = polyOK(plan.slab?.outer) ? plan.slab.outer : w.outline; if (id !== 'L11') this.outlines.push(e, w.outline, ...(id === 'L00' ? [] : wings(plan, e))); } this.lv[id] = w; delete this.pending[id]; this._link(); return w;
+      const src = def.plan || id, [plan, lay, cat] = await Promise.all([loadPlan(this.load, id, src), this.load(`data/layouts/${src}.json`), this.catalog || this.load('data/furniture.json').then(c => c || this.load('data/furniture_catalog.json'))]); this.catalog = cat; const out = def.role === 'ground'; if (out) await this.site();
+      const w = new LevelWorld(def, plan, { ground: out ? (x, y) => this.ground(x, y) : null, outline: this.rough, limits: this.siteData?.walk?.limits }); w.offices = this.officesOn(id).filter(o => polyOK(o.poly)); w.layouts = lay || {}; w.src = src;
+      const kinds = () => w.offices.map(o => this.layoutOf(o.id)).join(), was = kinds(); let t = performance.now(); for (const o of w.offices) { if (this.turn && performance.now() - t > 3) { await this.turn(); t = performance.now(); } this.fit(w, o.id); } if (kinds() !== was) for (const o of w.offices) this.fit(w, o.id); /* chosen in between */ const c = w.layouts._common || w.layouts.common; if (c) w.setFitout('_common', c.plan || c, cat); for (const it of arr(plan?.fixtures)) w.addItem(it, cat, '_fix'); for (const q of arr(plan?.symbols)) if (polyOK(q.poly) && /vanity|counter|desk|bench|kitchen|sink|toilet/.test(q.name || q.id)) w.obs.add('furn', q.poly, q.name, '_fix', .9); if (out) this._siteObstacles(w);
+      if (plan) this._solid(def, plan, w.outline); this.lv[id] = w; delete this.pending[id]; this._link(); return w;
     })();
   }
   _link() { this.defs.forEach((d, i) => { const w = this.lv[d.id]; if (w) { w.prev = this.lv[this.defs[i - 1]?.id] || null; w.next = this.lv[this.defs[i + 1]?.id] || null; } }); }
   /** rebuild an office's obstacles after a layout change */
-  fit(w, officeId) { const no = officeId.split('-')[1], L = w.layouts[officeId] || w.layouts[`${w.src}-${no}`]; if (!L) return; const k = this.layoutOf(officeId) || this.office(officeId)?.layout_default || 'plan'; w.setFitout(officeId, L[k] || L.plan || null, this.catalog); }
-  refit(officeId) { const w = this.lv[officeId?.split('-')[0]]; if (w) this.fit(w, officeId); }
+  fit(w, officeId) { const no = officeId.slice(w.def.id.length + 1), L = w.layouts[officeId] || w.layouts[`${w.src}-${no}`]; if (!L) return; const k = this.layoutOf(officeId) || this.office(officeId)?.layout_default || 'plan'; w.setFitout(officeId, L[k] || L.plan || null, this.catalog); }
+  refit(officeId) { const w = this.lv[this.office(officeId)?.level]; if (w) this.fit(w, officeId); }
 
   // --- outdoors ------------------------------------------------------------------------------------------------------------------------------
   async site() {
     return this.siteReady ||= (async () => {
-      const [gr, lv, ob, wk, all, cat, ...more] = await Promise.all([...['ground', 'levels', 'obstacles', 'walk', 'objects'].map(n => `data/site/${n}.json`), 'data/furniture.json', ...DRESS.map(n => `data/instances/${n}.json`)].map(p => this.load(p))); this.siteData = { ground: gr, levels: lv, obstacles: ob, walk: wk };
-      const grid = groundFrom(wk) || groundFrom(lv), S = this.survey = gr ? survey(gr, { kerb: this.kerb, model: refModel(lv) }) : null; this._ground = S ? (x, y) => S.height(x, y) ?? grid?.(x, y) : grid; this.near = around(dressed(all, more.flatMap(j => arr(j?.items)), cat, (x, y) => this.ground(x, y))); return this.siteData;
+      const list = this.load('data/site/manifest.json').then(m => Promise.all(arr(m?.lists).filter(l => l.stands).map(l => this.load(`data/instances/${l.file}.json`)))), [walk, obstacles, cat, more] = await Promise.all([this.load('data/site/walk.json'), this.load('data/site/obstacles.json'), this.load('data/furniture.json'), list]); this.siteData = { walk, obstacles };
+      const grid = groundFrom(walk?.grid), S = this.survey = walk ? survey(walk, { kerb: this.kerb, model: refModel(walk) }) : null; this._ground = S ? (x, y) => S.height(x, y) ?? grid?.(x, y) : grid; const sizes = obstacles?.street ? cat : Object.assign({}, cat, ...await Promise.all(['data/street.json', 'data/plants.d/trees.json'].map(f => this.load(f)))); this.near = around(dressed(obstacles, more.flatMap(j => arr(j?.items)), sizes, (x, y) => this.ground(x, y)), obstacles?.centre || this.house.extent.c, obstacles?.reach); return this.siteData;
     })();
   }
-  /** outdoor ground height; without site data: plaza 0.00, dropping to the pavement over the run of the corner steps */
-  ground(x, y) { const g = this._ground?.(x, y); if (g !== null && g !== undefined && Number.isFinite(g)) return g; return this.kerb * sat(sdPoly(this.survey?.plaza || FALLBACK.plaza, x, y) / FALLBACK.steps.run); }
+  /** outdoor ground height; where the data of the site ends: level with the ground floor, or down to the pavement within a few steps from the edge of a raised plaza */
+  ground(x, y) { const g = this._ground?.(x, y); if (g !== null && g !== undefined && Number.isFinite(g)) return g; const P = this.survey?.plaza; return P ? this.kerb * sat(sdPoly(P, x, y) / 2.3) : 0; }
   /** how far above the ground a moving camera has to stay to clear the neighbours' roofs, fences and parked cars (0 = nothing there) */
   rise(x, y) { return this.near ? this.near.rise(x, y) : 0; }
   /** the architect's scene is flat, so a matched camera can lie inside a real slope: an eye less than .6 m above the ground or floor is lifted to 1.5 m above it. Its place and
@@ -285,7 +279,7 @@ export class World {
   /** height of a point between storeys: z(6) = floor 6, z(6.5) = half a storey above it */
   z(k) { const i = Math.max(0, Math.min(this.defs.length - 1, Math.floor(k))), d = this.defs[i]; return d.ffl + (k - i) * d.h; }
   _siteObstacles(w) {
-    const S = this.siteData || {}; if (!S.obstacles) for (const P of FALLBACK.signs.slice(this.survey ? 1 : 0)) w.obs.add('site', P, 'sign'); const list = [...arr(this.survey?.obstacles), ...arr(this.near?.obstacles).filter(o => { const [a, b, c, d] = o.c ? [...o.c, ...o.c] : bbox(o.poly || [o.a, o.b]), B = w.bounds; return c > B[0] && a < B[2] && d > B[1] && b < B[3]; }), ...arr(S.obstacles?.obstacles || S.obstacles?.items || S.obstacles), ...arr(S.levels?.obstacles), ...arr(S.walk?.obstacles)];
+    const S = this.siteData || {}, list = [...arr(this.survey?.obstacles), ...arr(this.near?.obstacles).filter(o => { const [a, b, c, d] = o.c ? [...o.c, ...o.c] : bbox(o.poly || [o.a, o.b]), B = w.bounds; return c > B[0] && a < B[2] && d > B[1] && b < B[3]; }), ...arr(S.obstacles?.obstacles), ...arr(S.walk?.obstacles)];
     for (const o of list) { if (!o) continue; const P = polyOK(o) ? o : o.poly; const top = o.top ?? o.h ?? 9; if (polyOK(P)) w.obs.add('site', P, o.id || o.kind, null, top); else if (isP(o.c || o.p) && (o.r || o.radius)) w.obs.circle('site', o.c || o.p, o.r || o.radius, o.id || o.kind, null, top); else if (isP(o.a) && isP(o.b)) w.obs.bar('site', ...o.a, ...o.b, o.t || .1, o.id || o.kind, null, top); else if (Array.isArray(o.line)) for (let i = 1; i < o.line.length; i++) w.obs.bar('site', ...o.line[i - 1], ...o.line[i], o.t || .1, o.id || o.kind, null, top); }
   }
 
@@ -301,23 +295,20 @@ export class World {
   /** storey at height z (null = outside the storeys) */
   levelAt(z) { let r = null; for (const d of this.defs) if (z >= d.ffl - this.slab) r = d; return z > this.top + 3 ? null : r; }
   /** is a camera position inside the building (or standing on its roof)? → level definition or null */
-  inside(x, y, z) { const d = this.levelAt(z); if (!d || z < -.5) return null; if (d.id === 'L11') return z < d.ffl + 2.6 && this.sd2(x, y) < -.2 ? d : null; return this.sd2(x, y) < -.05 ? d : null; }
-  whole(id) { return this.lv[id]?.outline || this.rims[id] || FALLBACK.outline; }
-  floorCentre(id) { const o = this.lv[id]?.outline || this.rims[id]; return o ? innerPoint(o) : [35, 13]; }
+  inside(x, y, z) { const d = this.levelAt(z); if (!d || z < this.defs[0].ffl - .5) return null; if (d.role === 'basement') return sdPoly(this.whole(d.id), x, y) < -.05 ? d : null; if (d.role === 'roof') return z < d.ffl + 2.6 && this.sd2(x, y) < -.2 ? d : null; return this.sd2(x, y) < -.05 ? d : null; }
+  whole(id) { return this.lv[id]?.outline || this.rims[id] || this.rough; }
+  floorCentre(id) { const o = this.lv[id]?.outline || this.rims[id]; return o ? innerPoint(o) : this.house.extent.c; }
+  /** the storey that goes on outdoors, once it is loaded */ get street() { return this.lv[this.house.ground?.id]; }
 }
 
-/** heights of the reference surfaces of ground.json: the grids in levels.json → fields {street, terrain, south, yard, verge, plot} (same model as pipeline/site/ground_model.py) */
+/** heights of the reference surfaces of walk.json: its grids by name, `fields` */
 function refModel(j) { const r = {}; for (const k in j?.fields || {}) { const g = groundFrom(j.fields[k], true); if (g) r[k] = g; } return r; }
-/** ground height sampler from the site team's file; understands a regular grid, triangles, sloped polygons or loose points */
-export function groundFrom(j, hold = false) {
-  if (!j) return null; const g = j.grid || (j.z && j.nx ? j : null);
-  if (g) { const { x0, y0 } = g, dx = g.dx || g.step || g.cell, dy = g.dy || dx, nx = g.nx || g.w, ny = g.ny || g.h, z = g.z || g.data; return (x, y) => { let u = (x - x0) / dx, v = (y - y0) / dy; if (hold) { u = Math.max(0, Math.min(nx - 1, u)); v = Math.max(0, Math.min(ny - 1, v)); } if (u < 0 || v < 0 || u > nx - 1 || v > ny - 1) return null; const i = Math.min(nx - 2, Math.floor(u)), k = Math.min(ny - 2, Math.floor(v)), a = u - i, b = v - k, Z = (p, q) => (Array.isArray(z[0]) ? z[q][p] : z[q * nx + p]); return lerp(lerp(Z(i, k), Z(i + 1, k), a), lerp(Z(i, k + 1), Z(i + 1, k + 1), a), b); }; }
-  const S = [j.surfaces, j.areas, j.polys, j.polygons].map(arr).flat().filter(s => polyOK(s.poly)), pts = arr(j.points || j.spots).map(p => (Array.isArray(p) ? p : p.p ? [...p.p.slice(0, 2), p.z ?? p.p[2]] : [p.x, p.y, p.z])).filter(p => p.length > 2 && p.every(Number.isFinite));
-  if (!S.length && pts.length < 3) return null;
+/** height sampler of a regular grid {x0, y0, step, nx, ny, z, unit}: z = rows, one flat list or a packed text (site.js), in units of `unit` metres. hold: beyond its edge the grid goes on level */
+export function groundFrom(g, hold = false) {
+  if (!g?.z || !(g.nx > 1 && g.ny > 1)) return null;
+  const { x0, y0, nx, ny } = g, dx = g.dx || g.step, dy = g.dy || dx, k_ = g.unit || 1, z = typeof g.z === 'string' ? unpackGrid(g.z, nx, ny) : g.z, Z = Array.isArray(z[0]) ? (p, q) => z[q][p] : (p, q) => z[q * nx + p];
   return (x, y) => {
-    let best = null, pr = -Infinity; for (const s of S) if (pip(s.poly, x, y)) { const p = s.priority ?? -Math.abs(polyArea(s.poly)); if (p > pr) { pr = p; best = s; } }
-    if (best) { if (Number.isFinite(best.z)) return best.z; if (best.plane) return best.plane[0] * x + best.plane[1] * y + best.plane[2]; if (best.poly[0].length > 2) return idw(best.poly, x, y); }
-    return pts.length > 2 ? idw(pts, x, y) : null;
+    let u = (x - x0) / dx, v = (y - y0) / dy; if (hold) { u = Math.max(0, Math.min(nx - 1, u)); v = Math.max(0, Math.min(ny - 1, v)); } if (u < 0 || v < 0 || u > nx - 1 || v > ny - 1) return null;
+    const i = Math.min(nx - 2, Math.floor(u)), k = Math.min(ny - 2, Math.floor(v)), a = u - i, b = v - k; return lerp(lerp(Z(i, k), Z(i + 1, k), a), lerp(Z(i, k + 1), Z(i + 1, k + 1), a), b) * k_;
   };
 }
-function idw(P, x, y) { let s = 0, t = 0; for (const p of P) { const w = 1 / ((p[0] - x) ** 2 + (p[1] - y) ** 2 + .05) ** 1.5; s += w; t += w * p[2]; } return t / s; }

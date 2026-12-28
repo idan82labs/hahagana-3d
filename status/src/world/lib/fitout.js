@@ -31,7 +31,7 @@ export function doorItems(layout, cat = {}) {
     return { id, p: d.c, rot, z: 0, wd: [outerWidth(w, cat[id]), q?.t || .1], ref: d.id };
   });
 }
-// ---------- extras (plants, monitors, rugs … that the brochure does not draw): never in the way of a door
+// ---------- extras (plants, monitors, rugs … that no plan draws): never in the way of a door
 const convex = (A, B) => { for (const P of [A, B]) for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length], x = b[1] - a[1], y = a[0] - b[0]; let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity; for (const q of A) { const d = q[0] * x + q[1] * y; if (d < a0) a0 = d; if (d > a1) a1 = d; } for (const q of B) { const d = q[0] * x + q[1] * y; if (d < b0) b0 = d; if (d > b1) b1 = d; } if (a1 <= b0 + 1e-9 || b1 <= a0 + 1e-9) return false; } return true; };
 /** floor area that has to stay clear, as convex polygons: the quarter circle of every leaf and a step of `step` metres on both sides of the opening. doors as in the plan: { c, w, hinge?, open_to?, hinge2?, open_to2? } */
 export function doorZones(doors, step = .55) {

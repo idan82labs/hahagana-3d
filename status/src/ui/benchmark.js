@@ -1,12 +1,12 @@
-// Performance test inside the viewer. The visitor's own machine follows three fixed ways at dusk (round the building, through the lobby, a turn in office 6 on
-// floor 4), then the view rests; the times between the pictures tell how it copes. Everything stays on the device: it is shown, copied by hand, or read by
+// Performance test inside the viewer. The visitor's own machine follows three fixed ways in the light of the opening view (round the building, through the lobby, a turn in an
+// office), then the view rests; the times between the pictures tell how it copes. Everything stays on the device: it is shown, copied by hand, or read by
 // tests from window.__BENCH. ?bench=0.2 shortens every part. Below: 1. arithmetic without a page (test/benchmark.mjs)  2. the run  3. what is shown
 import { h, clamp, mem } from './dom.js';
 import { icon } from './icons.js';
 import { heading } from './controls.js';
 import { t, num, ltr } from './i18n.js';
 import { cardOf } from './rays.js';
-import { lean, snug, tight } from '../core/quality.js'; import { FAST, HOLD } from '../core/ladder.js';
+import { DEFAULTS } from '../core/store.js'; import { lean, snug, tight } from '../core/quality.js'; import { FAST, HOLD } from '../core/ladder.js';
 
 // --- 1. arithmetic ------------------------------------------------------------------------------------------------------------------------------
 /** seconds of a part: warm-up (already moving, not counted), movement; rest at the end */
@@ -51,19 +51,25 @@ export function choose(sets, now, goal) {
 }
 
 // --- 2. the run ---------------------------------------------------------------------------------------------------------------------------------
-const STOP = Symbol('stopped'), D = Math.PI / 180, ROOM = 'L04-06', MODEL = ['time', 'weather', 'lights', 'ev', 'quality', 'cutaway', 'explode', 'level', 'office'], SHOWN = ['start', 'end', 'tab', 'snap', 'big', 'home', 'before', 'viewIndex', 'shot'];
+const STOP = Symbol('stopped'), D = Math.PI / 180, MODEL = ['time', 'weather', 'lights', 'ev', 'quality', 'cutaway', 'explode', 'level', 'office'], SHOWN = ['start', 'end', 'tab', 'snap', 'big', 'home', 'before', 'viewIndex', 'shot'];
 const ease = u => u * u * (3 - 2 * u), mix = (a, b, u) => a + (b - a) * u, dirOf = v => [Math.cos(v.az) * Math.cos(v.el), Math.sin(v.az) * Math.cos(v.el), Math.sin(v.el)], pick = (o, keys) => Object.fromEntries(keys.map(k => [k, o[k]]));
 const toward = (e, l, fov) => ({ x: e[0], y: e[1], z: e[2], az: Math.atan2(l[1] - e[1], l[0] - e[0]), el: Math.atan2(l[2] - e[2], Math.hypot(l[0] - e[0], l[1] - e[1])), fov });
 
-/** round the building, u 0..1: from the air above the back street down to the corner of the junction, clear of trees and neighbours (test/benchmark.mjs) */
-export function round(u, mid = 20.65) {
-  const a = mix(290, 214, u) * D, r = mix(106, 93, ease(u)); return toward([35 + Math.cos(a) * r, 13 + Math.sin(a) * r, mix(46, 8, ease(u))], [mix(36, 22, u), mix(11, 8, u), mid + mix(3, 1, u)], 46);
+/** a quarter round the front of the building, u 0..1: from the air down to the street, over what stands around it. world: { house, midZ, ground, rise }. The distances are those of a house that is 45 m high and as far from its middle to its farthest corner; others are seen from as near as their size allows */
+export function round(u, world) {
+  const { extent: { c, r: far }, roofAt } = world.house, mid = world.midZ ?? roofAt * .46, step = v => Math.max(.4, Math.round(v / 45 * 20) / 20), k = step(far), up = step(roofAt), a = mix(290, 214, u) * D, r = mix(106, 93, ease(u)) * k, x = c[0] + Math.cos(a) * r, y = c[1] + Math.sin(a) * r, free = world.rise ? world.ground(x, y) + world.rise(x, y) : 0;
+  return toward([x, y, Math.max(mix(46, 8, ease(u)) * up, 5, free)], [c[0] + mix(1, -13, u) * k, c[1] + mix(-2, -5, u) * k, mid + mix(3, 1, u)], 46);
 }
-/** the three ways [{ id, view(u) }] with u 0..1 and view = { x, y, z, az, el, fov } as navigation counts them. The lobby is walked on the checked track of the tour "arrival" */
+/** the three ways [{ id, view(u) }] with u 0..1 and view = { x, y, z, az, el, fov } as navigation counts them. Through the lobby on the checked track of the tour that takes a lift there, without one a turn where one comes in; in the office
+ *  that data/building.json names (`bench`), else in one of the usual storey. What the building does not have is left out */
 export async function ways(ctx) {
-  const world = ctx.nav?.debug?.world, S = ctx.shots || {}, { buildTour, roomView } = await import('../nav/tours.js').catch(() => ({})), pan = (v, by) => u => ({ ...v, az: v.az + by * (1 - u) }), still = (s, by) => (s ? pan(toward(s.eye, s.look, s.fov), by) : null); let hall = null, room = null;
-  try { await Promise.all([world.level('L00'), world.level(ROOM.slice(0, 3))]); hall = buildTour(world, 'arrival')?.steps.find(s => s.id === 'elevators')?.track; const q = roomView(world, ROOM), out = q?.office.views?.[0]; if (q) room = { x: q.x, y: q.y, z: q.z, az: (out?.look_bearing_plan_deg ?? -90) * D, el: -.03, fov: 66 }; } catch { /* no plan data: the fixed views do */ }
-  return [{ id: 'outside', view: u => round(u, world?.midZ) }, { id: 'lobby', view: hall ? u => hall.at(u, {}) : still(S.lobby, 60 * D) }, { id: 'office', view: room ? pan(room, 270 * D) : still(S.office_sw, 60 * D) }].filter(w => w.view); // the turn ends at the window
+  const world = ctx.nav?.debug?.world, house = world?.house || ctx.house, S = Object.values(ctx.shots || {}).filter(s => s?.eye && s.group === 'inside'), { buildTour, entrance, levelsOf, lobbyView, roomView } = await import('../nav/tours.js').catch(() => ({})), pan = (v, by) => u => ({ ...v, az: v.az + by * (1 - u) }), still = (s, by) => (s ? pan(toward(s.eye, s.look, s.fov), by) : null), G = house.ground?.id; let hall = null, room = null;
+  try {
+    const l = world.offices.filter(o => o.views?.length && o.poly), own = l.find(o => o.id === house.facts.bench), usual = l.filter(o => o.level === house.levels[house.at.typical]?.id), id = (own || usual[usual.length >> 1] || l[0])?.id, lift = s => s.door === 'elevator' && [s.track].flat().some(t => t?.level === G), def = ctx.nav.tours?.find(t => t.steps?.some(lift));
+    await Promise.all([...new Set([G, id && world.office(id).level, ...(def ? levelsOf(world, def) : [])])].filter(Boolean).map(v => world.level(v))); const track = def && buildTour(world, def)?.steps.find(s => s.id === def.steps.find(lift).id)?.track; if (track) hall = u => track.at(u, {}); const a = !hall && G && entrance(world), v = a && lobbyView(world, a), z = world.street?.ffl || 0; if (v) hall = pan(toward([...v.p, z + 1.65], [v.look[0], v.look[1], z + v.look[2]], 62), 60 * D);
+    const q = id && roomView(world, id), out = q?.office.views?.[0]; if (q) room = { x: q.x, y: q.y, z: q.z, az: (out?.look_bearing_plan_deg ?? -90) * D, el: -.03, fov: 66 };
+  } catch { /* no plan data: the fixed views do */ }
+  return [{ id: 'outside', view: u => round(u, world || { house }) }, { id: 'lobby', view: hall || still(S.find(s => s.level === G && !s.office), 60 * D) }, { id: 'office', view: room ? pan(room, 270 * D) : still(S.find(s => s.office), 60 * D) }].filter(w => w.view); // the turn ends at the window
 }
 
 export function createBenchmark(app) {
@@ -131,7 +137,7 @@ export function createBenchmark(app) {
       document.addEventListener('visibilitychange', away); ctx.canvas?.addEventListener('webglcontextlost', lost); window.__BENCH = null; ui.set({ bench: { kind, part: '', state: 'screen', quality: '', done: 0, of: 1, sec: 0 } }); app.clock.stop(); if (s.mode === 'tour') cam.stopTour(); cam.spin = false; if (kind === 'all') ctx.ladder?.hold(true, true); /* the best rung of every quality; otherwise the automatic quality works on, as on a visit */ r.raf = requestAnimationFrame(tick); let out = null;
       try {
         const hz = await refresh(r), list = await Promise.race([r.halt, ways(ctx)]), goal = goalOf(hz), sets = (kind === 'all' ? STEPS : [quality]).map(q => ({ quality: q, rows: [], rest: null }));
-        store.set({ time: ctx.shots?.dusk_corner?.time ?? 19.45, weather: 'clear', lights: 'auto', ev: 0, level: null, office: null, cutaway: null, explode: 0 });
+        store.set({ time: ctx.shots?.[app.data?.first]?.time ?? DEFAULTS.time, weather: 'clear', lights: 'auto', ev: 0, level: null, office: null, cutaway: null, explode: 0 });
         for (const [i, way] of list.entries()) {
           show({ part: way.id, state: 'go', done: 0, of: sets.length, sec: 0 }); await go(r, way);
           for (const [k, set] of sets.entries()) {
@@ -139,7 +145,7 @@ export function createBenchmark(app) {
             if (i === list.length - 1) set.rest = row('rest', ...await calm(r), goal, hz);
           }
         }
-        const auto = keep.model.quality === 'auto', facts = { kind, speed, card: cardOf(ctx.renderer), browser: browserOf(), screen: globalThis.screen?.width > 0 ? [globalThis.screen.width, globalThis.screen.height] : null, ratio: globalThis.devicePixelRatio || 1, load: { ...load, start: globalThis.__START ? { ...globalThis.__START } : null }, quality, auto, rays: ctx.rtfx?.stats ? s.rays : 'none', version: ctx.version && ctx.version.why !== 'phone' ? { fast: ctx.version.fast, speed: ctx.version.speed } : null, hz, goal, canvas: kind === 'one' ? sets[0].rows[0].canvas : null };
+        const auto = keep.model.quality === 'auto', facts = { name: app.data?.name() || '', kind, speed, card: cardOf(ctx.renderer), browser: browserOf(), screen: globalThis.screen?.width > 0 ? [globalThis.screen.width, globalThis.screen.height] : null, ratio: globalThis.devicePixelRatio || 1, load: { ...load, start: globalThis.__START ? { ...globalThis.__START } : null }, quality, auto, rays: ctx.rtfx?.stats ? s.rays : 'none', version: ctx.version && ctx.version.why !== 'phone' ? { fast: ctx.version.fast, speed: ctx.version.speed } : null, hz, goal, canvas: kind === 'one' ? sets[0].rows[0].canvas : null };
         out = kind === 'all' ? { ...facts, sets, ...choose(sets, keep.model.quality, goal) } : { ...facts, parts: [...sets[0].rows, sets[0].rest], ...verdict({ rows: sets[0].rows, quality, goal, auto, dense }) }; self.result = out; window.__BENCH = { ...plain(out), sentence: sentence(out) };
         r.over = 'done';
       } catch (e) { if (e !== STOP) { r.over = 'fail'; ctx.report?.('ui.benchmark', e); } }
@@ -177,7 +183,7 @@ const facts = R => [R.card && [t('q.card'), R.card === 'soft' ? t('q.soft') : lt
 /** the result as text for a chat */
 export function report(R) {
   const line = p => `${t(`bench.${p.id}`)}: ${t('bench.fps', { n: rate(p.fps) })} | ${[...details(p, R), ...split(p)].map(([k, v]) => `${k}: ${v}`).join(' | ')}`, split = p => { const l = Object.entries(p.passes || {}).filter(q => q[1] >= .05); return l.length ? [[t('bench.passes'), ltr(l.map(([k, v]) => `${k === 'afterPrepass' ? 'rays' : k} ${num(v, 1)}`).join(', '))]] : []; }; // the passes keep the names of the renderer; the rays run after the prepass
-  return [`STATUS Business House – ${t('bench')}`, ...facts(R).map(([k, v]) => `${k}: ${v}`), ...(R.kind === 'all' ? R.sets.flatMap(s => ['', `${t('quality')}: ${q(s.quality)}`, ...[...s.rows, s.rest].filter(Boolean).map(line)]) : ['', ...R.parts.map(line)]), '', sentence(R)].join('\n');
+  return [[R.name, t('bench')].filter(Boolean).join(' – '), ...facts(R).map(([k, v]) => `${k}: ${v}`), ...(R.kind === 'all' ? R.sets.flatMap(s => ['', `${t('quality')}: ${q(s.quality)}`, ...[...s.rows, s.rest].filter(Boolean).map(line)]) : ['', ...R.parts.map(line)]), '', sentence(R)].join('\n');
 }
 /** what else one should know about the result, the most important first */
 function hints(R) {
@@ -203,7 +209,7 @@ export function benchLayer(app, S) {
 export function benchSheet(app) {
   const { store, act } = app, R = app.bench.result, all = R.kind === 'all', told = h('p.hint.one', { role: 'status' }), text = report(R), box = h('textarea.bt', { readonly: true, dir: 'auto', rows: Math.min(12, text.split('\n').length + 1), 'aria-label': t('bench.text'), 'data-k': 'benchtext', hidden: true }), s = R.suggest; box.value = text;
   const copy = async () => { try { await navigator.clipboard.writeText(text); told.textContent = t('bench.copied'); } catch { box.hidden = false; box.focus(); box.select(); told.textContent = document.execCommand?.('copy') ? t('bench.copied') : t(app.touch() ? 'bench.hold' : 'bench.manual'); } };
-  const set = s && h('button.btn', { type: 'button', 'data-k': 'benchset', onclick: () => { const [k, v] = Object.entries(s)[0]; store.set({ [k]: v }); mem.set(`status.${k}`, v); set.disabled = true; told.textContent = t(k === 'rays' ? 'bench.isRays' : 'bench.isSet', { q: q(v) }); } }, icon('check', 18), t(s.rays ? 'bench.setRays' : 'bench.set', { q: q(s.quality) }));
+  const set = s && h('button.btn', { type: 'button', 'data-k': 'benchset', onclick: () => { const [k, v] = Object.entries(s)[0]; store.set({ [k]: v }); mem.set(k, v); set.disabled = true; told.textContent = t(k === 'rays' ? 'bench.isRays' : 'bench.isSet', { q: q(v) }); } }, icon('check', 18), t(s.rays ? 'bench.setRays' : 'bench.set', { q: q(s.quality) }));
   const block = p => h('section.bp', { class: !R.ok && p.id === R.worst ? 'slow' : p.id === 'rest' ? 'calm' : null }, h('h3', null, t(`bench.${p.id}`)), h('p.bp-n', null, h('b', { dir: 'ltr' }, rate(p.fps)), h('span', null, t('q.fps'))), h('dl.kv', null, ...details(p, R).map(([k, v]) => h('div', null, h('dt', null, k), h('dd', null, v)))));
   const table = () => h('table.bq', null, h('caption.sr', null, t('bench.table')), h('thead', null, h('tr', null, h('th', { scope: 'col' }, t('quality')), ...R.sets[0].rows.map(p => h('th', { scope: 'col' }, t(`bench.${p.id}`))))), h('tbody', null, ...R.sets.map(l => h('tr', { class: l.quality === R.best ? 'best' : null }, h('th', { scope: 'row' }, q(l.quality), R.ok && l.quality === R.best && icon('check', 16)), ...l.rows.map(p => h('td', null, h('b', { dir: 'ltr' }, rate(p.fps)), h('small', null, t('bench.lowShort', { n: rate(p.low) }))))))));
   return { eb: 'PERFORMANCE', title: t('bench'), body: [h('p.verdict', null, sentence(R)), h('div.acts', null, set, h('button.btn', { class: set ? 'line' : null, type: 'button', 'data-k': 'benchcopy', onclick: copy }, icon('copy', 18), t('bench.copy')), h('button.btn.line', { type: 'button', 'data-k': 'benchagain', onclick: () => act.bench(R.kind) }, t('bench.again')), !all && h('button.txt', { type: 'button', 'data-k': 'benchmore', onclick: () => act.bench('all') }, t('bench.all'))), told, box,

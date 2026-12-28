@@ -2,9 +2,9 @@
 import { SKY_LIGHT } from '../sky.js';
 import { BEYOND } from '../exposure.js';
 import { COMMON } from './common.glsl.js';
-import { RTFX_LAYERS } from './rtfx_layers.glsl.js';
+import { RTFX_LAYERS } from './rtfx_layers.glsl.js'; import { HOUSE, WELLS } from './house.glsl.js';
 
-export const HEAD = /* glsl */`${COMMON}${RTFX_LAYERS}
+export const HEAD = /* glsl */`${COMMON}${HOUSE}${RTFX_LAYERS}
 #define SMOOTH .055                 // below: a plain mirror. The uber shader never goes below .045 (MIN_ROUGH, for its analytic highlights), so whatever is polished arrives here as .04 or .05
 /** width of the lobe (alpha of GGX) for the rays and their filters: grows from nothing, so that a surface whose polish varies a little does not break up into sharp and soft patches */
 float lobeOf(float rough) { return rough * rough * smoothstep(.05, .09, rough); }
@@ -12,8 +12,9 @@ uniform ivec4 uGrid;                 // cells of rays: x y shift from pixel to c
 ivec2 quarter(int k) { return ivec2(((k + 1) >> 1) & 1, k & 1); }
 /** the pixel a cell traces in this frame */
 ivec2 cellPixel(ivec2 c) { int k = uGrid.z; return uGrid.w == 0 ? c : uGrid.w == 1 ? ivec2(c.x * 2 + ((c.y + k) & 1), c.y) : uGrid.w == 2 ? c * 2 + quarter(k) : uGrid.w == 3 ? c * ivec2(4, 2) + ivec2(quarter(k).x * 2 + (k >> 2), quarter(k).y) : c * 4 + quarter(k) * 2 + quarter(k >> 2); }
-/** in one of the two stairwells, up to 5 cm into the walls; the third box is a part of the second stairwell on L00, L01 and L04, elsewhere a small lobby in front of it, which goes along so that there is no step in it. The flights and walls above and below the floor are not in the hierarchy, the baked light knows them; and a gather on one floor only would leave a step at both slabs */
-bool stairs(vec3 X) { vec4 a = vec4(X.xz, -X.xz); return all(greaterThan(a, vec4(20.85, -26.06, -23.7, 19.88))) || all(greaterThan(a, vec4(45., -15.36, -50.33, 12.71))) || all(greaterThan(a, vec4(50.32, -15.36, -51.73, uRtfxOn.w > 5.5 ? 12.71 : 13.46))); }
+uniform vec4 uHouseStairs[${WELLS}];   // the stairwells of the storey the camera is on (house.glsl.js, climb()): x0, y0, x1, y1 on the plan, up to 5 cm into the walls, with small lobbies in front of them where a border would show as a step
+/** in a stairwell? The flights and walls above and below the floor are not in the hierarchy, the baked light knows them; and a gather on one floor only would leave a step at both slabs */
+bool stairs(vec3 X) { for (int i = 0; i < ${WELLS}; i++) { vec4 b = uHouseStairs[i]; if (X.x > b.x && X.x < b.z && -X.z > b.y && -X.z < b.w) return true; } return false; }
 uniform vec4 uPlane;                 // luminaires in the ceiling of the floor the camera is on: x 1 = they are in the lamp map (uCeil), y height of the ceiling (world), z level
 /** share of these luminaires that a lobe takes from the lamp map and not from its rays, up = how steeply the mirror direction rises. Whether a ray meets a lamp or just misses it is the strongest noise there is, and the map is fine enough for everything but polish */
 float steady(float rough, float up, vec3 P) { return stairs(P) ? 0. : uPlane.x * smoothstep(.1, .16, rough) * smoothstep(.08, .2, up); } // the map knows one height of a floor, stairs have lamps at two
@@ -158,7 +159,7 @@ void main() {
     vec3 V = normalize(uCamPos - P), q = rtStart(P, normalize(V + d)), W = vec3(1.), guess = vec3(0.); t = 6e4;
     for (int i = 0; i < 2; i++) { // the second time around: what a smooth thing in the mirror image mirrors itself
       RtHit h; rtNear = i == 0 ? freeWay(q, d) : 0.; bool hit = rtTrace(q, d, 900., h); float e = in_ ? rtExit(q, d, h.t) : RT_FAR; if (e < RT_FAR) { if (i == 0) t = max(e, .02); L += W * (rtBeyond(q + d * e, d) - guess); break; } // through a stairwell to another floor
-      vec3 tint = rtPane < h.t ? (q.y < 6.9 ? uTintShop : uTintFacade) : vec3(1.), l; float more = 0.;
+      vec3 tint = rtPane < h.t ? (q.y < uHouseRise.x ? uTintShop : uTintFacade) : vec3(1.), l; float more = 0.;
       if (hit) {
         vec3 X = q + d * h.t; float k = uTrace.y * uTrace.z < .5 ? 0. : seen(X, h); if (k > 0.) k *= rtAlike(h, X - uCamPos, d, distance(P, uCamPos) + (i > 0 ? t : 0.) + h.t); bool top = i == 0 && share > .002 && h.mat >= 0 && (h.office & 32768) != 0 && h.n.y < -.5 && abs(X.y - uPlane.y) < .7; if (i == 0) { t = max(h.t, .02); if (h.inst >= 0) { uvec4 I, J; rtRead(uint(h.inst), int(uRtPar.y), I, J); goes = (I.z & 65536u) != 0u; } } // a car that drives (goes() in rt/index.js)
         if (top) { lamps = luma(rtDim(h.office & 32767, int(uPlane.z)) * tint); rtNoLamps = hash12(gl_FragCoord.xy + float(uFrame & 63) * 17.) < share; }

@@ -62,7 +62,7 @@ export async function record(c, { name = 'view', w = 603, h = 1071, rough = .5, 
 #define RT_LIGHTMAP
 ${RT} uniform sampler2D uRo, uRd; layout(location=0) out vec4 a; layout(location=1) out vec4 b; layout(location=2) out vec4 cc;
 void main() { ivec2 p = ivec2(gl_FragCoord.xy); vec4 o = texelFetch(uRo, p, 0), d = texelFetch(uRd, p, 0); a = b = cc = vec4(0.); if (d.w <= 0.) return; RtHit h; float t; vec3 L; if (rtTrace(o.xyz, d.xyz, 900., h)) { t = h.t; L = rtShade(h, o.xyz, d.xyz); b = vec4(h.t, float(h.prim), float(h.inst), float(h.mat)); cc = vec4(h.n, rtPane); } else { t = RT_FAR; L = skyRadianceHD(d.xyz); b = vec4(1e5, -1., -1., -2.); cc = vec4(0., 0., 0., rtPane); }
-  a = vec4(rtPane < t ? L * (o.y < 6.9 ? vec3(.80, .815, .80) : vec3(.415, .43, .405)) : L, t); }`, { ...c.rt.uniforms, uRo: { value: RO }, uRd: { value: RD } });
+  a = vec4(rtPane < t ? L * (o.y < uHouseRise.x ? vec3(.80, .815, .80) : vec3(.415, .43, .405)) : L, t); }`, { ...c.rt.uniforms, uRo: { value: RO }, uRd: { value: RD } });
   const t1 = performance.now(); let drawn = false, wrong = null; c.pipeline.addPass('afterOpaque', () => { if (drawn) return; drawn = true; try { gfx.draw(mat, target); for (const [i, k] of ['light', 'hits', 'normals'].entries()) { const q = new Float32Array(w * h * 4); c.renderer.readRenderTargetPixels(target, 0, 0, w, h, q, undefined, i); head.buf[k] = put(q); if (!i) console.log('traced', Math.round(performance.now() - t1), 'ms'); } } catch (e) { wrong = e; } });
   c.pipeline.render(1 / 60, c); if (wrong) throw wrong; if (!drawn) throw new Error('not drawn'); c.renderer.setRenderTarget(null);
   }

@@ -41,7 +41,7 @@ export const GROUND_WAY = /* wgsl */`
 fn heightAt(q: vec2f) -> f32 { return textureSampleLevel(height, lin, q * F.groundXf.xy + F.groundXf.zw, 0.0).r; }
 fn groundWay(ro: vec3f, rd: vec3f, tmax: f32) -> f32 {
   if (F.groundPar.w < 0.5) { // the picture is still being made: a plain at the level of the street, as far as the picture will reach. Without it a ray that goes down finds the horizon of the sky, at dusk an orange sea
-    let s = (-0.9 - ro.y) / min(rd.y, -1e-4); let q = abs(ro.xz + rd.xz * s - vec2f(38.0, -14.0)); return select(s, -1.0, rd.y > -1e-4 || ro.y < -0.9 || s > tmax || max(q.x, q.y) > 180.0); }
+    let s = (-0.9 - ro.y) / min(rd.y, -1e-4); let q = abs((ro.xz + rd.xz * s) * F.groundXf.xy + F.groundXf.zw - 0.5); return select(s, -1.0, rd.y > -1e-4 || ro.y < -0.9 || s > tmax || max(q.x, q.y) > 0.5); }
   let y = (vec2f(F.groundPar.y + 0.1, F.groundPar.x - 0.1) - ro.y) / select(rd.y, -1e-5, abs(rd.y) < 1e-5); var a = max(min(y.x, y.y), 0.0); var b = min(max(y.x, y.y), tmax); if (a >= b) { return -1.0; }
   let inv = 1.0 / select(rd.xz, vec2f(1e-9), rd.xz == vec2f(0.0)); let l = (-F.groundXf.zw / F.groundXf.xy - ro.xz) * inv; let h = ((1.0 - F.groundXf.zw) / F.groundXf.xy - ro.xz) * inv; let n = min(l, h); let f = max(l, h);
   a = max(a, max(n.x, n.y)); b = min(b, min(f.x, f.y)); if (a >= b) { return -1.0; }

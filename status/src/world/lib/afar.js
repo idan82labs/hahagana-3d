@@ -1,6 +1,6 @@
 // Phones: what models look like from afar. Every corner that is drawn costs memory on the graphics card until the picture is complete (28 numbers each), whether it covers a pixel or not. So from some distance on a phone draws
 //   the house without everything that is smaller than a pixel there: chamfers, seams, screws, the thin sides of profiles (coarse.js, in steps, so that a piece that must not lose its shape in the last step keeps what the steps before it have left),
-//   and the house and its surroundings without what nobody can see from there: undersides, sides that touch each other, whatever stands behind the wall of the yard as long as one is on the street. This was tested beforehand (world/seen.js).
+//   and the house and its surroundings without what nobody can see from there: undersides, sides that touch each other, whatever stands behind the wall of the yard as long as one is on the street. This was tested beforehand (data/site/seen.json; without that file everything counts as seen).
 // All of it is made before the arrays go to the graphics card, because afterwards nobody can read them any more. Computers: building.js, coarsen().
 import * as THREE from 'three';
 import { coarse, sourceOf } from './coarse.js';
@@ -15,14 +15,14 @@ export const HOUSE = lightest ? { away: 6, bit: .1 } : tight ? { away: 9, bit: .
 const ZOOM = Math.tan(25 * Math.PI / 180), NEXT = tight ? 4 : 0; /* there the coarse house is used next to it as well */
 
 // ---------- where things can be seen from
-let table = null; const letters = /([^\d|])(\d*)/g, bits = n => { const [a, b, c, h] = [n % 3, (n / 3 | 0) % 3, (n / 9 | 0) % 3, n / 27 | 0]; return [0, 2, 3][a] | [0, 8, 12][b] | [0, 32, 48][c] | [0, 128, 192][h] | (a + b + c ? 128 : 0); }; // per region of the street: 1, 4, 16 = seen from afar, 2, 8, 32 = seen; from the air: 64 = from afar, 128 = at all
+/** seen.json: { signs, where, models } */ let table = null; const letters = /([^\d|])(\d*)/g, bits = n => { const [a, b, c, h] = [n % 3, (n / 3 | 0) % 3, (n / 9 | 0) % 3, n / 27 | 0]; return [0, 2, 3][a] | [0, 8, 12][b] | [0, 32, 48][c] | [0, 128, 192][h] | (a + b + c ? 128 : 0); }; // per region of the street: 1, 4, 16 = seen from afar, 2, 8, 32 = seen; from the air: 64 = from afar, 128 = at all
 /** a loaded scene -> the same, its corners marked. A triangle has what all its three corners have, so one that shares its corners with others shows too often rather than too seldom. What does not fit the table stays unmarked: always visible */
-export async function mark(scene, path) {
-  if (!direct || !scene) return scene; try { table ??= await import('../seen.js'); } catch { return scene; /* without it everything shows */ }
-  const S = table.SEEN[/(\w+)\.glb$/.exec(path)?.[1]]?.split('|'); if (!S) return scene; let k = 0;
+export async function mark(scene, path, assets) {
+  if (!direct || !scene) return scene; table ??= await assets.jsonOpt('data/site/seen.json', null) || {};
+  const S = table.models?.[/(\w+)\.glb$/.exec(path)?.[1]]?.split('|'); if (!S) return scene; let k = 0;
   for (const n of nodesOf(scene)) if (n.rt !== 'proxy') for (const p of n.prims) {
     const s = S[k++], g = p.geometry, I = g.index?.array; if (!s || !I) continue; const V = new Uint8Array(g.attributes.position.count), house = !/site_/.test(path); let t = 0;
-    for (const [, c, m] of s.matchAll(letters)) { const no = table.SIGNS.indexOf(c), v = house ? [0, 1, 3][no % 3] | (no > 2 ? 4 : 0) /* 1 = seen from above, 2 = from the street, 4 = from places next to it */ : bits(no); for (let e = Math.min(I.length, t + (m ? +m : 1) * 3); t < e; t++) V[I[t]] |= v; }
+    for (const [, c, m] of s.matchAll(letters)) { const no = table.signs.indexOf(c), v = house ? [0, 1, 3][no % 3] | (no > 2 ? 4 : 0) /* 1 = seen from above, 2 = from the street, 4 = from places next to it */ : bits(no); for (let e = Math.min(I.length, t + (m ? +m : 1) * 3); t < e; t++) V[I[t]] |= v; }
     if (t === I.length) g.setAttribute('_mat_seen' /* the cuts in parts.js copy what has this word in its name */, new THREE.BufferAttribute(V, 1));
   }
   return scene;
@@ -33,8 +33,9 @@ function pick(g, ok, first = null, from = 0) {
   const J = new I.constructor(a + b); let p = 0, q = a; for (let i = 0, t = 0; i < n; i += 3, t++) if (W[t] === 1) { J[p++] = I[i]; J[p++] = I[i + 1]; J[p++] = I[i + 2]; } else if (W[t]) { J[q++] = I[i]; J[q++] = I[i + 1]; J[q++] = I[i + 2]; } return [J, a];
 }
 const list = (g, J) => { const q = shareGeometry(g); q.setIndex(new THREE.BufferAttribute(J, 1)); return q; };
-/** the region of the street where the eye is (three.js axes), as in the table: 0 before the corner with the entrance, 1 along the road, 2 the rest; -1 = in the yard behind the house or in the air */
-export const region = (x, y, z) => (!(y < 2.6 && x > -95 && x < 170 && z < 95 && z > -135) || x > 60 && x < 134 && z < 23 && z > -74 ? -1 : x < 10 && z > 0 ? 0 : x >= 10 && z > -15 ? 1 : 2);
+const inside = ([x0, y0, x1, y1], x, y) => x > x0 && x < x1 && y > y0 && y < y1;
+/** the part of the street where the eye is (three.js axes), as in the table; -1 = not on the street: in a yard, in the air, or there is no table */
+export function region(x, y, z) { const w = table?.where; if (!w || y >= w.below || !inside(w.area, x, -z) || w.not?.some(b => inside(b, x, -z))) return -1; const i = w.parts.findIndex(b => inside(b, x, -z)); return i < 0 ? w.parts.length : i; }
 
 export const spend = g => { for (const a of new Set(Object.values(g.attributes).map(a => (a.isInterleavedBufferAttribute ? a.data : a)))) give(a.array); give(g.index.array); };
 /** generator -> a coarse geometry with arrays of its own. from: first index that counts; bright: material rows that shine */
@@ -62,7 +63,7 @@ export const nearby = (g, from = 0) => list(g, pick(g, w => w & 4, null, from)[0
 const lent = new Set(), back = () => { for (const q of lent) q.m.geometry = q.g; lent.clear(); };
 /** A mesh of the surroundings whose corners are marked: what nobody can ever see goes for good, and from 20 m on only what can be seen from this region of the street is drawn, from afar without what is too small there. Before slim(); -> the other lists, for slim() too, or null. camera: of the visitor */
 export function lend(m, camera) {
-  const g = m.geometry; if (!g.index || !g.attributes.normal) return null; let [A, na] = pick(g, w => w & 128, w => w & 85), L = [0, 1, 2].map(r => pick(g, w => w >> 2 * r & 2, w => w >> 2 * r & 1)); if (!A.length) return null; const J = A.length < g.index.array.length ? compact(g, A) : null;
+  const g = m.geometry; if (!table?.where || !g.index || !g.attributes.normal) return null; let [A, na] = pick(g, w => w & 128, w => w & 85), L = [0, 1, 2].map(r => pick(g, w => w >> 2 * r & 2, w => w >> 2 * r & 1)); if (!A.length) return null; const J = A.length < g.index.array.length ? compact(g, A) : null;
   if (J && g.attributes.position.count < J.length) { const nv = g.attributes.position.count, small = a => { const B = nv > 65535 ? new Uint32Array(a.length) : new Uint16Array(a.length); for (let i = 0; i < a.length; i++) B[i] = J[a[i]]; return B; }; A = small(A); L = L.map(([l, n]) => [small(l), n]); } give(g.index.array); g.setIndex(new THREE.BufferAttribute(A, 1));
   const box = g.boundingBox, far = shareGeometry(g), lists = L.map(([l]) => list(g, l)), q = { m, g }; far.setDrawRange(0, na); let away = false;
   m.onBeforeRender = (_r, _s, _c, _g, material) => {

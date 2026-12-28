@@ -18,11 +18,12 @@ import { createGround } from './ground.js';
 import { createRelief } from './relief.js';
 import { createLeaves, INK } from './leaves.js';
 import { createVolume } from './volume.js';
-import { writeMaterials, writeOffices, tintsOf, shareLight, paintWords, aliases, closets } from './tables.js';
+import { writeMaterials, writeOffices, tintsOf, shareLight, paintWords, aliases, closets, WINDOWS } from './tables.js';
 import { rowFlags, SQUARES, PAINT_ROW, PAINTS } from './flags.js';
 import { lean } from '../core/quality.js';
+import { houseOf } from '../core/house.js';
 
-const GRID = [38, 60, -14, 327.68], NONE = 0xffffffff;        // cube around the building (centre, half size): 100 units per metre
+const NONE = 0xffffffff;
 const CELLS = { low: 56, medium: 72, high: 112, ultra: 176 };  // how far a ray may go; 99 % of the facade reflections need fewer than 50
 // `phone`: with WebGPU phones have the hierarchies too (src/wg/rays), in about 20 MB: cells 10 to 13, ground 11 (../wg/README.md)
 const WIDE = 1; // phones: 1 = nodes of two cells with half floats, which their cards read faster (cells.rs in the engine), and better trees. For checks: the parameter `wide`
@@ -35,7 +36,8 @@ const SHELL = /^[^/]+\/(?!.*(exterior|facade|proxy|fitout))/, WALLS = /\/fitout/
 const COARSE = { error: .02, tiny: .2 }; // phones: shells and site as they are within 2 cm (134,000 -> 34,000 triangles on the ground floor), without loose pieces below 20 cm
 
 export async function create(ctx) {
-  const { renderer, assets, events, store, params } = ctx, levels = ctx.levels.levels, M = ctx.materials, det = !!ctx.deterministic;
+  const house = houseOf(ctx), { ground, last, typical, common } = house.at, { box: plan, c: middle } = house.extent, GRID = [middle[0] + 3, 60, -middle[1] - 1, 327.68]; /* cube around the building (centre, half size): 100 units per metre */ SQUARES[0] = Math.max(1, Math.ceil(plan[2] / 2)); SQUARES[1] = Math.max(1, Math.ceil(plan[3] / 2)); U.uRtSquares.value.set(...SQUARES, SQUARES[0] * SQUARES[1], common); U.uRtFix.value.set(1 / WINDOWS(plan), 8);
+  const { renderer, assets, events, store, params } = ctx, levels = house.levels, M = ctx.materials, det = !!ctx.deterministic;
   const phone = lean && !!ctx.wg, wide = phone && +(params?.get('wide') ?? WIDE) > 0, tier = () => (phone ? 'phone' : ctx.quality.name), once = () => (phone ? 'phone' : (ctx.quality.once || ctx.quality).name); // the budgets above. once: for what is built at the start and then stays, by the card and not by the quality of the first seconds
   const wanted = () => +(params?.get('rt') ?? (phone ? 1 : ctx.quality.rtGlass) ?? 0) > 0, soonest = ms => performance.now() + (det ? 0 : ms), levelIndex = l => M.levelIndex(l);
   let eng = null, starting = null, jobs = 0, dirty = false, live = false, done; const ready = new Promise(ok => { done = ok; });
@@ -53,7 +55,7 @@ export async function create(ctx) {
     return starting ??= job('engine', async () => {
       const module = await WebAssembly.compile(await assets.bin('assets/rt/rt_wasm_bg.wasm')), scene = await createScene(renderer, module, { grid: GRID, rows: ROWS[once()] || ROWS.high, wg: ctx.wg, small: phone, wide }), builder = await createBuilder(module, { wide });
       eng = { scene, S: scene.S, call: builder.call, ground: null, volume: createVolume(M), relief: createRelief(ctx, job, () => { seenV.mat = -1; eng.ground?.refresh(); }), leaves: createLeaves(ctx, job, async list => { for (const ink of list) await eng.call('tables', { ink }, [ink.px.buffer]); inks += list.length; ask(todo.world, 600, 5000); if (room) ask(todo.room, 600, 5000); }) }; stats.on = true; stats.worker = builder.mode; await tables();
-      eng.ground = createGround(ctx, { call: builder.call, job, heights: (x0, z0, step, n, y) => eng.S.set_ground(x0, z0, step, n, n, y) }); for (const m of grounds) eng.ground.add(m); if (phone) pour(); ask(todo.world, 300, 5000);
+      eng.ground = createGround(ctx, { middle: [GRID[0], GRID[2]], call: builder.call, job, heights: (x0, z0, step, n, y) => eng.S.set_ground(x0, z0, step, n, n, y) }); for (const m of grounds) eng.ground.add(m); if (phone) pour(); ask(todo.world, 300, 5000);
     }).then(() => { if (!eng) done(); });
   }
   /** material flags and palette rows for the worker; sent again when materials were added */
@@ -117,10 +119,10 @@ export async function create(ctx) {
   // ================================================================ files: event 'chunk' of materials.prepare
   const fixed = new Map(), shells = new Map(), grounds = new Set(); let staticId = null, outside = 0; // fixed: mesh -> { key, part }
   /** the stand-in of the ground floor ends 47 cm below the next storey (under the edge of the terrace), the drawn façade beside the terrace does not: through that gap one saw the lit slab all along the street */
-  const stretch = m => { const P = m.geometry.attributes.position.array, top = levels[1]?.ffl; if (/^L00/.test(m.name) && Math.abs(top - 6.9) < .01) for (let i = 1; i < P.length; i += 3) if (P[i] > 6.39 && P[i] < 6.43 && Math.abs(P[i] - 6.42) > .002) P[i] += .474; };
+  const stretch = m => { if (house.id !== 'status') return; const P = m.geometry.attributes.position.array, top = levels[1]?.ffl; if (/^L00/.test(m.name) && Math.abs(top - 6.9) < .01) for (let i = 1; i < P.length; i += 3) if (P[i] > 6.39 && P[i] < 6.43 && Math.abs(P[i] - 6.42) > .002) P[i] += .474; };
   /** the stand-in of the façade lacks the portal over the entrance: its triangles from the drawn frames, whose corners know already which side of the glass they are on */
   function portal(m) {
-    const A = m.geometry.attributes, I = m.geometry.index?.array, P = A.position.array, ids = A.aMat?.data.array, rows = ['bronze_dark', 'alu_dark'].map(n => M.matIndex(n)), at = new Map(), index = []; if (!I || !ids || byObject.has(m)) return;
+    if (house.id !== 'status') return; const A = m.geometry.attributes, I = m.geometry.index?.array, P = A.position.array, ids = A.aMat?.data.array, rows = ['bronze_dark', 'alu_dark'].map(n => M.matIndex(n)), at = new Map(), index = []; if (!I || !ids || byObject.has(m)) return;
     const here = i => P[i * 3] > -1.6 && P[i * 3] < 1.7 && P[i * 3 + 2] < -19.2 && P[i * 3 + 2] > -22.5; for (let t = 0; t < I.length; t += 3) if (rows.includes(ids[I[t] * 2]) && here(I[t]) && here(I[t + 1]) && here(I[t + 2])) for (let k = 0; k < 3; k++) { const i = I[t + k]; if (!at.has(i)) at.set(i, at.size); index.push(at.get(i)); }
     if (!index.length) return; const pick = (a, n) => { if (!a) return undefined; const o = new a.constructor(at.size * n); for (const [i, k] of at) for (let c = 0; c < n; c++) o[k * n + c] = a[i * n + c]; return o; }, part = { position: pick(P, 3), normal: pick(A.normal?.array, 4), index: Uint32Array.from(index), ids: pick(ids, 2), uv: pick(A.uv?.array, 2), color: pick(A.color?.array, 4) };
     byObject.set(m, put({ shape: shape(`${keyOf(m.geometry)}#portal`, () => [part]), at: [0, 0, 0, 0, 1], on: true, words: new Uint32Array([0, 0, 128 << 8, 0, 0, 0, 0, 0]), follow: m, free: false, inner: false, level: 0 }));
@@ -129,7 +131,7 @@ export async function create(ctx) {
     const drawn = [...res.meshes, ...res.glass]; for (const m of res.meshes) if (/^L00\/exterior/.test(m.name)) portal(m); for (const m of res.proxies) stretch(m); for (const m of res.proxies) register(m, false); for (const m of drawn) if (m.userData.rt === 'self' && !GROUND.test(m.name)) register(m, false);
     for (const m of drawn) {
       const { level = -1, rt } = m.userData; if (rt === 'ground' || GROUND.test(m.name)) { if (!m.name.endsWith('#glass')) { grounds.add(m); eng?.ground?.add(m); } continue; } if (level < 0 || !(SHELL.test(m.name) || WALLS.test(m.name))) continue;
-      if (level > 10) continue; if (!shells.has(level)) shells.set(level, []); const key = keyOf(m.geometry); shells.get(level).push({ key, walls: WALLS.test(m.name), officeAdd: opts.office || 0, mesh: m }); if (!parts.has(key) && !sent.has(key)) { const q = m.geometry.attributes.uv1?.array, lm = !!q && !!M.bake.holder(levels[level].id); parts.set(key, mine({ ...partOf(m.geometry), uv: lm ? Float32Array.from(q, v => v / 65535) : undefined, lm })); } ask(todo.room, 400, 1500);
+      if (!house.closed(level)) continue; if (!shells.has(level)) shells.set(level, []); const key = keyOf(m.geometry); shells.get(level).push({ key, walls: WALLS.test(m.name), officeAdd: opts.office || 0, mesh: m }); if (!parts.has(key) && !sent.has(key)) { const q = m.geometry.attributes.uv1?.array, lm = !!q && !!M.bake.holder(levels[level].id); parts.set(key, mine({ ...partOf(m.geometry), uv: lm ? Float32Array.from(q, v => v / 65535) : undefined, lm })); } ask(todo.room, 400, 1500);
     }
     if (phone && eng) pour();
   });
@@ -170,10 +172,10 @@ export async function create(ctx) {
   /** people stay as they are at their coarsest (about 250 triangles): with 60 they lose head and legs, and everybody knows what a mirror image of a person looks like. Outside whoever stands less than `reach` metres from the walls, where shop windows and doors mirror them, comes from the middle level. Call it last, the other rules share by weight. Returns the triangles they need */
   const keepPeople = (items, reach = 0) => { let n = 0; for (const i of items) if (!i.mid && i.a.path.startsWith('assets/people/')) { i.mid = !!modelOf(i.a).mid && away(i.it[0], i.it[1]) < reach && n < 36e3; i.weight = 1e6; n += i.a.tris[i.mid ? 1 : 2]; } return n; };
   /** what stands in the line of the façade, the revolving door: a part in the world, every corner of which knows whether it is in the room or outside. halves: key -> triangles, of those the worker has */
-  const halves = new Map(), astride = (a, [x, y, , , s]) => { let n = 0; for (let k = 0; k < 8; k++) n += M.light.inside(0, x + a.hx * s * .8 * Math.cos(k * .785), y + a.hx * s * .8 * Math.sin(k * .785)) ? 1 : 0; return n > 1 && n < 7; };
+  const halves = new Map(), astride = (a, [x, y, , , s]) => { let n = 0; for (let k = 0; k < 8; k++) n += M.light.inside(ground, x + a.hx * s * .8 * Math.cos(k * .785), y + a.hx * s * .8 * Math.sin(k * .785)) ? 1 : 0; return n > 1 && n < 7; };
   function half(a, [x, y, z, rot, s]) {
     const c = Math.cos(rot * Math.PI / 180), q = Math.sin(rot * Math.PI / 180), k = .12 / 32767; return modelOf(a).mid.map(g => {
-      const p = partOf(g), F = p.position, B = p.normal, P = new Float32Array(F.length), N = new B.constructor(B.length), ids = p.ids.slice(); for (let i = 0; i < F.length / 3; i++) { const u = F[3 * i], w = F[3 * i + 2], e = B[4 * i], f = B[4 * i + 2]; P[3 * i] = x + s * (c * u + q * w); P[3 * i + 1] = z + s * F[3 * i + 1]; P[3 * i + 2] = -y + s * (c * w - q * u); N[4 * i] = c * e + q * f; N[4 * i + 1] = B[4 * i + 1]; N[4 * i + 2] = c * f - q * e; if (M.light.inside(0, P[3 * i] + N[4 * i] * k, -(P[3 * i + 2] + N[4 * i + 2] * k))) ids[2 * i + 1] |= 32768; }
+      const p = partOf(g), F = p.position, B = p.normal, P = new Float32Array(F.length), N = new B.constructor(B.length), ids = p.ids.slice(); for (let i = 0; i < F.length / 3; i++) { const u = F[3 * i], w = F[3 * i + 2], e = B[4 * i], f = B[4 * i + 2]; P[3 * i] = x + s * (c * u + q * w); P[3 * i + 1] = z + s * F[3 * i + 1]; P[3 * i + 2] = -y + s * (c * w - q * u); N[4 * i] = c * e + q * f; N[4 * i + 1] = B[4 * i + 1]; N[4 * i + 2] = c * f - q * e; if (M.light.inside(ground, P[3 * i] + N[4 * i] * k, -(P[3 * i + 2] + N[4 * i + 2] * k))) ids[2 * i + 1] |= 32768; }
       return { ...p, position: P, normal: N, ids }; });
   }
   const assetsSent = new Set(), partsOf = (a, mid) => { const q = modelOf(a), list = (mid ? q.mid : q.low).map(g => shaded(a, g)); if (!phone) return list; for (const f of [isRound, isWheel, isPlant, isGreen]) f(a); /* they want to see the arrays */ return isWheel(a) && a.hx > 1 ? list.map(mine) /* half() */ : list; };
@@ -188,7 +190,7 @@ export async function create(ctx) {
     }
     await send(); return { keys: names, data, budget, fine };
   }
-  const box = M.light.outlines?.[5] || [[0, 0], [71, 39]], [x0, x1, y0, y1] = [0, 1].flatMap(k => [Math.min(...box.map(p => p[k])), Math.max(...box.map(p => p[k]))]), away = (x, y) => Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(y0 - y, 0, y - y1));
+  const box = M.light.outlines?.[typical] || [plan.slice(0, 2), plan.slice(2)].map(p => p.map(Math.round)), [x0, x1, y0, y1] = [0, 1].flatMap(k => [Math.min(...box.map(p => p[k])), Math.max(...box.map(p => p[k]))]), away = (x, y) => Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(y0 - y, 0, y - y1));
   const sizeOf = (a, it) => a.r * it[4] / (away(it[0], it[1]) + 15); // seen from the building
   const isLamp = a => !!a.emit && a.emit.channel !== 'street', inside = (h, it) => h.level >= 0 && (h.inside ?? M.light.inside(h.level, it[0], it[1])), levelY = l => (l >= 0 ? M.uniforms.uLevelY.value[l] : 0);
   function* instances(level) { for (const h of ctx.instancer?.handles || []) { if (!h.visible || h.dynamic || (level >= 0 ? h.level !== level : h.level >= 0 && !ctx.instancer.levelMask[h.level])) continue; for (const [a, items] of h.parts) if (a.state === 'ready' && modelOf(a).low?.length) for (const it of items) if (inside(h, it) === level >= 0) yield { h, a, it }; } }
@@ -199,7 +201,7 @@ export async function create(ctx) {
       await tables(); const list = [], items = [], round = new Map(); let own = 0, n = 0, s = 7, late = false;
       for (const [m, f] of fixed) { if (!f.free && !seen(m, false)) { let top = m; while (top.parent) top = top.parent; if (top !== ctx.scene) late = true; continue; } if (f.part) { own += f.tris = (await keep([[f.key, [f.part]]], phone ? { error: COARSE.error } : undefined)).out[0]; f.part = null; } else own += f.tris; m.updateWorldMatrix(true, false); list.push({ key: f.key, matrices: new Float32Array(m.matrixWorld.elements) }); }
       todo.world.due = Infinity; if (late) ask(todo.world, 400, 5000); // meshes that came during that loop are in it
-      since = performance.now(); for (const { h, a, it } of instances(-1)) { if (!(++n & 63) && due()) await pause(); const size = sizeOf(a, it); if (size < .004) continue; s = mark(s, a, it); if (a.hx > 1 && h.level < 1 && away(it[0], it[1]) < 1 && isWheel(a) && astride(a, it)) { const key = `${a.path}@${it[0]},${it[1]}`; if (!halves.has(key)) halves.set(key, (await keep([[key, half(a, it)]])).out[0]); own += halves.get(key); list.push({ key }); continue; } items.push({ a, it, up: levelY(h.level), weight: size * size, word: -1, green: isGreen(a) ? (h.level < 0 ? away(it[0], it[1]) : -1) - a.r * it[4] : 1e9 }); if (away(it[0], it[1]) < 2 && isWheel(a)) round.set(a, (round.get(a) || 0) + 1); }
+      since = performance.now(); for (const { h, a, it } of instances(-1)) { if (!(++n & 63) && due()) await pause(); const size = sizeOf(a, it); if (size < .004) continue; s = mark(s, a, it); if (a.hx > 1 && (h.level < 0 || h.level === ground) && away(it[0], it[1]) < 1 && isWheel(a) && astride(a, it)) { const key = `${a.path}@${it[0]},${it[1]}`; if (!halves.has(key)) halves.set(key, (await keep([[key, half(a, it)]])).out[0]); own += halves.get(key); list.push({ key }); continue; } items.push({ a, it, up: levelY(h.level), weight: size * size, word: -1, green: isGreen(a) ? (h.level < 0 ? away(it[0], it[1]) : -1) - a.r * it[4] : 1e9 }); if (away(it[0], it[1]) < 2 && isWheel(a)) round.set(a, (round.get(a) || 0) + 1); }
       outside = s; lifted = items.some(q => q.up); const most = Math.max(20e3, (TRIANGLES[once()] || TRIANGLES.high) - own), extra = keepGreen(items, most) + keepRound(items, round) + keepPeople(items, { high: 6, ultra: 10 }[once()] || 0), { out, ms } = await eng.call('build', { list, copies: await copies(items, most + extra), grid: new Float32Array(GRID), passes: wide ? 3 : 1 }), id = await load(out, phone ? () => { if (staticId === null) return; eng.S.set_fixed(NONE); eng.S.drop_blas(staticId); staticId = null; dirty = true; } /* no room for both: the old one goes first */ : null), old = staticId; staticId = id; eng.S.set_fixed(id ?? NONE); if (old !== null) eng.S.drop_blas(old); dirty = true;
       stats.triangles.static = out[3] || 0; stats.ms.static = Math.round(ms); stats.copies = items.length;
     } finally { building = false; seenV.inst = -1; } // what came in the meantime is found by the next scan
@@ -211,7 +213,7 @@ export async function create(ctx) {
   function strayed(now) { const p = ctx.camera.position; if (spot.distanceToSquared(p) > 1e-6) { spot.copy(p); restedAt = now; } if (!(NEAR[tier()]?.[0] > 0) || eye.distanceTo(p) < (det || now - restedAt > 400 ? 1.5 : 4.5)) return false; eye.copy(p); return true; }
   /** the floor whose inside can be reflected: where the camera is, else the one that is open for a look from above */
   function focusLevel() {
-    const p = ctx.camera.position; for (let l = 0; l < 11; l++) { const y = levelY(l); if (p.y > y && p.y < y + (l ? 3.4 : 6.4) && M.light.inside(l, p.x, -p.z)) return l; }
+    const p = ctx.camera.position; for (let l = 0; l <= last; l++) { const y = levelY(l); if (p.y > y && p.y < y + levels[l].air && M.light.inside(l, p.x, -p.z)) return l; }
     const open = store?.get('cutaway'); return open ? levelIndex(open) : -1;
   }
   // ---------- lights of that floor: whatever glows in it, as the engine finds it in the meshes (lights.rs); for shaders rtLight…, rtLamp… in trace.glsl.js
@@ -225,7 +227,7 @@ export async function create(ctx) {
       for (const [x, y, z, rot, s, variant, wd] of items) if (!(variant & 8)) copies.push(at.get(a), x, z, -y, rot * Math.PI / 180, ...scaled(a, s, wd), h.office); // & 8: switched off
     }
     for (const { key, officeAdd } of shell) copies.push(keys.push(key) - 1, 0, 0, 0, 0, 1, 1, 1, -1 - officeAdd);
-    if (fresh.length) await eng.call('lights', { things: fresh }); await eng.call('lamps', { keys: shell.map(q => q.key) }); return { keys, copies: Float32Array.from(copies), here: squares(level) };
+    if (fresh.length) await eng.call('lights', { things: fresh }); await eng.call('lamps', { keys: shell.map(q => q.key) }); return { keys, copies: Float32Array.from(copies), here: squares(level), nx: SQUARES[0] };
   }
   let lampsAs = ''; /** dimmers and colours of the lamps on that floor as they are now */
   const lampsNow = () => { const D = G.uOfficeTex.value.image.data, tint = tintsOf(M); return (ctx.offices || []).filter(q => q.level === levels[room?.level]?.id).map(q => [D[q.index * 4 + 1], ...Array.from(tint(q.index), v => v.toFixed(2))]).join(); };
@@ -238,7 +240,7 @@ export async function create(ctx) {
   const palettesOf = level => { const o = G.uOfficeTex.value.image.data; return (ctx.offices || []).filter(q => q.level === levels[level]?.id).map(q => o[q.index * 4]).join(); };
   /** phones: is everything that closes the rooms of a storey here, its shell and the partitions of all offices? Mirror images begin in rooms only then (src/wg/rays) */
   const standing = new Set(); let asked = false; function whole(level) {
-    if (!asked && ctx.building?.floors) { asked = true; for (const f of ctx.building.floors) f.ready?.then(() => standing.add(f.i)); } if (!standing.has(level)) return false; const id = levels[level].id; if (level < 1 || level > 10 || !(ctx.offices || []).some(o => o.level === id && o.index > 0)) return true;
+    if (!asked && ctx.building?.floors) { asked = true; for (const f of ctx.building.floors) f.ready?.then(() => standing.add(f.i)); } if (!standing.has(level)) return false; const id = levels[level].id; if (level === ground || !house.closed(level) || !(ctx.offices || []).some(o => o.level === id && o.index > 0)) return true;
     const F = ctx.interiors?.floors?.get(id); return !!F && !F.dirty && F.rooms.every(r => r.layout || r.bare);
   }
   const signature = level => { let n = 0, s = 0; if (phone) for (const m of ctx.interiors?.proxies?.(levels[level].id) || []) s = Math.imul(s, 31) + m.geometry.drawRange.count | 0; for (const { h, a, it } of instances(level)) { n++; s = (Math.imul(s, 31) + it[0] * 100 + it[1] * 7919 + it[3] * 13 + a.index * 101 + h.office) | 0; } return [level, n, s, inks, palettesOf(level), layouts, shells.get(level)?.length || 0].join('|'); };
@@ -299,7 +301,7 @@ export async function create(ctx) {
   const seenV = { mat: -1, off: -1, state: -1, inst: -1, at: 0, pal: '', lift: 0 };
   function refreshTables() {
     let write = false; const m = M.table.texture.version, o = M.uniforms.uOffData.value?.version ?? 0, s = G.uOfficeTex.value.version;
-    if (m !== seenV.mat) { seenV.mat = m; writeMaterials(eng.scene.table, M, eng.relief.micro); write = true; } if (o !== seenV.off || s !== seenV.state) { if (room && lampsNow() !== lampsAs) lampsDue = true; if (s !== seenV.state && focus >= 0) { const p = palettesOf(focus); if (p !== seenV.pal) { seenV.pal = p; ask(todo.room, 120, 600); } } seenV.off = o; seenV.state = s; if (M.uniforms.uOffData.value) writeOffices(eng.scene.table, M); write = true; }
+    if (m !== seenV.mat) { seenV.mat = m; writeMaterials(eng.scene.table, M, eng.relief.micro); write = true; } if (o !== seenV.off || s !== seenV.state) { if (room && lampsNow() !== lampsAs) lampsDue = true; if (s !== seenV.state && focus >= 0) { const p = palettesOf(focus); if (p !== seenV.pal) { seenV.pal = p; ask(todo.room, 120, 600); } } seenV.off = o; seenV.state = s; if (M.uniforms.uOffData.value) writeOffices(eng.scene.table, M, U.uRtFix.value); write = true; }
     if (write) eng.scene.writeTable(); eng.volume.update(); eng.relief.update(); shareLight(U, M, eng.volume.place, room && M.bake.holder(levels[room.level].id), room?.level ?? -1);
   }
   /** did something change outside of the rooms? Thousands of plants, so in pieces */
@@ -309,7 +311,7 @@ export async function create(ctx) {
   }
   function watch() {
     const now = performance.now() + (det ? 1e6 : 0), v = ctx.instancer?.version ?? 0; if (v !== seenV.inst && now >= seenV.at) { seenV.inst = v; seenV.at = soonest(250); if (!scanning) job('scan', scan); if (focus >= 0) ask(todo.room, 300, 1500); }
-    const lift = levelY(11); if (lift !== seenV.lift) { if (seenV.lift && lifted) ask(todo.world, 400, 1e9); seenV.lift = lift; } // moved while the floors move apart: things on the terrace are rebuilt when they have come to rest
+    const lift = levelY(levels.length - 1); if (lift !== seenV.lift) { if (seenV.lift && lifted) ask(todo.world, 400, 1e9); seenV.lift = lift; } // moved while the floors move apart: things on the terrace are rebuilt when they have come to rest
     const f = focusLevel(); if (f !== next) { next = f; focusAt = soonest(150); } if (f !== focus && now >= focusAt) { focus = f; if (f >= 0) { eye.copy(ctx.camera.position); ask(todo.room, 0, 0); } } else if (f >= 0 && f === focus && room?.level === f && strayed(now)) ask(todo.room, 0, 0);
     if (room) { room.thing.on = focus === room.level; room.thing.at[1] = levelY(room.level); if (lampsDue && !roomBusy && !phone) job('lamps', writeLamps); } const here = room?.thing.on; U.uRtRoom.value.w = here ? room.level : -1; U.uRtRoom.value.z = here ? stats.lamps || 0 : 0;
     if (phone && room?.thing.on && !room.whole && !roomBusy && todo.room.due === Infinity && whole(focus)) ask(todo.room, 0, 0); if (now >= todo.world.due && !building) job('static world', buildStatic); if (now >= todo.room.due && !roomBusy) { if (focus < 0) todo.room.due = Infinity; else if (det || room?.level !== focus) job('room', () => buildRoom(focus)); else buildRoom(focus).catch(e => ctx.report?.('rt room', e)); } /* the same floor again: nothing that a loading bar should show */ eng.ground?.update();

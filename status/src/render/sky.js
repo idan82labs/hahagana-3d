@@ -20,7 +20,7 @@
 // Written to G: uSunDir uSunE uSkySH uSkyLow uSkyZen uSunKeys uEnv uEnvMips uAerialTex uAerialRange uLampA uLampB uWet; added: uSkySun uSkyLut uSkyPano uSkyPar uNightZen uNightHor uGroundGlow
 import * as THREE from 'three';
 import { G, LAYER } from './globals.js';
-import { sun, moon, planets, star, lst, dirWorld, crossings } from './sky/solar.js';
+import { sun, moon, planets, star, lst, dirWorld, crossings, place, SITE } from './sky/solar.js'; import { houseOf } from '../core/house.js';
 import { ATMO, toRGB, sunIlluminance, skyIrradianceGround, opticalDepth, toTop } from './sky/model.js';
 import { ATMO_GLSL, FILTER_GLSL, VEIL_GLSL, AERIAL } from './sky/atmosphere.glsl.js';
 import { createAtmosphere } from './sky/atmosphere.js';
@@ -84,7 +84,7 @@ export const PRESETS = [
   { id: 'morning', hours: 7.75, he: 'בוקר', en: 'Morning' }, { id: 'noon', hours: 12.65, he: 'צהריים', en: 'Noon' }, { id: 'golden', hours: 18.33, he: 'שעת זהב', en: 'Golden hour' },
   { id: 'sunset', hours: 18.67, he: 'שקיעה', en: 'Sunset' }, { id: 'blue', hours: 19.5, he: 'שעה כחולה', en: 'Blue hour' }, { id: 'night', hours: 21, he: 'לילה', en: 'Night' },
 ];
-export const SUN_KEYS = [6 + 40 / 60, 8, 10, 12 + 40 / 60, 15, 17, 18 + 40 / 60];
+/** local hours for which the sunlight was baked; another house has its own (sunKeys of assets/bake/manifest.json) */ export const SUN_KEYS = [6 + 40 / 60, 8, 10, 12 + 40 / 60, 15, 17, 18 + 40 / 60];
 /** interpolation weights of the baked sun keys; the first / last key is held until uSunE has faded at the horizon */
 export function sunKeyWeights(t, out = new Float32Array(7)) { out.fill(0); const K = SUN_KEYS; if (t <= K[0]) out[0] = 1; else if (t >= K[6]) out[6] = 1; else { let i = 0; while (t > K[i + 1]) i++; const x = (t - K[i]) / (K[i + 1] - K[i]); out[i] = 1 - x; out[i + 1] = x; } return out; }
 
@@ -133,6 +133,7 @@ void main() {
 const withLand = fs => fs.replace('uniform vec4 uDisc', 'uniform vec3 uLand, uCamPos; uniform vec4 uDisc').replace('else c += bg +', 'else c = mix(c, uLand, exp(-max(uCamPos.y + 3., 2.) / max(-d.y, 1e-4) / 5000.)) + bg +');
 
 export function create(ctx) {
+  const house = houseOf(ctx), keys = ctx.materials?.bake?.manifest?.sunKeys; place(house); if (keys?.length === SUN_KEYS.length) SUN_KEYS.splice(0, keys.length, ...keys); { const d = dirWorld(SITE.lat < 0 ? 328 : 212, 0); G.uSkyPar.value.z = d[0]; G.uSkyPar.value.w = d[2]; } // the veil of dusk: VEIL_GLSL
   const { renderer, store } = ctx, gl = renderer.getContext(), q = k => ctx.params?.get?.(k); gl.getExtension('EXT_color_buffer_float'); gl.getExtension('EXT_color_buffer_half_float'); gl.getExtension('OES_texture_float_linear');
   const dbg = gl.getExtension('WEBGL_debug_renderer_info'), soft = /swiftshader|llvmpipe|software/i.test(`${dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : ''}`), tier = (ctx.quality?.once || ctx.quality)?.name || 'high' /* what stays for the whole visit: core/climb.js */;
   const size = +(q('skyres') || (soft ? 1024 : { low: 1024, medium: 1024, high: 2048, ultra: 2048 }[tier] || 2048)), envSize = +(q('envres') || (soft || tier === 'low' || tier === 'medium' ? 256 : 512)), instant = !!ctx.deterministic, phone = direct && !instant /* another hour comes in pieces */, plain = q('skylook') === '0'; // ?skylook=0: the physical sky, for measurements
@@ -140,7 +141,7 @@ export function create(ctx) {
   let atmo, clouds, env, U; const DU = {}, own = { uPane: G.uPane, uLand: { value: V3() }, uCamPos: G.uCamPos, uDisc: { value: new THREE.Vector4(ATMO.sunR, 1, 1, 2e4) }, uMoon: { value: new THREE.Vector4(0, 1, 0, .0045) }, uMoonSun: { value: V3() }, uMoonL: { value: V3() }, uClipFar: G.uClipFar ??= { value: 1 }, uPixelAngle: G.uPixelAngle ??= { value: .001 }, uEq: { value: new THREE.Matrix3() } }, FU = { uSkyRim: G.uSkyRim ??= { value: new THREE.Vector3(1, 1, 1) }, uSkyGrad: G.uSkyGrad ??= { value: V3() }, uSkyBand: G.uSkyBand ??= { value: V3() } }, balance = (G.uSkyBal ??= { value: new THREE.Vector4(1, 1, 1, 1) }).value, hooks = [];
   function build() { // everything that lives on the GPU (again after a lost context)
     U = { uSkySun: G.uSkySun, uSkyLut: G.uSkyLut, uSkyPano: G.uSkyPano, uSkyPar: G.uSkyPar, uNightZen: G.uNightZen, uNightHor: G.uNightHor, uGroundGlow: G.uGroundGlow };
-    guard(renderer, () => { atmo = createAtmosphere(renderer, { uNightHor: G.uNightHor, ...FU }, phone); Object.assign(U, atmo.uniforms); clouds = createClouds(renderer, U, { size, pair: phone }); env = createEnv(renderer, U, { size: envSize, hooks }); });
+    guard(renderer, () => { atmo = createAtmosphere(renderer, { uNightHor: G.uNightHor, ...FU }, phone); Object.assign(U, atmo.uniforms); clouds = createClouds(renderer, U, { size, pair: phone }); env = createEnv(renderer, U, { size: envSize, hooks, center: new THREE.Vector3(house.extent.c[0], Math.min(24, Math.round(house.roofAt / 2 + 1.5)), -house.extent.c[1]) }); });
     G.uSkyLut.value = atmo.viewTexture; G.uSkyPano.value = clouds.texture; G.uAerialTex.value = atmo.aerialTexture; G.uAerialRange.value = AERIAL.range; G.uEnv.value = env.texture; G.uEnvMips.value = env.lodMax; Object.assign(DU, U, own);
   }
   build();
@@ -232,7 +233,7 @@ export function create(ctx) {
   }
   function piece() { let r; hold(); try { r = work.next(); } finally { hold(); } if (r.done) work = null; r.value?.(); }
   function inPieces(dt, relit) {
-    if (!asked && globalThis.__READY) { asked = true; import('./sky/day.js').then(m => { day = m; }, e => ctx.report?.('sky, light of the day', e)); } /* not before the first picture; until it is there, the last measurement is made brighter or darker */ const b = relit || (ctx.motion?.fast && !state.moving) /* it may have to wait for the graphics card, and it is no hurry */ ? null : env.fetch(); if (b) measured(b); api.busy = false; envAge += dt; const drop = () => { if (work && !broken) { work = null; broken = true; } }; // never two in a row: under a slider that creeps, a step every .15 s, the cube would never be renewed
+    if (!asked && globalThis.__READY) { asked = true; const own = house.id === 'status' ? null /* its day is the one that comes with the code */ : ctx.assets?.jsonOpt?.('data/day.json') ?? null; Promise.all([import('./sky/day.js'), own]).then(([m, f]) => { day = m.dayOf(f); }).catch(e => ctx.report?.('sky, light of the day', e)); } /* not before the first picture; until it is there, the last measurement is made brighter or darker */ const b = relit || (ctx.motion?.fast && !state.moving) /* it may have to wait for the graphics card, and it is no hurry */ ? null : env.fetch(); if (b) measured(b); api.busy = false; envAge += dt; const drop = () => { if (work && !broken) { work = null; broken = true; } }; // never two in a row: under a slider that creeps, a step every .15 s, the cube would never be renewed
     if (relit) {
       if (still > .2) drop(); /* the upkeep at rest */ still = 0; old = true; envAge = 0; env.drop(); expect(state.time); applyIntegrals(1); gauge(); steps();
       if (work && kept[0] === G.uSkyLut.value) atmo.showView(); /* the round keeps its table */ atmo.update(state.elevation, 1 / state.scale, { layers: [0, 1], from: 0, to: 0 }); G.uSkyLut.value = atmo.viewTexture;

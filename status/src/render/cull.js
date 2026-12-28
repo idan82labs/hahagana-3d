@@ -26,6 +26,8 @@ export function createCull({ fn, view }, moved) {
     },
     /** [[number, levels of detail, half width, half depth, border] …] */
     models(list) { const lods = at(15, Uint8Array, assets), size = at(17, F, assets * 3); for (const [i, n, ...q] of list) { lods[i] = n; size.set(q, i * 3); } },
+    /** where the tables of the slabs lie (corner in the plan, cells per metre), positions of the ground floor and of the highest storey with rooms, height above a floor at which its windows end. A module from before that knows STATUS only */
+    place(...house) { fn.inst_place?.(s, ...house); },
     slab(l, cells) { fn.inst_at(s, 96 + l); at(96 + l, Uint8Array, cells.length).set(cells); check(); },
     settle(n, moving) { fn.inst_settle(s, n, moving); check(); },
     view(onlyMoving) { const n = fn.inst_view(s, args, +onlyMoving); check(); return n; },

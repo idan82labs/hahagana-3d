@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { G } from './globals.js';
 import { COMMON } from './glsl/common.glsl.js';
-import { lean, direct } from '../core/quality.js';
+import { lean, direct } from '../core/quality.js'; import { houseOf } from '../core/house.js';
 
 // Phones keep the depth in 16 bits (19 instead of 38 MB): one step is then up to 8 mm along the light, and the surface that asks stands off by that much more
 const STEP = lean ? 1.2e-5 : 0;
@@ -103,14 +103,15 @@ export function fitSlice(view, n, f, c) {
 }
 
 /** phones: the last map but one always shows the house, so whatever the view does its shadows are there. CALM: ms between two maps that are drawn anew while the view moves and the hour is dragged or a storey opens or closes, SLOW: … while it moves slowly and a thing has come, gone or changed its model; while it moves fast these wait until it is over (a map costs about as much as the picture itself) */
-const HOUSE = { center: new THREE.Vector3(35.5, 22, -19.5), radius: 52 }, CALM = 120, SLOW = 400;
+const HOUSE = { center: new THREE.Vector3(), radius: 52 }, CALM = 120, SLOW = 400;
 /** how many slices of the view have maps of their own, and how far the fixed ones begin */
 export const slicesOf = (count, zone) => (direct && count > 2 ? [count - 1, HOUSE.radius] : [count, zone.radius]);
 
 /** gfx = the helper object of pipeline.js; opts.zone = {center: Vector3, radius} hero zone covered by the last cascade */
 export function createShadows(gfx, opts = {}) {
-  const { renderer, gl } = gfx;
-  const zone = opts.zone || { center: new THREE.Vector3(38, 10, -14), radius: 135 };
+  const { renderer, gl } = gfx, { extent: { box: [x0, y0, x1, y1], c, top }, roofAt } = houseOf(gfx.ctx), half = v => Math.round(v * 2) / 2, high = Math.floor(roofAt / 2);
+  HOUSE.center.set(half((x0 + x1) / 2), high, -half((y0 + y1) / 2)); HOUSE.radius = Math.ceil(Math.hypot((x1 - x0) / 2, (y1 - y0) / 2, Math.max(high, top - high)) + 3);
+  const zone = opts.zone || { center: new THREE.Vector3(c[0] + 3, 10, -c[1] - 1), radius: Math.max(135, HOUSE.radius + 30) };
   const aux32 = !!gl.getExtension('EXT_color_buffer_float');
   let size = 0, count = 0, tex = null, auxTex = null, fbs = [], auxFbs = [], rts = [], auxRts = [], ext = null, auxExt = null;
   const cams = Array.from({ length: 4 }, () => { const c = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); c.matrixAutoUpdate = c.matrixWorldAutoUpdate = false; return c; });
@@ -149,7 +150,7 @@ export function createShadows(gfx, opts = {}) {
   const S = {
     get size() { return size; }, get count() { return count; }, zone, cams, state, enabled: true, /** cascades refreshed per frame while the sun or the scene keeps changing (invalid ones are always drawn) */ budget: 1, /** true while a refresh is still outstanding */ pending: false, /** redraws per cascade with sub-texel offsets while the view rests: the accumulated picture gets shadow edges without texel steps */ refine: 8,
     /** metres of light-axis range that must be covered (union of all casters); set by the pipeline on collect() */
-    bounds: new THREE.Sphere(new THREE.Vector3(38, 10, -14), 260),
+    bounds: new THREE.Sphere(zone.center.clone(), 260),
     configure(s, n) { if (s !== size || n !== count || !tex) allocate(s, n); },
     restore() { allocate(size, count, true); },
     invalidate(sphere, now = false) { for (const q of state) if (!sphere || !q.valid || overlaps(q, sphere)) q.dirty = now ? 2 : q.dirty || 1; }, // now: phones do not wait with it until a fast movement is over

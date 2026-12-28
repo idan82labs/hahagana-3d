@@ -1,7 +1,7 @@
 // Flight planner: camera tracks that go around the building, enter through a window bay (or from above when the floor is cut open), follow
 // corridors and doors indoors – never through walls. Pure; views and tracks are defined in math.js.
 import { blur, clamp, D2R, glide, lerp, nearAngle, PI, pip, resample, segT, smooth, Track, wrap } from './math.js';
-import { EYE, FALLBACK, TALL } from './world.js';
+import { EYE, TALL } from './world.js';
 
 const M = 9; // clearance (m) kept from the façades while flying
 const len3 = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
@@ -58,7 +58,7 @@ export class Planner {
    * → { track, dur, indoor, doors:[level id…] } or null when only a cut is possible.
    */
   plan(a, b, { open = null, dur = 0, spin = 0, top = null } = {}) {
-    const w = this.w, A = w.inside(a.x, a.y, a.z), B = w.inside(b.x, b.y, b.z), la = A && w.lv[A.id], lb = B && w.lv[B.id]; if ((A && !la && A.id !== 'L11') || (B && !lb && B.id !== 'L11')) return null;
+    const w = this.w, A = w.inside(a.x, a.y, a.z), B = w.inside(b.x, b.y, b.z), la = A && w.lv[A.id], lb = B && w.lv[B.id]; if ((A && !la && A.role !== 'roof') || (B && !lb && B.role !== 'roof')) return null;
     const vt = top ?? (open ? w.byId[open].ffl + w.ceil + .3 : w.top); let rows, law, indoor = false;
     if (A && B && A.id === B.id) {
       const r = la?.route(a.x, a.y, b.x, b.y, { fly: true }), n = (r?.length || 0) - 1;
@@ -84,11 +84,11 @@ export class Planner {
     for (let j = 0; j < 4; j++) { const m = new Map(rows.map((r, i) => [r, V[i] * k])); track = new Track(rows, { speed: r => m.get(r), turn: (indoor ? 120 : 115) * D2R }); T = track.length * 1.45 + .35; if (!j) want = T > cap ? cap + (T - cap) * .3 : T; if (T <= want * 1.02 || k >= kMax) break; k = Math.min(kMax, k * T / want); }
     return { track, dur: dur || clamp(T, .9, 8), indoor, inA: A, inB: B };
   }
-  /** ways from a view to the open air, best first: outside = itself; roof / open floor = straight up; indoors = through a bay */
+  /** ways from a view to the open air, best first: outside = itself; roof / open floor = straight up; indoors = through a bay; from below the ground there is none */
   _exits(L, def, v, open) {
     const p = [v.x, v.y, v.z]; if (!def) return [{ rows: [p], out: p, view: v }];
-    if (def.id === 'L11' || def.id === open) { const h = def.id === 'L11' ? this.w.top + 4 : def.ffl + 9; return [{ rows: [p, [v.x, v.y, h]], out: [v.x, v.y, h], up: true, view: v }]; }
-    return L ? this.portals(L, v.x, v.y, v.az).map(q => this._through(def, v, q)) : [];
+    if (def.role === 'roof' || def.id === open) { const h = def.role === 'roof' ? this.w.top + 4 : def.ffl + 9; return [{ rows: [p, [v.x, v.y, h]], out: [v.x, v.y, h], up: true, view: v }]; }
+    return L && def.role !== 'basement' ? this.portals(L, v.x, v.y, v.az).map(q => this._through(def, v, q)) : [];
   }
   _through(def, v, q, dist) {
     const p = [v.x, v.y, v.z], z = def.ffl + EYE, h = this._hover(q, dist), i = [q.q[0] - q.n[0] * .7, q.q[1] - q.n[1] * .7], o = [q.q[0] + q.n[0] * 2, q.q[1] + q.n[1] * 2];
@@ -160,4 +160,4 @@ export class Flight {
   ahead(s, out) { return this.track.at(glide(Math.min(1, (this.t + s * this.rate) / this.dur), ...this.ease), out); }
   step(dt, out) { this.t = Math.min(this.dur, this.t + dt * this.rate); this.track.at(glide(this.t / this.dur, ...this.ease), out); return this.t >= this.dur; }
 }
-export { FALLBACK, TALL };
+export { TALL };

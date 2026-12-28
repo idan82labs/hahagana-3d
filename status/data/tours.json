@@ -1,0 +1,316 @@
+{
+  "_doc": "Tours of the interface. Format: PIPELINE.md 3.9. Metres and plan angles (degrees, counter-clockwise from +x); heights above the plaza.",
+  "schema": "showcase-tours/1",
+  "tours": [
+    {
+      "id": "arrival",
+      "icon": "door",
+      "name_he": "הגעה לבניין",
+      "name_en": "Arrival",
+      "about_he": "מהצומת, דרך הרחבה והלובי, עד המעליות",
+      "about_en": "From the junction through the plaza and lobby to the elevators",
+      "levels": ["L00"],
+      "steps": [
+        {
+          "id": "street",
+          "title_he": "צומת בר־יהודה והשלום",
+          "title_en": "The junction",
+          "he": "עשר קומות של משרדים ומרפאות מעל חזית מסחרית, על דרך בר־יהודה.",
+          "en": "Ten storeys of offices and clinics above a retail front, on Bar-Yehuda Road.",
+          "dur": 13,
+          "time": [18.95, 19.15],
+          "cut": true,
+          "track": {
+            "kind": "keys",
+            "keys": [
+              {"eye": [-60, -66, 16], "look": [15, 6, 24.38], "fov": 44},
+              {"eye": [-42, -48, 8], "look": [12, 5, 19.82], "fov": 48},
+              {"eye": [-26, -32, 1.63], "look": [6, 3, 12.5], "fov": 56},
+              {"eye": [-18.883, -14.177, 0.698], "look": [-0.5, 0, 6.2], "fov": 62}
+            ]
+          }
+        },
+        {
+          "id": "plaza",
+          "title_he": "המדרגות והרחבה",
+          "title_en": "Steps and plaza",
+          "he": "שבע מדרגות עולות מהצומת אל רחבה מרוצפת, עם בית קפה וגינון.",
+          "en": "Seven steps lead from the junction up to a paved plaza with a café and planting.",
+          "dur": 16,
+          "time": [19.15, 19.3],
+          "track": {
+            "kind": "walk",
+            "level": "L00",
+            "pts": [
+              [-18.883, -14.177],
+              [-17.692, -14.036],
+              [-13.261, -13.509],
+              [-7.184, -12.045],
+              [-3.399, -8.01],
+              [-4.946, -4.729],
+              [-2.744, -2.339],
+              [-1.9, 3],
+              [-1.8, 13],
+              [-2.85, 18.45]
+            ],
+            "fov": 62,
+            "ahead": 6,
+            "eye": 1.7,
+            "poi": [{"s": 0, "w": 0.3, "at": [-0.5, 0, 6.2]}, {"s": 1, "w": 0.3, "at": [0.05, 20.85, 2.5], "hold": true}]
+          }
+        },
+        {
+          "id": "lobby",
+          "title_he": "הלובי",
+          "title_en": "The lobby",
+          "he": "דרך הדלת המסתובבת אל לובי גבוה, עם דלפק קבלה ואזורי ישיבה.",
+          "en": "Through the revolving door into a tall lobby with a reception desk and lounge seating.",
+          "dur": 13,
+          "time": [19.3, 19.35],
+          "track": {
+            "kind": "walk",
+            "level": "L00",
+            "pts": [[-2.85, 18.45], [-1.65, 20.85], [2.65, 20.85], [6.89, 18.734]],
+            "fov": 62,
+            "ahead": 4,
+            "poi": [{"s": 0, "w": 0.2, "at": [0.05, 20.85, 2.5]}, {"s": 1, "w": 0.45, "at": [6.8, 24.1, 1.9], "hold": true}]
+          }
+        },
+        {
+          "id": "elevators",
+          "title_he": "לובי המעליות",
+          "title_en": "Elevator lobby",
+          "he": "מכאן עולים במעלית לכל אחת מהקומות.",
+          "en": "From here the elevators go up to every floor.",
+          "dur": 11,
+          "time": [19.35, 19.4],
+          "door": "elevator",
+          "track": {
+            "kind": "walk",
+            "level": "L00",
+            "pts": [[6.89, 18.734], [16.501, 20.508]],
+            "fov": 62,
+            "ahead": 3.2,
+            "poi": [{"s": 0, "w": 0.3, "at": [6.8, 24.1, 1.9]}, {"s": 0.96, "w": 0.42, "at": [16.501, 25.305, 1.5], "hold": true}]
+          }
+        }
+      ]
+    },
+    {
+      "id": "building",
+      "icon": "building",
+      "name_he": "הבניין מבחוץ",
+      "name_en": "The building",
+      "about_he": "מהאוויר, לאורך קיר המסך ואל גן הגג",
+      "about_en": "From the air, along the curtain wall and up to the roof garden",
+      "levels": ["L11"],
+      "steps": [
+        {
+          "id": "aerial",
+          "title_he": "מבט מהאוויר",
+          "title_en": "From the air",
+          "he": "מגדל ובניין ראשי, מחוברים ברצועת מרפסות מוארת.",
+          "en": "A tower and a main block, joined by a lit strip of balconies.",
+          "dur": 16,
+          "time": [19.1, 19.4],
+          "cut": true,
+          "track": {"kind": "arc", "c": [35, 13], "r": [118, 100], "a": [206, 296], "z": [70.59, 49.09], "look": [[27, 13, 23.654], [36, 11, 24.654]], "fov": [42, 42]}
+        },
+        {
+          "id": "facade",
+          "title_he": "קיר המסך",
+          "title_en": "The curtain wall",
+          "he": "קיר מסך באורך 71 מטר לאורך דרך בר־יהודה.",
+          "en": "A 71-metre curtain wall along Bar-Yehuda Road.",
+          "dur": 15,
+          "time": [19.4, 19.45],
+          "link": true,
+          "track": {
+            "kind": "keys",
+            "keys": [
+              {"eye": [84, -30, 32.74], "look": [52, 0, 28.94], "fov": 46},
+              {"eye": [66, -18, 28.18], "look": [38, 0, 26.28], "fov": 50},
+              {"eye": [44, -13.5, 25.52], "look": [18, 0, 25.14], "fov": 52},
+              {"eye": [24, -13.5, 25.14], "look": [3, 0, 26.66], "fov": 52},
+              {"eye": [8, -19, 27.04], "look": [9, 0, 31.98], "fov": 50}
+            ]
+          }
+        },
+        {
+          "id": "sign",
+          "title_he": "המגדל והמרפסות",
+          "title_en": "Tower and balconies",
+          "he": "מרפסת משותפת בכל קומה, ממוסגרת בקו אור.",
+          "en": "A shared balcony on every floor, framed by a line of light.",
+          "dur": 10,
+          "time": [19.45, 19.5],
+          "track": {
+            "kind": "keys",
+            "keys": [
+              {"eye": [8, -19, 27.04], "look": [9, 0, 31.98], "fov": 50},
+              {"eye": [4, -26, 36.16], "look": [10, 0, 37.3], "fov": 46},
+              {"eye": [8, -29, 48.09], "look": [18, 2, 41.9], "fov": 46},
+              {"eye": [18, -24, 54.59], "look": [34, 8, 45.4], "fov": 50}
+            ]
+          }
+        },
+        {
+          "id": "roof",
+          "title_he": "גן הגג",
+          "title_en": "Roof garden",
+          "he": "גג מעוצב עם פינות ישיבה ונוף פתוח לכל כיוון.",
+          "en": "A landscaped roof with seating and open views in every direction.",
+          "dur": 15,
+          "time": [19, 19.15],
+          "cut": true,
+          "track": {
+            "kind": "walk",
+            "level": "L11",
+            "pts": [[46, 4.5], [60, 14]],
+            "fov": 56,
+            "ahead": 9,
+            "poi": [{"s": 0, "w": 0.5, "at": [66, 24, 46.9]}, {"s": 1, "w": 0.55, "at": [78, 60, 40.9], "hold": true}]
+          }
+        }
+      ]
+    },
+    {
+      "id": "offices",
+      "icon": "office",
+      "name_he": "קומת משרדים",
+      "name_en": "An office floor",
+      "about_he": "קומה 6: משרד, נוף לשני הצדדים וחלופות תכנון",
+      "about_en": "Floor 6: an office, the views on both sides and fit-out options",
+      "levels": ["L06"],
+      "steps": [
+        {
+          "id": "floor",
+          "title_he": "קומה 6",
+          "title_en": "Floor 6",
+          "he": "קומת משרדים טיפוסית: חמישה משרדים, מ־201 עד 421 מ״ר.",
+          "en": "A typical office floor: five offices, from 201 to 421 m².",
+          "dur": 11,
+          "time": [16.2, 16.4],
+          "cut": true,
+          "set": {"cutaway": "L06", "level": "L06", "office": null, "explode": 0},
+          "track": {"kind": "arc", "c": [35, 13], "r": [92, 58], "a": [214, 262], "z": [87.9, 69.9], "look": [[30, 13, 25.9], [36, 11, 25.9]], "fov": [44, 46]}
+        },
+        {
+          "id": "enter",
+          "title_he": "משרד 4",
+          "title_en": "Office 4",
+          "he": "421 מ״ר בחזית דרך בר־יהודה.",
+          "en": "421 m² on the Bar-Yehuda front.",
+          "dur": 9,
+          "time": [16.4, 16.6],
+          "set": {"cutaway": "L06", "office": "L06-4"},
+          "endSet": {"cutaway": null},
+          "under": "L06",
+          "track": {"kind": "drop", "office": "L06-4", "from": {"eye": [26.928, -44.436, 69.9], "look": [36, 11, 25.9], "fov": 46}}
+        },
+        {
+          "id": "view_sw",
+          "title_he": "הנוף לדרום־מערב",
+          "title_en": "South-west view",
+          "he": "זכוכית מהרצפה לתקרה, מול נשר ורכס הכרמל.",
+          "en": "Floor-to-ceiling glass facing Nesher and the Carmel ridge.",
+          "dur": 12,
+          "time": [16.6, 17.4],
+          "set": {"cutaway": null},
+          "track": [
+            {"kind": "walk", "pts": [{"office": "L06-4", "at": "room"}, {"office": "L06-4", "at": "window", "side": "SW"}], "fov": 66, "ahead": 3},
+            {"kind": "pan", "eye": {"office": "L06-4", "at": "window", "side": "SW"}, "turn": 22.918, "el": [null, -1.719], "fov": [null, 62]}
+          ]
+        },
+        {
+          "id": "view_ne",
+          "title_he": "הנוף לצפון־מזרח",
+          "title_en": "North-east view",
+          "he": "ובצד השני של הקומה: עמק זבולון וגבעות הגליל התחתון.",
+          "en": "And on the other side of the floor: the Zevulun Valley and the Lower Galilee hills.",
+          "dur": 19,
+          "time": [17.4, 17.6],
+          "pace": 3.2,
+          "set": {"office": "L06-2"},
+          "track": [
+            {
+              "kind": "walk",
+              "pts": [{"office": "L06-4", "at": "window", "side": "SW"}, {"office": "L06-2", "at": "window", "side": "NE"}],
+              "fov": 64,
+              "ahead": 6,
+              "az": ["last", null]
+            },
+            {"kind": "pan", "eye": {"office": "L06-2", "at": "window", "side": "NE"}, "turn": 22.918, "el": [null, -1.719], "fov": [null, 60]}
+          ]
+        },
+        {
+          "id": "fitout",
+          "title_he": "התכנון שלכם",
+          "title_en": "Your fit-out",
+          "he": "אותו משרד, כמה אפשרויות: חלל פתוח, חדרים סגורים או סטודיו.",
+          "en": "One office, several layouts: open plan, private rooms or studio.",
+          "dur": 18,
+          "time": [17.6, 17.9],
+          "cut": true,
+          "set": {"office": "L06-4", "cutaway": null},
+          "office": "L06-4",
+          "layouts": [[0, "plan", "oak"], [0.28, "open", "graphite"], [0.52, "exec", "sand"], [0.76, "studio", "olive"]],
+          "track": {"kind": "pan", "eye": {"office": "L06-4", "at": "room"}, "sweep": 12.605, "el": [-2.865, -2.865], "fov": [68, 66]}
+        }
+      ]
+    },
+    {
+      "id": "day",
+      "icon": "sun",
+      "name_he": "יום אחד בבניין",
+      "name_en": "One day",
+      "about_he": "מהזריחה ועד הדלקת האורות",
+      "about_en": "From sunrise until the lights come on",
+      "levels": [],
+      "steps": [
+        {
+          "id": "morning",
+          "title_he": "בוקר",
+          "title_en": "Morning",
+          "he": "השמש זורחת מעל הגליל ומאירה את החזית המזרחית.",
+          "en": "The sun rises over the Galilee and lights the eastern façades.",
+          "dur": 12,
+          "time": [6.1, 9.5],
+          "cut": true,
+          "track": {"kind": "arc", "c": [35, 13], "r": [98, 92], "a": [28, 62], "z": [12, 20], "look": [[36, 16, 23.654], [36, 16, 22.654]], "fov": [48, 48]}
+        },
+        {
+          "id": "noon",
+          "title_he": "צהריים",
+          "title_en": "Midday",
+          "he": "אור מלא על קיר המסך הדרום־מערבי.",
+          "en": "Full light on the south-west curtain wall.",
+          "dur": 10,
+          "time": [11.5, 15],
+          "cut": true,
+          "track": {"kind": "arc", "c": [35, 13], "r": [104, 100], "a": [268, 248], "z": [33, 23], "look": [[34, 8, 23.654], [34, 8, 22.654]], "fov": [46, 46]}
+        },
+        {
+          "id": "golden",
+          "title_he": "שעת הזהב",
+          "title_en": "Golden hour",
+          "he": "השמש יורדת אל הכרמל והזכוכית נצבעת בזהב.",
+          "en": "The sun drops towards the Carmel and the glass turns gold.",
+          "dur": 13,
+          "time": [17.4, 19.1],
+          "track": {"kind": "arc", "c": [35, 13], "r": [100, 93], "a": [248, 226], "z": [23, 7], "look": [[34, 8, 22.654], [22, 7, 21.654]], "fov": [46, 48]}
+        },
+        {
+          "id": "evening",
+          "title_he": "ערב",
+          "title_en": "Evening",
+          "he": "הדלקת אורות: קווי ה־LED מציירים את המבנה.",
+          "en": "Lights on: LED lines trace the building.",
+          "dur": 14,
+          "time": [19.1, 20.6],
+          "track": {"kind": "arc", "c": [35, 13], "r": [93, 98], "a": [226, 212], "z": [7, 3.2], "look": [[22, 7, 21.654], [17, 7, 20.654]], "fov": [48, 50]}
+        }
+      ]
+    }
+  ]
+}
