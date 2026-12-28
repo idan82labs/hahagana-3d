@@ -11,10 +11,10 @@
 // one of them, the one that somebody visits (`guest`): skirting and rails, doors, sanitary ware, signs, and in interiors.js partitions and furniture. When another one is visited, it goes first, buffers and all.
 import * as THREE from 'three';
 import { createQueue } from './lib/queue.js';
-import { nodesOf, bundle, cutGeometry, shareGeometry, tagOffices, openUndersides, indexCount, capMesh, isFine, sortByRise, riseCount, sortByBay, drawOnce, cutLong, cutWells, placesBelow, apart, halves } from './lib/parts.js';
+import { nodesOf, bundle, cutGeometry, shareGeometry, tagOffices, closeJoints, openUndersides, indexCount, capMesh, isFine, sortByRise, riseCount, sortByBay, drawOnce, cutLong, cutWells, placesBelow, apart, halves } from './lib/parts.js';
 import { offsets, floorState, peel, standIns, officeShift, inPoly, toSegments, deepLimit, reachOf, longest, sightSlope, depthIn, baysOf, baysFrom, runOf } from './lib/levels.js';
 import { createDoors, leavesOf, findLeaves, liftsOf, findCarDoors, CUBICLE } from './lib/doors.js';
-import { coarse, sourceOf } from './lib/coarse.js'; import { afar, mark, nearby, region, HOUSE } from './lib/afar.js';
+import { coarse, sourceOf } from './lib/coarse.js'; import { afar, mark, nearby, region, HOUSE } from './lib/afar.js'; import { findBars, packBars, without } from './lib/rails.js'; import { createRails } from '../render/rails.js';
 import { slim, slimIndex, spare, useCard, discard, fresh, giveBack } from './lib/lean.js';
 import { direct } from '../core/quality.js'; import { houseOf } from '../core/house.js';
 
@@ -59,12 +59,13 @@ export async function create(ctx) {
   }
   /** The view passes may draw something else than the mesh's own geometry g: v = its triangles in the order of the façade bays (a run of them is drawn), w = the coarse model (likewise in bays, or sorted like the roof), o = that of the open floor */
   let zoomed = 1; /* tangent of half the field of view against 50 degrees, applyNear() */ const lent = new Set(), lenders = new WeakMap(), rules = { coarse: true }, giveBack = () => { for (const q of lent) q.m.geometry = q.g; lent.clear(); };
-  const drawn = q => { const far = q.far && rules.coarse && q.g.index === q.index; return (q.v ? q.f.whole : q.f.state.open) ? (far && q.f.state.open && q.o) || q.g : (far && ((q.f.offset && q.all /* lifted: it can be seen from below as well */) || (eye.low && q.l) || q.w)) || (q.near && eye.beside && q.g.index === q.index && q.near) || q.v || q.g; }; // an open door is cut out of g and v only
+  const drawn = q => { const far = q.far && rules.coarse && q.g.index === q.index; return (q.v ? q.f.whole : q.f.state.open) ? (far && q.f.state.open && q.o) || q.g : (far && ((q.f.offset && (q.a || q.all) /* lifted: it can be seen from below as well */) || (eye.low && q.l) || q.w)) || (q.near && eye.beside && q.g.index === q.index && q.near) || q.v || q.g; }; // an open door is cut out of g and v only
   function lends(f, m) {
-    const g = m.geometry, { bays: b, coarse: c } = g.userData, q = { f, m, g, index: g.index, v: null, ends: null, w: null, wEnds: null, o: null, far: direct && f.far * zoomed > AWAY, all: null /* phones: the coarse model with everything, for the shadows */, l: null /* and what of it can be seen from the street */, lEnds: null, near: null /* phones, ground floor: what of the fine one can be seen from outside */ }; f.lends.push(q); lenders.set(m, q);
+    const g = m.geometry, { bays: b, coarse: c } = g.userData, q = { f, m, g, index: g.index, v: null, ends: null, w: null, wEnds: null, o: null, far: direct && f.far * zoomed > AWAY, all: null /* phones: the coarse model with everything, for the shadows */, l: null /* and what of it can be seen from the street */, lEnds: null, near: null /* phones, ground floor: what of the fine one can be seen from outside */, a: null /* lifted: all but the bars */, bars: null /* the thin bars of the house, drawn as lines (render/rails.js) */ }; f.lends.push(q); lenders.set(m, q);
     if (b) { q.v = shareGeometry(g); q.v.userData = { doors: b.doors }; q.v.setIndex(b.index); q.ends = b.ends; f.runs.push(q); } if (c) coarsen(c, q);
-    m.onBeforeRender = (_r, _s, _c, _g, material) => { const k = material === m.userData.shadowMaterial ? (q.far && q.all) || g : drawn(q); m.geometry = k; if (k === g) return; if (!lent.size) queueMicrotask(giveBack); lent.add(q); }; m.userData.versions = () => [q.g, q.v, q.w, q.l, q.o, q.near]; return q;
+    m.onBeforeRender = (_r, _s, _c, _g, material) => { const k = material === m.userData.shadowMaterial ? (q.far && q.all) || g : drawn(q); m.geometry = k; if (k === g) return; if (!lent.size) queueMicrotask(giveBack); lent.add(q); }; m.userData.versions = () => [q.g, q.v, q.w, q.l, q.a, q.o, q.near]; return q;
   }
+  const rails = direct ? createRails(ctx) : null, /** the bars belong to the coarse model: seen when that is */ line = () => { for (const f of floors) for (const q of f.lends) if (q.bars) { const g = drawn(q); q.bars.userData.unseen = q.m.userData.unseen || !(g === q.w || g === q.l || (q.a && g === q.a)); rails.placed(q.bars, !f.offset && !floors[f.i + 1]?.offset && floors[f.i + 1]?.state.visible !== false); } };
   /** makes the coarse model when everything else is there. three.js uploads buffers of the meshes in the scene only: `carrier` is never drawn, a frame later its buffers can be lent */
   const arriving = new Set();
   function coarsen(c, q) {
@@ -74,7 +75,7 @@ export async function create(ctx) {
       const g = yield* coarse(c.src, BIT); if (second) { yield; second.geometry = c.o = yield* coarse({ ...c.src, index: c.src.index.subarray(0, c.open), from: 0 }, BIT); } c.src = null; yield; if (c.bays) { const s = sortByBay(g, c.bays.at, c.bays.n); g.setIndex(s.index); c.ends = s.ends; } else if (c.ring) c.ends = sortByRise(g, depthIn(c.ring), PARAPET); carrier.geometry = g; c.frame = frames; c.g = g; arriving.add(c);
     });
   }
-  function give(c, q) { q.w = shareGeometry(c.g); if (c.low) { q.all = c.all; q.l = shareGeometry(c.low); q.lEnds = c.lowEnds; q.near = c.near; } q.wEnds = c.ends; q.o = c.o; if (c.ring) q.w.setDrawRange(0, riseCount(c.ends, q.f.slope)); stamp++; ctx.pipeline?.pair?.touch(); }
+  function give(c, q) { q.w = shareGeometry(c.g); if (c.low) { q.all = c.all; q.a = c.rest; q.l = shareGeometry(c.low); q.lEnds = c.lowEnds; q.near = c.near; if (c.bars) { q.f.group.add(q.bars = rails.mesh(c.bars, q.f.i, q.f.id)); pipeline?.collect?.(); } } q.wEnds = c.ends; q.o = c.o; if (c.ring) q.w.setDrawRange(0, riseCount(c.ends, q.f.slope)); stamp++; ctx.pipeline?.pair?.touch(); }
   const copyOf = (r, o) => Object.assign(r.place(o), { fine: r.fine, front: r.front }), showsFine = (f, q, k = 1) => (q.kind === 'shell' ? f.near : f.far * k < REACH[q.kind]) || (f.state.open && f.far * k < REACH.open);
   /** gathers the nodes of one chunk into as few meshes as possible. Nodes that lie completely above 2 m (ceilings, lamps, sign band) and everything above the section height vanish when the floor is open. kind: what counts as fine detail (lib/parts.js) */
   function* assemble(nodes, name, level, kind, { caps = [], swing = [], bays = null, lifts = [], lightmap, outline = null, pick = '' /* 'main' | 'fine': only these */, panes = false /* the windows get office numbers in put() */, site = kind === 'roof' /* its heights count from the ground: the roof and what belongs to no storey; all others count from their own floor (CONTRACT section 4). Never guessed from the heights: the handrails of a floor end above the next one */ } = {}) { // lightmap: { level id: id of the atlas } from the file, a baked map only fits the atlas it was made for
@@ -98,6 +99,7 @@ export async function create(ctx) {
         if (behind) for (const p of [...a, ...b]) if (sort(p) === 'solid' && !unlit.has(p) && cutLong(p.geometry, LONG, behind)) yield; // both before the counts below
         const n = Object.fromEntries(['glass', 'leaf', 'solid'].map(q => [q, { caps: count(c, q), top: count(c, q) + count(a, q) }])), whole = bundle(`${name}${room ? '~rooms' : ''}${fine ? '~fine' : lit}${side ? '2' : ''}${k ? `~${k}` : ''}`, [...c, ...a, ...b], { shift }), o = { level: d.id, lightmap, refined: true, ...(room ? { interior: true, cast: false /* the outer faces of its walls do */ } : {}) }, r = materials.preparing ? yield* materials.preparing(whole, o) : materials.prepare(whole, o);
         if (fine) r.fine = kind; r.rooms = room; r.front = !fine && !room && (kind === 'facade' || kind === 'roof'); if (level > 0 /* there is a storey below */) for (const m of r.meshes) openUndersides(m.geometry, floors[level].wells);
+        if (direct) for (const m of r.glass) closeJoints(m.geometry, kind === 'facade' ? [0, d.h] : []);
         if (level !== ROOF) for (const m of [...r.meshes, ...r.glass]) {
           yield; const g = m.geometry, u = g.userData; u.cut = cutGeometry(g, CUT(level), n[of(m)]); if (swing.length) { yield; u.doors = findLeaves(g, swing); } else if (lifts.length && of(m) === 'solid') { yield; u.doors = findCarDoors(g, lifts, materials.matIndex('elevator_steel')); u.cars = !!u.doors; }
           if (bays) { yield; const s = sortByBay(g, bays.at, bays.n, u.cut.caps); u.bays = { ...s, doors: swing.length ? findLeaves({ attributes: g.attributes, index: s.index }, swing) : null }; }
@@ -110,11 +112,17 @@ export async function create(ctx) {
     }
     return out;
   }
+  /** what a line has to know about a material, by its row */ const tones = [], tone = row => { if (!tones.length) for (const [id, d] of Object.entries(materials.table.defs)) tones[materials.matIndex(id)] = { c: d.avg || new THREE.Color(d.color).toArray(), rough: d.rough ?? .5, metal: d.metal ?? 0, spec: d.spec ?? .5 }; return tones[row] || tones[0]; };
   /** phones: the model for the distance, before the arrays go to the graphics card (lib/afar.js). From afar nobody sees the inner side of the frames of the upper floors, nor what looks up above the ceilings and down below the floor of the ground floor */
   function* distant(g, { kind, level, bays, outline, ring }) {
     const D = kind === 'facade' && floors[level].mid && outline ? depthIn(outline) : null, inner = (x, y, z, a, b, c, w) => w < .25 /* walls beside a balcony can be seen through the panes next to them */ && c < .7 && c > -.7 && D(x + a * .05, y + b * .05) - D(x, y) > .02, shop = (x, y, z, a, b, c) => (c > .7 && z > 2.6) || (c < -.7 && z < .3);
-    const { all, seen, low } = yield* afar(g, HOUSE.bit, { from: g.userData.cut?.caps || 0, bright: BRIGHT, skip: D ? inner : kind === 'shop' ? shop : null }), c = { g: seen, all, low, users: [], made: false, o: null, ring, ends: null, lowEnds: null, near: level === BASE ? nearby(g, g.userData.cut?.caps || 0) : null }; yield;
-    if (bays) for (const [q, k] of [[seen, 'ends'], [low, 'lowEnds']]) { const s = sortByBay(q, bays.at, bays.n); q.setIndex(s.index); c[k] = s.ends; } else if (ring) c.ends = sortByRise(seen, depthIn(ring), PARAPET); for (const q of [all, seen, low]) slim(q); g.userData.coarse = c; g.userData.near = c.near;
+    const { all, seen, low } = yield* afar(g, HOUSE.bit, { from: g.userData.cut?.caps || 0, bright: BRIGHT, skip: D ? inner : kind === 'shop' ? shop : null }), c = { g: seen, all, low, users: [], made: false, o: null, ring, ends: null, lowEnds: null, near: level === BASE ? nearby(g, g.userData.cut?.caps || 0) : null, bars: null, rest: null }; yield;
+    { // thin bars go out of what is drawn and come back as lines (lib/rails.js); they still throw their shadows
+      const O = seen.attributes.aOffice.data.array, step = seen.attributes.aOffice.data.stride, at0 = seen.attributes.aOffice.offset, ring_ = outline?.length > 2 ? outline : null, E = ring_?.map((a, i) => [a, ring_[(i + 1) % ring_.length]]), d = defs[level];
+      const { bars, takes } = yield* findBars(all, { keep: r => BRIGHT.has(r), outside: v => O[v * step + at0] >> 14 !== 2, seams: kind === 'facade' ? [0, d.h] : [], depth: ring_ && ((x, y) => (inPoly(ring_, x, y) ? 1 : -1) * toSegments(E, x, y)) }); yield;
+      if (bars.length) { for (const q of [seen, low]) q.setIndex(without(q, takes)); c.rest = shareGeometry(all); c.rest.setIndex(without(all, takes)); c.bars = packBars(bars, tone); yield; }
+    }
+    if (bays) for (const [q, k] of [[seen, 'ends'], [low, 'lowEnds']]) { const s = sortByBay(q, bays.at, bays.n); q.setIndex(s.index); c[k] = s.ends; } else if (ring) c.ends = sortByRise(seen, depthIn(ring), PARAPET); for (const q of [all, seen, low, c.rest]) if (q) slim(q); g.userData.coarse = c; g.userData.near = c.near;
   }
   const hinge = (f, list) => { for (const d of list) doors.skin(f.id, d, f.skin); };
   const byChunk = scene => { const m = new Map(); for (const n of nodesOf(scene)) { if (!m.has(n.chunk)) m.set(n.chunk, []); m.get(n.chunk).push(n); } return m; };
@@ -254,7 +262,7 @@ export async function create(ctx) {
     }
     const reach = inside ? floors.length : 1;
     for (const f of floors) { const h = !!here && Math.abs(f.i - here.i) > reach && !(f.runs.length ? f.shown : across); if (h === f.hidden && f.count === f.group.children.length) continue; f.hidden = h; f.count = f.group.children.length; const own = new Set(f.runs.map(q => q.m)); f.group.traverse(o => { if (!o.isMesh || own.has(o)) return; const u = o.userData; u.unseen = u.picture ? h || !f.painted : h && !u.outer || !!f.painted && ROOMS.test(o.name); }); }
-    rooms?.look(c);
+    rooms?.look(c); if (rails) line();
   }
   group.updateMatrixWorld = Object.assign(force => { look(); THREE.Object3D.prototype.updateMatrixWorld.call(group, force); }, { first: look /* core/placed.js */ });
   function focus(id) { pinned = floors[at[id]] ? id : null; applyNear(); return pinned ? Promise.all(floors[at[id]].sets.map(s => s.handle.ready)) : Promise.resolve([]); }

@@ -209,6 +209,22 @@ export function tagOffices(g, find) {
 }
 
 // what is too thin or too small to be seen from the street: seals, joints, skirting, handrails and lift gear in the cores, goods on the shelves
+/** Phones: panes in one plane with a joint between them no wider than `most` m are made to meet in its middle, and at the seams to the storeys below and above. From nearby nobody sees that, for the seal lies in the joint and a bar in front of it. But the model for the
+ *  distance has no seals, and single pixels, others in every picture, would look through the gap into the dark room */
+export function closeJoints(g, seams = [], most = .06) {
+  const P = g.attributes.position.array, N = g.attributes.normal.array, I = g.index.array, f = 1 / (N instanceof Int8Array ? 127 : 32767), step = g.attributes.normal.itemSize, up = Int32Array.from({ length: P.length / 3 }, (_, i) => i), root = i => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; }, panes = new Map(), planes = new Map(), OPEN = 5e-4 /* m: they do not meet yet */, OVER = 2e-4 /* m: a hair more, for two edges with other corners never fit exactly */;
+  for (let i = 0; i < I.length; i += 3) { const r = root(I[i]); up[root(I[i + 1])] = r; up[root(I[i + 2])] = r; }
+  for (const v of new Set(I)) {
+    const r = root(v), nx = N[v * step] * f, nz = N[v * step + 2] * f; if (Math.hypot(nx, nz) < .99) continue; let p = panes.get(r); if (!p) { panes.set(r, p = { nx, nz, a: [Infinity, Infinity], b: [-Infinity, -Infinity], v: [] }); const k = [nx * 50, nz * 50, (P[v * 3] * nx + P[v * 3 + 2] * nz) * 200].map(Math.round).join(); if (!planes.has(k)) planes.set(k, []); planes.get(k).push(p); }
+    const q = [P[v * 3] * p.nz - P[v * 3 + 2] * p.nx, P[v * 3 + 1]]; p.v.push([v, q]); for (let k = 0; k < 2; k++) { p.a[k] = Math.min(p.a[k], q[k]); p.b[k] = Math.max(p.b[k], q[k]); } // along the wall, and up
+  }
+  let n = 0; for (const p of panes.values()) { p.A = [...p.a]; p.B = [...p.b]; for (const h of seams) { if (Math.abs(p.a[1] - h) < most) p.A[1] = h - OVER; if (Math.abs(p.b[1] - h) < most) p.B[1] = h + OVER; } }
+  for (const l of planes.values()) for (const p of l) for (const q of l) for (let k = 0; k < 2; k++) { // q comes after p, along the wall or upwards
+    const gap = q.a[k] - p.b[k], o = 1 - k; if (gap > OPEN && gap < most && Math.min(p.b[o], q.b[o]) - Math.max(p.a[o], q.a[o]) > .5 * Math.min(p.b[o] - p.a[o], q.b[o] - q.a[o])) { p.B[k] = p.b[k] + gap / 2 + OVER; q.A[k] = q.a[k] - gap / 2 - OVER; n++; } }
+  for (const p of panes.values()) for (const [v, q] of p.v) { const [s, y] = [0, 1].map(k => (q[k] - p.a[k] < .002 ? p.A[k] - q[k] : p.b[k] - q[k] < .002 ? p.B[k] - q[k] : 0)); P[v * 3] += s * p.nz; P[v * 3 + 2] -= s * p.nx; P[v * 3 + 1] += y; }
+  return n;
+}
+
 const THIN = /^(\w+_gasket|\w+_joint(_\w+)?|skirting)$/, GEAR = /^(handrail_steel|steel_\w+|metal_\w+|plastic_\w+|rubber_\w+|elevator_steel|alu_\w+|gold_brushed)$/, GOODS = /^(bld_(label|bread|wicker|glass_\w+)|ceramic_\w+)$/;
 const FINE = { // kind of the file -> part of the node -> materials
   facade: { frames: /^(handrail_steel|steel_galv|alu_silver)$/ },
