@@ -465,6 +465,45 @@ def test_a_storey_without_walls(tmp):
         assert len(Q) == 1 and bool(Q[0].get("stop")) == bool(code) and r[1].returncode == code and (root / "data/plan/L00.json").exists(), (role, Q, r[1].returncode, r[0].stdout[-600:])
 
 
+def lobby(how):
+    """the house with a lobby at its east end and a short glass front there: posts, and between two of them a sliding door that is drawn by lines at two depths ("lines") or by four little boxes ("boxes")"""
+    P = house()
+    wall = lambda i, a, b, t, kind: dict(id=i, a=a, b=b, t=t, kind=kind, office=None)
+    P["walls"] = [{**w, "b": [19.65, w["b"][1]]} if w["id"] in ("c1", "c2") else w for w in P["walls"] if w["id"] != "E"] + [wall("E1", [23.85, .3], [23.85, 3.3], .3, "ext_solid"), wall("E2", [23.85, 8.7], [23.85, 11.7], .3, "ext_solid"),
+                                                                                                                            wall("l1", [19.6, .3], [19.6, 5], .1, "demising"), wall("l2", [19.6, 7], [19.6, 11.7], .1, "demising")]
+    P["doors"] = [d for d in P["doors"] if d["id"] != "main"]
+    for r in P["rooms"]:
+        r["poly"] = [[min(x, 19.55), y] for x, y in r["poly"]]
+        r["label"][0] = sum(p[0] for p in r["poly"]) / 4
+        r["area_poly"] = (r["poly"][1][0] - r["poly"][0][0]) * (r["poly"][2][1] - r["poly"][1][1])
+        r["area_printed"] = r["area_printed"] and round(r["area_poly"])
+    P["rooms"].append(dict(id="lobby", kind="lobby", name_he="לובי", name_en="Lobby", poly=[[19.65, .3], [23.7, .3], [23.7, 11.7], [19.65, 11.7]], area_poly=46.17, area_printed=46, label=[21.6, 9]))
+    P["solids"][0]["poly"] = [[21, 2], [21.4, 2], [21.4, 2.4], [21, 2.4]]
+    D = synth.draw(P)
+    D["styles"].append(dict(layer="A-GLAZ", width=.13, color="#000000", fill=None, dash=None))
+    line = lambda v0, y0, v1, y1: D["lines"].append([*((np.array((24 - v0, y0)) + D["shift"]) * D["per_m"]), *((np.array((24 - v1, y1)) + D["shift"]) * D["per_m"]), len(D["styles"]) - 1])
+    along, post, box = lambda v, y0, y1: line(v, y0, v, y1), lambda y, v: line(0, y, v, y), lambda v0, v1, y0, y1: [line(v0, y0, v0, y1), line(v1, y0, v1, y1), line(v0, y0, v1, y0), line(v0, y1, v1, y1)]
+    if how == "lines":
+        [along(v, *y) for v in (.05, .13) for y in ((3.3, 4.8), (7.2, 8.7))]
+        [post(y, .18) for y in (3.33, 4.65, 4.8, 7.2, 7.35, 8.67)]
+        along(.13, 4.8, 6.06), along(.07, 5.94, 7.2)
+    else:
+        [along(v, *y) for v in (0, .03, .17) for y in ((3.3, 4.8), (7.2, 8.7))]
+        [post(y, .17) for y in (3.33, 4.05, 4.77, 7.23, 7.95, 8.67)]
+        [along(v, 4.8, 7.2) for v in (0, .17)]
+        [box(*b) for b in ((.04, .08, 4.8, 5.4), (.04, .08, 6.6, 7.2), (.09, .13, 5.4, 6), (.09, .13, 6, 6.6))]
+    return D
+
+
+def test_sliding_entrance(tmp):
+    """the door between the posts of the lobby is the way into the house, however its leaves are drawn"""
+    for how in ("lines", "boxes"):
+        P, Q, code, _ = stage(Path(tmp) / how, lobby(how))
+        q = [d for f in P["facade"] for d in f["doors"]]
+        assert len(q) == 1 and q[0]["kind"] == "sliding" and abs(q[0]["w"] - 2.4) < .1 and np.hypot(q[0]["c"][0] - 23.91, q[0]["c"][1] - 6) < .1, (how, [(f["id"], f["kind"], f["stations"], f["doors"]) for f in P["facade"]])
+        assert sum(r["kind"] == "office" for r in P["rooms"]) == 4 and any(r["kind"] == "lobby" for r in P["rooms"]) and code == 0, (how, [(r["id"], r["kind"]) for r in P["rooms"]], Q[:2])
+
+
 def test_roof_in_plain_lines(tmp):
     """walls as two lines and nothing between them: the parapet round the roof and the screen round the plant look like walls and are none, the head house has some"""
     root = Path(tmp)

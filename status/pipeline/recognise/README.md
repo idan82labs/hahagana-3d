@@ -26,6 +26,8 @@ Exit code 0, or 3: a question marked `STOP` has to be answered first. Both stage
 
 **Window or door.** Two sashes in a frame are drawn alike for both: the size beside them decides (a sill, or lower than 1.85 m: window), then what lies behind (balcony: door), then the storey (upstairs: window).
 
+**The way in.** The leaves of a sliding door are drawn beside the line of the glass, so a front falls into two pieces at its main entrance, and the ends of the leaves look like posts. Two pieces in one line with leaves of one width between their last posts are one front with a door (`floor.one_front`, `floor.ways_in`), also where the front stands between two ends of wall. If none is found, stage `site` asks which door is the main one.
+
 **A house with two directions.** Every page is straightened along the direction in which most of its lines run; with a wing that is not square that can be one wing on this page and the other on that one. So storeys are also laid over each other at the angles between their wall directions (`floors.turns`), and a page that lies askew is read again along the direction of the others (`floors.askew`). A storey of which hardly any wall face stands on one of the others stops the run.
 
 **Roofs in plain lines.** Where walls are two lines with nothing between them, a parapet looks like a wall. What runs along the edge and has the open roof behind it is a parapet (`roof.low`), a thin ring without a door is a screen around plant.

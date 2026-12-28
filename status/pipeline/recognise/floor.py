@@ -492,6 +492,8 @@ class Floor:
         def judged(B):
             for b in B:
                 b["st"], b["how"] = glass.stations(b, dots, short)
+                for p, q in b.get("door", ()):                     # the ends of leaves are no posts
+                    b["st"] = b["st"][(b["st"] < p + .05) | (b["st"] > q - .05)]
                 if b["how"] == "solid" and b["v1"] - b["v0"] < .3:      # a front is as deep as its posts, also when the glass is one line
                     fr = Frame(b["deg"])
                     q = fr.to(dots)
@@ -505,7 +507,8 @@ class Floor:
                     b["v0"], b["v1"] = float(min(b["v0"], b["posts"][0])), float(max(b["v1"], b["posts"][1]))
                 d = np.diff(b["st"])
                 b["module"] = float(np.median(d)) if len(d) else None
-                b["strong"] = b["u1"] - b["u0"] > 1.0 and (b["how"] == "solid" and len(b["st"]) >= 2 or b["how"] == "line" and b["n"] >= 2 and len(d) > 1 and .55 < b["module"] < 4.5 and (np.percentile(np.abs(d - b["module"]), 60) < .12 or b.get("boxes") and (d > .3).mean() > .7 and s.band_box(b).intersection(fat).area < .1 * s.band_box(b).area))      # (posts tell more than their distance: doors stand between them)
+                even = lambda d: np.percentile(np.abs(d - b["module"]), 60) < .12
+                b["strong"] = b["u1"] - b["u0"] > 1.0 and (b["how"] == "solid" and len(b["st"]) >= 2 or b["how"] == "line" and b["n"] >= 2 and len(d) > 1 and .55 < b["module"] < 4.5 and (even(d) or len(d) > 4 and even(d[1:-1]) or b.get("boxes") and (d > .3).mean() > .7 and s.band_box(b).intersection(fat).area < .1 * s.band_box(b).area))      # (posts tell more than their distance: doors stand between them; the last pane at either end is as wide as what is left)
                 if b["strong"] and len(b["st"]) >= 4 and glass.chain_of_dims(b, long):
                     b["strong"], b["how"], b["st"], b["module"], b["dims"] = False, None, np.zeros(0), None, True
             return B
@@ -655,21 +658,34 @@ class Floor:
                 s.windows.append(dict(deg=p["deg"], v0=p["v0"], v1=p["v1"], ua=ua, ub=ub, left=i if d > 0 else j, right=j if d > 0 else i, wa=ua, wb=ub, share=share, n=n, vs=vs))
 
     def one_front(s, B, judged):
-        """the leaves of a sliding door are drawn beside the line of the glass, so the front falls into two: what stands in one line and is closed by lines along it is one"""
+        """the leaves of a sliding door are drawn beside the line of the glass, so the front falls into two: what stands in one line and is closed by lines along it is one.
+        Short pieces with a post or two count as well if there are leaves between the last post of one and the first of the other"""
         B = list(B)
+        line = lambda a, b: abs(a["deg"] - b["deg"]) < .05 and abs(a["v0"] + a["v1"] - b["v0"] - b["v1"]) < .06 and abs((a["v1"] - a["v0"]) - (b["v1"] - b["v0"])) < .06
+        free = lambda fr, p, q, v0, v1: s.M.intersection(fr.box(p, q, v0 - .02, v1 + .02)).area < .25 * (q - p) * (v1 - v0 + .04)
+
+        def door(a, b):
+            if not (a["how"] == b["how"] == "line" and min(len(a["st"]), len(b["st"])) > 1 and .9 < b["st"][0] - a["st"][-1] < 6.5):
+                return False
+            p, q, v0, v1 = a["st"][-1], b["st"][0], min(a["v0"], b["v0"]), max(a["v1"], b["v1"])
+            return free(Frame(a["deg"]), p, q, v0, v1) and s.slides(dict(deg=a["deg"], v0=v0, v1=v1, ua=p, ub=q))
         for a in list(B):
             while True:
-                near = [b for b in B if b is not a and a["strong"] and b["strong"] and abs(a["deg"] - b["deg"]) < .05 and .13 < b["u0"] - a["u1"] < 6.5
-                        and abs(a["v0"] + a["v1"] - b["v0"] - b["v1"]) < .06 and abs((a["v1"] - a["v0"]) - (b["v1"] - b["v0"])) < .06]
+                near = [b for b in B if b is not a and b["u0"] > a["u0"] and b["u1"] > a["u1"] and line(a, b) and (a["strong"] and b["strong"] and .13 < b["u0"] - a["u1"] < 6.5 or door(a, b))]
                 b = min(near, key=lambda b: b["u0"], default=None)
                 if b is None or not any(a is x for x in B):
                     break
                 fr, v0, v1 = Frame(a["deg"]), min(a["v0"], b["v0"]), max(a["v1"], b["v1"])
-                gap = fr.box(a["u1"], b["u0"], v0 - .02, v1 + .02)
-                if glass.across(s.E, fr, a["u1"], b["u0"], v0, v1, .08)[0] < .85 or s.M.intersection(gap).area > .25 * gap.area:
+                if door(a, b):                                    # the leaves are no lines of their own
+                    p, q = a["st"][-1], b["st"][0]
+                    a["door"] = a.get("door", []) + b.get("door", []) + [(p, q)]
+                    B = [x for x in B if x is a or x is b or not (abs(x["deg"] - a["deg"]) < .05 and x["n"] < 2 and x["u0"] > p - .1 and x["u1"] < q + .1 and x["v0"] > v0 - .06 and x["v1"] < v1 + .06)]
+                elif glass.across(s.E, fr, a["u1"], b["u0"], v0, v1, .08)[0] < .85 or not free(fr, a["u1"], b["u0"], v0, v1):
                     break
                 a.update(u1=b["u1"], v0=v0, v1=v1, n=max(a["n"], b["n"]), chains=a["chains"] + b["chains"])
+                strong = a["strong"] or b["strong"]
                 judged([a])
+                a["strong"] = a["strong"] or strong
                 B = [x for x in B if x is not b]
         return B
 
@@ -920,8 +936,8 @@ class Floor:
                     change = True
         return O
 
-    def slides(s, g):
-        """True if the lines in a gap are leaves that slide past each other: pieces at two depths or more that together fill the gap"""
+    def slides(s, g, tight=False):
+        """True if the lines in a gap are leaves that slide past each other: pieces at two depths or more that together fill the gap (tight: from post to post, all of one width)"""
         fr = Frame(g["deg"])
         E = s.E
         A, B = fr.to(E[:, :2]), fr.to(E[:, 2:])
@@ -936,13 +952,34 @@ class Floor:
         if m.sum() < 2:
             return False
         iv, d = join(np.stack([lo[m], hi[m]], 1).tolist(), .012 * w + .01), v[m]
-        if sum(y - x for x, y in iv) < .85 * w:
+        if sum(y - x for x, y in iv) < .85 * w or tight and (iv[0][0] > g["ua"] + .06 or iv[-1][1] < g["ub"] - .06):
             return False
         leaf = {}                                                # lines with the same ends are one leaf; neighbours lie at different depths
         for l, h, x in zip(lo[m], hi[m], d):
             leaf.setdefault(next((k for k in leaf if abs(k[0] - l) < .015 and abs(k[1] - h) < .015), (l, h)), []).append(x)
         L = sorted((l, h, float(np.mean(x))) for (l, h), x in leaf.items())
+        if tight and min(h - l for l, h, _ in L) < .8 * max(h - l for l, h, _ in L):
+            return False                                         # a pane of the front beside them
         return any(q[0] < p[1] + .06 and abs(p[2] - q[2]) > .012 and min(p[1], q[1]) - max(p[0], q[0]) < .5 * min(p[1] - p[0], q[1] - q[0]) for i, p in enumerate(L) for q in L[i + 1:])
+
+    def ways_in(s, said, edge):
+        """[a door between two posts of a glass front, a front between two ends of wall counts too]: what `one_front` has found, and leaves that fill a stretch from post to post, whose own ends may look like posts"""
+        out, wall = [], [s.gap_box(g, .1) for g in s.windows + s.gaps if said.get(id(g)) == "window"]
+        for b in s.bands:
+            if not b["how"] or b["u1"] - b["u0"] < 2.6 or len(b["st"]) < 3:
+                continue
+            x, found = [b["u0"], *b["st"], b["u1"]], list(b.get("door", ()))
+            make = lambda p, q: dict(deg=b["deg"], v0=b["v0"], v1=b["v1"], ua=float(p), ub=float(q), left=None, right=None, glass=True)
+            L = [(p, q) for i, p in enumerate(x) for q in x[i + 1:i + 7] if 1.4 < q - p < min(6.5, b["u1"] - b["u0"] - .5) and s.slides(make(p, q), True)] if b["n"] > 1 else []
+            for p, q in sorted(L, key=lambda t: t[0] - t[1]):
+                if all(min(q, h) - max(p, l) < .05 for l, h in found):
+                    found.append((p, q))
+            at, open_ = lambda t: s.gap_box(make(*t)).centroid, lambda t: s.M.intersection(s.gap_box(make(*t), -.03)).area < .2 * s.gap_box(make(*t), -.03).area
+            found = [t for t in found if edge.contains(at(t)) and open_(t) and not any(w.contains(at(t)) for w in wall) and not s.is_window(make(*t), None)]
+            if found:
+                b["door"], b["st"] = found, np.array([u for u in b["st"] if not any(p + .05 < u < q - .05 for p, q in found)])
+                out += [make(*t) for t in found]
+        return out
 
     def outer(s):
         """balconies and terraces: areas outside the outline that rails or slab edges enclose; doors that slide"""
@@ -1007,14 +1044,18 @@ class Floor:
         for d in [d for d in s.D if edge.contains(s.gap_box(d).centroid) and (not out(d) if s.edit["windows"] else said.get(id(d)) == "window")]:
             s.no_door(d)                                           # the arcs of a casement
         S = [g for g in s.windows + s.gaps if .7 < g["ub"] - g["ua"] < 6 and fronts.intersection(s.gap_box(g)).area < .3 * s.gap_box(g).area and s.slides(g)]
+        doors = s.ways_in(said, edge)
         for g in S:
-            if not any(g is x for x in s.windows + s.gaps):
-                continue                                          # the same opening between two other pieces of the pier
+            if not any(g is x for x in s.windows + s.gaps) or any(abs(d["deg"] - g["deg"]) < .05 and d["ub"] - d["ua"] < .85 * (g["ub"] - g["ua"]) and s.gap_box(g, .1).contains(s.gap_box(d).centroid) for d in doors):
+                continue                                          # the same opening between two other pieces of the pier; or a front between two ends of wall: the door is a part of it
             if edge.contains(s.gap_box(g).centroid) and s.is_window(g, said.get(id(g)), S):
                 if any(g is x for x in s.gaps):
                     s.gaps = [x for x in s.gaps if x is not g]
                     s.windows.append(g)
             else:
+                s.add_slide(g)
+        for g in doors:
+            if not any(s.gap_box(d).intersection(s.gap_box(g)).area > .3 * s.gap_box(g).area for d in s.D):
                 s.add_slide(g)
         # and in a glass front, between two mullions
         for b in s.used:
@@ -1521,7 +1562,7 @@ class Floor:
                     x0, x1 = sorted((fr.to(w["a"])[0], fr.to(w["b"])[0]))
                     if min(x1, ua + L) - max(x0, ua) > .1:
                         thick[w["t"]] = thick.get(w["t"], 0) + min(x1, ua + L) - max(x0, ua)
-            B = [q for q in s.used if abs(abs(Frame(q["deg"]).u @ fr.u) - 1) < 1e-4 and abs(fr.to(Frame(q["deg"]).back([[q["u0"], (q["v0"] + q["v1"]) / 2]])[0])[1] - va) < .45]
+            B = [q for q in s.used + [b for b in s.bands if b.get("door") and not any(b is x for x in s.used)] if abs(abs(Frame(q["deg"]).u @ fr.u) - 1) < 1e-4 and abs(fr.to(Frame(q["deg"]).back([[q["u0"], (q["v0"] + q["v1"]) / 2]])[0])[1] - va) < .45]
             st = []
             if len(dots):
                 q = fr.to(dots) - (ua, va)
