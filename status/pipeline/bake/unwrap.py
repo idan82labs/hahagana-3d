@@ -63,7 +63,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib")); import roo
 from root import HOME, OWN, ROOT
 
 cv2.setNumThreads(1); warnings.filterwarnings("ignore", category=RuntimeWarning, module="shapely")
-VERSION = NEWEST = 5                          # raise it when the result changes. New ids need new light: in the project a level keeps the version of its atlas, the copy for a new bake (--out) gets the newest
+VERSION = NEWEST = 5 if OWN else 6            # raise it when the result changes. New ids need new light: in the project a level keeps the version of its atlas, the copy for a new bake (--out) gets the newest
 SIZE, CELL = 2048, 4
 STOREYS = {l["id"]: l for l in house.levels()}
 DRAWN = [l for l in STOREYS.values() if l["plan"] == l["id"]]                  # the others show the maps of the storey whose plan they use
@@ -691,7 +691,8 @@ def compute(job):
     high = lambda f: 0 if f.startswith("bld_facade_") else dy                                      # the models of a roof count their heights from the ground, but not a facade that stands on it
     for name, part in FILES[level]: load(T if part == "typ" else S, G, name, part, src, high(name), plan)
     if T.prim:
-        ref = Plan(alike(lv)[-1]); typ = charts_of(T, ref, [(ref.inner, (0, 1, 0), 0), (ref.inner, (0, -1, 0), -(CEIL + .17))]); k = next(k for k in range(TYP_N, 0, -4) if (sheet := pack(typ, k)) is not None); classes = {"facade": CEIL / k, "facade_half": 2 * CEIL / k}; done.append(share(T, typ))      # floor and ceiling of an office behind the glass
+        ref = Plan(alike(lv)[-1]); lid = ref.inner if OWN else ref.inner.difference(shapely.union_all([Plan(q).tall for q in alike(lv)]))      # stairs at the front: no ceiling, the wall is seen up to the next storey
+        typ = charts_of(T, ref, [(ref.inner, (0, 1, 0), 0), *[(q, (0, -1, 0), -(CEIL + .17)) for q in ([lid] if OWN else polys(lid))]]); k = next(k for k in range(TYP_N, 0, -4) if (sheet := pack(typ, k)) is not None); classes = {"facade": CEIL / k, "facade_half": 2 * CEIL / k}; done.append(share(T, typ))      # floor and ceiling of an office behind the glass
         for c in typ: c.name = "facade"
     charts = charts_of(S, plan); done.append(share(S, charts)); t1 = time.time(); scale = SCALE.get(level, (1, 1, 2))
     for c in charts: c.scale, c.name = scale, "fitout" if S.fit[c.main] else ""
