@@ -1,3 +1,3 @@
 # one job per line: name | building | options of showcase.py run (.github/workflows/new-building.yml starts when this file changes)
-# 28 December 2026, 03:36 UTC: the same drawings once in full quality (fine light, mirrors and room pictures for phones, picture behind the loading line), to see whether all of it runs on a machine that nobody has touched, and how long it takes
+# 28 December 2026, 04:43 UTC: full quality once more. The run before built everything in 12 minutes and then stopped at the picture behind the loading line, because its WebGPU shaders were older than the renderer; they are new now, and a loading picture that fails no longer stops the run
 Hadas 5 from its drawings, full quality | hadas5 | --quality full
