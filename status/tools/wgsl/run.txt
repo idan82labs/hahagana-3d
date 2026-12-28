@@ -1,0 +1,5 @@
+# Changing this file starts .github/workflows/status-wgsl.yml: name | views of ../iphone/tour.js | more parameters of the page
+ground | entrance,cafe |
+back | rear,roof |
+evening | office_eve,lift |
+rooms | lobby,balcony,wet |

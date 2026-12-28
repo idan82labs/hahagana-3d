@@ -1,0 +1,53 @@
+# What the shader pack for WebGPU (status/assets/wg/programs.json) has to know: opens the page with WebGPU in software and records every program and pipeline that it needs (status/tools/wgsl/README.md).
+# Starts only when status/tools/wgsl/run.txt changes; one job per line of that file: name | views | more parameters of the page. The records are artifacts: fetch them, then tools/wgsl/pack.mjs
+name: STATUS, shaders for WebGPU
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['status/tools/wgsl/run.txt']
+permissions:
+  contents: read
+concurrency:
+  group: status-wgsl-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      runs: ${{ steps.list.outputs.runs }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          filter: blob:none
+          sparse-checkout: status/tools/wgsl
+      - id: list
+        run: node -e "const L=require('fs').readFileSync('status/tools/wgsl/run.txt','utf8').split('\n').filter(l=>l.trim()&&!l.startsWith('#')).map(l=>l.split('|').map(s=>s.trim())).map(([name,views,params=''])=>({name,views,params}));console.log('runs='+JSON.stringify(L))" >> "$GITHUB_OUTPUT"
+  visit:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        run: ${{ fromJson(needs.plan.outputs.runs) }}
+    name: ${{ matrix.run.name }}
+    env:
+      VIEWS: ${{ matrix.run.views }}
+      PARAMS: ${{ matrix.run.params }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Translators
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq glslang-tools spirv-tools && cargo install naga-cli --version 31.0.1 --locked --quiet && naga --version
+      - name: Browser
+        run: npm install -g playwright && npx playwright install --with-deps chromium
+      - name: Visit
+        run: node status/tools/wgsl/visit.mjs "$RUNNER_TEMP/out" --views "$VIEWS" --seconds 1800 ${PARAMS:+--params "$PARAMS"} 2>&1 | tee "$RUNNER_TEMP/visit.log"; cp "$RUNNER_TEMP/visit.log" "$RUNNER_TEMP/out/"; test -s "$RUNNER_TEMP/out/visit.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wgsl-${{ matrix.run.name }}
+          path: ${{ runner.temp }}/out
+          retention-days: 7
