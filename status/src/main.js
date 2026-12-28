@@ -51,7 +51,7 @@ async function main() {
     emit: (type, detail) => events.dispatchEvent(new CustomEvent(type, { detail })), modules: {}, report,
   };
   window.__STATUS = ctx; climb.join(ctx); guard.tell(() => `${climb.rung?.id || ''} ${canvas.width}x${canvas.height} ${renderer.info.programs?.length || 0}p${ctx.pipeline?.waiting ? `/${ctx.pipeline.waiting}` : ''} ${Math.round(ctx.motion?.fps || climb.fps || 0)}/s ${sent ? Math.round(sent.sent / 1e6) : '?'}M`); // what a report about a broken visit says (core/guard.js)
-  /** CSS pixels of the canvas. Phones ask the canvas itself: were the window a few pixels higher or lower than it (the bars of the browser), every line would be drawn beside the pixels of the screen */ const area = () => (direct ? [canvas.clientWidth || innerWidth, canvas.clientHeight || innerHeight] : [innerWidth, innerHeight]);
+  /** CSS pixels of the canvas. Phones ask the canvas itself: were the window a few pixels higher or lower than it (the bars of the browser), every line would be drawn beside the pixels of the screen */ const area = () => { const like = (a, b) => a > b * .7 && a < b * 1.4, w = canvas.clientWidth, h = canvas.clientHeight; return direct && like(w, innerWidth) && like(h, innerHeight) /* a page that is told another window than it has (tools/iphone) believes the window */ ? [w, h] : [innerWidth, innerHeight]; };
   if (!ctx.deterministic) { climb.fit(); const [W, H] = canvasSize(...area(), devicePixelRatio || 1, ctx.quality); renderer.setSize(W, H, false); } wg?.start(); // the canvas has its size before the first shader is compiled: with WebGPU in Safari every change of it waits for the compiler
   // --- initial view from the URL
   const shot = shots[Q.get('shot')] || shots.dusk_corner;
