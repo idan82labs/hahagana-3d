@@ -4,6 +4,8 @@ The whole building with its 93 offices, furniture options, plaza and surrounding
 
 **State: 28 December 2026.** Complete for a viewer on computers and phones. What is simplified, missing or not proven stands under [Known gaps](#known-gaps).
 
+The way from plans to such a showcase is a pipeline now: [The same for another building](#the-same-for-another-building).
+
 ## Run it
 
 ```
@@ -12,6 +14,52 @@ http://localhost:8080/status/      # WebGL2, no build step
 ```
 
 `node tools/release.mjs --out dist --check` makes the packed version for hosting (see the head of the file). `node tools/poster.mjs` draws the pictures behind the loading line again, which is needed when the house or its surroundings look different in the opening view.
+
+## The same for another building
+
+STATUS was made by hand, step by step. Since 28 December there is a pipeline that does it for any office building: the architect's plans go in, a showcase like this one comes out, and nobody types a coordinate or writes a line of code.
+
+```
+python3 pipeline/showcase.py new mybuilding --plans plans.pdf --name "My building"     # a folder ../buildings/mybuilding
+python3 pipeline/showcase.py run mybuilding                                            # drawings in, showcase out
+python3 pipeline/showcase.py release mybuilding --out DIR                              # for any web server
+```
+
+| Stage | Does |
+|---|---|
+| read | PDF or DXF: which sheet is which storey, scale, north, heights from the section |
+| plan | walls, doors, windows, columns, stairs, lifts, rooms with names and numbers |
+| check | every storey drawn over its sheet, the areas printed on it against the computed ones, and the questions that no plan answers. What cannot be relied on stops here |
+| shell | façades, floors, stairs, lifts, roof by rules, in the style that `building.json` names |
+| fitout | furniture for every room, several fit-outs for every office |
+| site | plot, streets, neighbours, trees, cars; from OpenStreetMap if the place is known |
+| views, light, pack, test | named views and tours, path traced light, small files, a visit like a customer's on a computer and a phone |
+
+A step that has nothing new to do is skipped. What is misread is put right by one line in `corrections.json`, never in generated files.
+
+How to work with it: [buildings/README.md](../buildings/README.md). Formats and who writes what: [PIPELINE.md](PIPELINE.md). An assistant that is given plans finds the same steps, with what to look at after each, in `.claude/skills/new-building`.
+
+**Tried with two buildings** that were invented and drawn the way architects draw, Hebrew and English: [Hadas 5](../buildings/hadas5), a long house of five storeys, and [Ofek 3](../buildings/ofek3), three storeys with a wing at 75 degrees; plans, section and site plan on eight and seven sheets. Both came through on empty machines of GitHub (four cores, no graphics card) from the drawings alone: finished after 6 to 7 minutes with quickly computed light, after 10 to 16 minutes with fine light. The still picture behind the loading line takes another 10 to 18 minutes there and the test visit 25 to 45, because such a machine draws without a graphics card. One permit sheet and nothing else, no name, no scale, no heights typed in, gives the same house in the same 7 minutes, a DXF alone in 9 and a half. A third test, Ofek 3 with a car park under the house and its yard, went through all stages as well (walls .988 by the measure below, every door, window, room and column).
+
+| Read out of the drawings, against what had been drawn | Hadas 5 | Ofek 3 | Hadas 5, one permit sheet | Ofek 3, one permit sheet |
+|---|---|---|---|---|
+| walls that lie where they were drawn (area in common / area of both together) | .990 | .975 | .990 | .942 |
+| doors | 106 of 106 | 81 of 81 | 106 of 106 | 81 of 81 |
+| windows | 88 of 88 | 97 of 97 | 88 of 88 | 96 of 97 |
+| rooms | 101 of 101 | 70 of 70 | 100 of 101 | 70 of 70, one too many |
+| columns | 64 of 64 | 84 of 84 | 64 of 64 | 84 of 84 |
+| stairs and lifts | 20 of 20 | 16 of 16 | 20 of 20 | 16 of 16 |
+
+These four were also used to improve the program. How it does with drawings that it has never seen, and what an exact plan compared with itself gives (.998 and .990), stands in [plantest/README.md](pipeline/plantest/README.md).
+
+**What it cannot do yet**
+
+- Every office draws differently, and a style that is new to the program can be misread. Of 17 test files in styles it had never seen 9 stopped with a question, 7 gave a building with faults that no question named, and 1 ended with an error. After repairs with those drawings all eleven invented sets go through, nine of them with 0 to 3 faults: that is what to expect from the next plans of the same office, not of a new one. Gross faults stop the run (doors that lead into the air, stairs that end nowhere, a storey that is cut off or lies askew), single wrong walls or windows do not. No permit set of an Israeli office has been tried yet.
+- Scans, photos, hand drawings and PDFs that hold only a picture: it sees that they are not good enough and stops with a question. DWG has to be saved as DXF first; DWF, the format of Israeli permit files, cannot be read at all.
+- Office buildings of up to 12 storeys with basements and roof, 255 offices, 31 per storey, about 160 m from end to end. A car park has no ramp, no painted bays and no cars yet, and more than one basement storey has not been tried. Housing, halls and towers would need rules of their own.
+- Façades follow rules (curtain wall, single windows, bands) in the style that `building.json` names, not the architect's details; photos of the finished house would have to be modelled by hand, as for STATUS.
+- Streets, neighbours and trees are invented unless the place is known; then they come from OpenStreetMap.
+- Somebody has to look at the picture of every storey before anything goes online. A wrong wall that no printed number contradicts is not noticed by the program.
 
 ## Rendering: state against the specification
 
