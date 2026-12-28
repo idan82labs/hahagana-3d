@@ -15,7 +15,7 @@ import { G } from './globals.js'; import { GLOW, LEAF, createGlare, glow } from 
  *  canvas of release 43.) A phone that is new here begins in the middle and climbs quickly, a step in a fifth of a second; the next visit begins where this one has ended */
 export const STEPS = [1, .85, .72, .6, .5, .42, .36], FIRST = { in: 4, out: 3, floor: 4 };
 /** from this step on the short programs look less often, too: one filtered tap for the shadow of the sun instead of four, no relief, and the mean of gloss and shade instead of their maps (uEase) */ const EASY = .5, /** up to this one a picture with four samples has buffers of exactly its own size, like all those with one: the chip empties, keeps and reads whole buffers, however small the picture in their corner is. .5 to 2 ms per picture */ OWN = .72;
-const SLOW = 18.4 /* ms per picture from which on there are too many pixels: 60 a second are wanted, and more than three late ones in twelve are seen */, VERY = 30, FINE = 17.7 /* … up to which there may be more of them */, GOOD = 24 /* pictures in a row that have to be fine before */, NEW = 7 /* … as long as nobody knows what this phone can do */, SHUT = 1e4 /* ms of movement for which a step that failed stays closed, twice as long every time */;
+const SLOW = 18.4 /* ms per picture from which on there are too many pixels: 60 a second are wanted, and more than three late ones in twelve are seen */, FIRM = 20 /* … for a step that has been fine for a while: a file or a new program makes some pictures late, whatever their size is */, VERY = 30, FINE = 17.7 /* … up to which there may be more of them */, GOOD = 24 /* pictures in a row that have to be fine before */, NEW = 7 /* … as long as nobody knows what this phone can do */, SHUT = 6e3 /* ms of movement for which a step that failed stays closed, twice as long every time */;
 
 /** ms per picture without the two longest of them: a file, the garbage collector or another window make single long ones, the pixels make all of them longer */
 const usual = win => { const s = [...win].sort((a, b) => a - b).slice(0, -2); return s.reduce((a, b) => a + b, 0) / s.length; };
@@ -23,9 +23,9 @@ const usual = win => { const s = [...win].sort((a, b) => a - b).slice(0, -2); re
 /** A movement that never was sudden, on a phone whose full pictures are too slow for it: the eye follows it and sees every missing pixel, and it moves less than one of them from picture to picture. So it gets as many as go with 44 pictures a second, not 60 */ const EASILY = { first: { in: 3, out: 2, floor: 3 }, pace: [23, 36, 19] };
 /** How many pixels a moving picture gets. One memory per kind of place: a lobby costs more than the house from outside. first: where it begins there; known: where the last visit has ended, { in, out, floor }; sure: that was just now; pace: ms per picture that are too many, far too many, and fine */
 export function createGovernor({ first = FIRST, steps = STEPS, known = null, sure: recent = false, pace = [SLOW, VERY, FINE] } = {}) {
-  const at = { ...first }, sure = {} /* place: a step has failed there */, shut = {}, vain = {} /* place: { until, m }: fewer pixels do not help there */, last = steps.length - 1; let place = 'out', win = [], skip = 2, good = 0, even = 0, half = false /* only every other refresh gets a picture, whatever it costs: low power mode */, clock = 0, down = null /* the step at which it became too slow, and how slow it was */;
-  for (const k in at) if (Number.isInteger(known?.[k]) && known[k] >= 0 && known[k] <= last) { at[k] = known[k]; sure[k] = recent; }
-  const go = i => { at[place] = Math.min(last, Math.max(0, i)); win = []; skip = 2; good = 0; }, open = i => !(shut[place + i]?.until > clock), close = (o, k) => { const s = o[k] ||= { n: 0, until: 0 }; s.until = clock + SHUT * 2 ** Math.min(5, s.n++); return s; };
+  const at = { ...first }, sure = {} /* place: a step has failed there */, shut = {}, vain = {} /* place: { until, m }: fewer pixels do not help there */, held = {} /* place + step: fine for twelve pictures in this visit */, last = steps.length - 1; let place = 'out', win = [], skip = 2, good = 0, even = 0, half = false /* only every other refresh gets a picture, whatever it costs: low power mode */, clock = 0, down = null /* the step at which it became too slow, and how slow it was */, from = -1 /* the step from which it has just climbed */;
+  for (const k in at) if (Number.isInteger(known?.[k]) && known[k] >= 0 && known[k] <= last) { at[k] = known[k]; sure[k] = held[k + known[k]] = recent; }
+  const go = (i, wait = 2) => { at[place] = Math.min(last, Math.max(0, i)); win = []; skip = wait; good = 0; from = -1; }, open = i => !(shut[place + i]?.until > clock), close = (o, k, ms = SHUT) => { const s = o[k] ||= { n: 0, until: 0 }; s.until = clock + ms * 2 ** Math.min(5, s.n++); return s; };
   const g = {
     get step() { return at[place]; }, get scale() { return steps[at[place]]; }, get half() { return half; }, get place() { return place; }, /** there are no pixels left to give away */ get spent() { return !half && at[place] === last; }, /** for the next visit */ get all() { return { ...at }; },
     /** a movement begins, or goes on in another kind of place */ begin(p = place) { place = p in at ? p : 'out'; down = null; go(at[place]); },
@@ -33,14 +33,18 @@ export function createGovernor({ first = FIRST, steps = STEPS, known = null, sur
     take(dt, js = 0, busy = false) {
       clock += dt; if (skip > 0) { skip--; return g.scale; } if (!(dt < 250) || js > dt * .7) return g.scale; // the page was asleep, or it is not the pixels that it waits for
       even = dt > 31 && dt < 36 ? even + 1 : 0; win.push(dt); if (win.length > 12) win.shift(); if (win.length < 5) return g.scale;
-      const i = at[place], v = vain[place], m = usual(win), [slow, very, fine] = half ? [37, 48, 34.6] : [v?.until > clock ? Math.max(pace[0], v.m * 1.15) : pace[0], pace[1], pace[2]];
+      const i = at[place], v = vain[place], m = usual(win), firm = !half && held[place + i], [slow, very, fine] = half ? [37, 48, 34.6] : [Math.max(firm ? pace[0] * FIRM / SLOW : pace[0], v?.until > clock ? v.m * 1.15 : 0), pace[1], pace[2]];
       if (half && m < 25) { half = false; down = null; go(i); }
-      else if (m > slow) {
-        good = 0; if (i < last) { if (!busy) { close(shut, place + i); sure[place] = true; } down ||= { i, m }; go(i + (m > very ? 2 : 1)); }
+      else if (m > slow && (!firm || win.length > 11 || m > very)) {
+        good = 0; if (i < last) {
+          if (!busy) { close(shut, place + i, firm ? SHUT / 4 : SHUT); sure[place] = true; held[place + i] = false; }
+          if (from > i && !half) go(from, 5); // it had only just climbed: back to where all was well, and no further. What it has asked too much for is still under way for some pictures
+          else { down ||= { i, m }; go(i + (m > very ? 2 : 1), 3); }
+        }
         else if (!half && even > 12) { half = true; for (const k in shut) if (k.startsWith(place)) delete shut[k]; go(down ? down.i : last - 1); down = null; }
         else if (down && last - down.i > 1 && win.length > 9) { if (m > down.m * .9 && !busy) { close(vain, place).m = Math.max(m, down.m); delete shut[place + down.i]; go(down.i); } down = null; } // hardly faster than with several times as many pixels: they were not to blame, and come back
       }
-      else { if (win.length > 7) down = null; if (m < fine && ++good > (sure[place] ? GOOD : NEW)) { good = 0; if (i > 0 && open(i - 1)) go(i - 1); } }
+      else { if (win.length > 7) down = null; if (m < fine) { if (++good > 11) { held[place + i] = true; from = -1; } if (good > (sure[place] ? GOOD : NEW)) { good = 0; if (i > 0 && open(i - 1)) { go(i - 1); from = i; } } } }
       return g.scale;
     },
   };
