@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { mergeParts } from '../../render/mat_geometry.js';
 import { LAYER } from '../../render/globals.js';
-import { shareGeometry } from './parts.js';
+import { shareGeometry, compact } from './parts.js';
 import { slim } from './lean.js';
 
 const SWING = 86 * Math.PI / 180, INSIDE = 32768, IN_LINE = 49152 /* in the line of the glass: every pixel decides by itself (uber_vertex.glsl.js) */;
@@ -119,10 +119,4 @@ export function createDoors(ctx, { parentOf, work }) {
     around(level, x, y, z) { for (const d of list.get(level) || []) if (/revolv/.test(d.item.id)) { const on = z > -2 && z < 9 && near(d, [x, y]) < (d.goal ? 22 : 17); if (on !== !!d.goal) { d.goal = +on; if (on) show(d, true); } } },
     update(dt) { for (const d of [...live]) { if (d.spin) { turn(d, dt); continue; } if (d.t !== d.goal) { d.t = d.goal > d.t ? Math.min(1, d.t + dt / d.dur) : Math.max(0, d.t - dt / d.dur); pose(d); d.rest = 0; } else if (!d.goal && (d.rest += dt) > 2.5) show(d, false); } },
   };
-}
-/** drops the vertices that the index does not use */
-function compact(g) {
-  const I = g.index.array, n = g.attributes.position.count, map = new Int32Array(n).fill(-1); let m = 0; for (const i of I) if (map[i] < 0) map[i] = m++; if (m === n) return g; const J = m > 65535 ? new Uint32Array(I.length) : new Uint16Array(I.length); for (let i = 0; i < I.length; i++) J[i] = map[I[i]];
-  const pick = (A, s) => { const B = new A.constructor(m * s); for (let i = 0; i < n; i++) if (map[i] >= 0) for (let c = 0; c < s; c++) B[map[i] * s + c] = A[i * s + c]; return B; }, q = new THREE.BufferGeometry(); let ib = null;
-  for (const [k, a] of Object.entries(g.attributes)) { if (a.isInterleavedBufferAttribute) { ib ??= new THREE.InterleavedBuffer(pick(a.data.array, a.data.stride), a.data.stride); q.setAttribute(k, new THREE.InterleavedBufferAttribute(ib, a.itemSize, a.offset, a.normalized)); } else q.setAttribute(k, new THREE.BufferAttribute(pick(a.array, a.itemSize), a.itemSize, a.normalized)); } q.setIndex(new THREE.BufferAttribute(J, 1)); return q;
 }

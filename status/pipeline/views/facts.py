@@ -1,6 +1,8 @@
 """data/building.json for the viewer (PIPELINE.md 3.6): names, place, size, entrance, streets, directions of the facades, facts, and the page "About": what the plans say, what was measured, what is assumed. And window views for offices that have none."""
 from sight import *                                                                                          # noqa: F401,F403
 from words import *                                                                                          # noqa: F401,F403
+sys.path.append(str(HOME / "pipeline/shell"))
+import decks                                                                                                 # noqa: E402
 
 lines_of = lines
 
@@ -56,6 +58,10 @@ class Facts:
         if any(r["kind"] == "mamad" for p in s.H.plans.values() for r in p.get("rooms", [])): F.append(dict(en="A protected room on every floor" if all(any(r["kind"] == "mamad" for r in s.H.plans[l["plan"]].get("rooms", [])) for l in up) else "Protected rooms", he="מרחב מוגן בכל קומה" if all(any(r["kind"] == "mamad" for r in s.H.plans[l["plan"]].get("rooms", [])) for l in up) else "מרחבים מוגנים"))
         return F
 
+    def light(s):
+        """rows of lamps in the soffits of balconies, as `shell` has built them; what building.json says itself wins"""
+        own = s.B.get("light") or {}; rows = [] if own.get("balconies") else decks.rows(); return {**({"balconies": rows} if rows else {}), **own}
+
     def about(s):
         B, H = s.B, s.H; plans = [dict(en="Outlines, walls, doors, stairs, lifts, rooms and areas of the floors, read from the architect’s drawings.", he="קווי המתאר, הקירות, הדלתות, המדרגות, המעליות, החדרים והשטחים של הקומות, כפי שנקראו מתוכניות האדריכל.")]; same = [(l["id"], l["plan"]) for l in H.levels if l["plan"] != l["id"]]
         if same: n = {l["id"]: l for l in H.levels}; plans += [dict(en=f"{n[a].get('name_en') or a} follows the plan of {(n[b].get('name_en') or b).lower() if b in n else b}.", he=f"{n[a].get('name_he') or a} לפי התוכנית של {n[b].get('name_he') or b if b in n else b}.") for a, b in same[:3]]
@@ -95,7 +101,7 @@ class Facts:
         sides = [dict(id=q, bearing=round(T.side(q), 1), en=NAME[point(T.side(q))][0], he=NAME[point(T.side(q))][1]) for q in T.sides()]; text = dict(en=f"{name['en']}: interactive 3D model of the building, its {len(s.O)} offices and its surroundings.", he=f"{name['he']}: מודל תלת־ממד אינטראקטיבי של הבניין, המשרדים והסביבה.")
         return {"_doc": "What the viewer has to know about this building besides its models. Written by pipeline/views, do not edit: change building.json. Format: PIPELINE.md 3.6.", "schema": "showcase-view/1", "id": H.id, "name": name, "short": B.get("short") or name["en"], "title": B.get("title") or " · ".join(dict.fromkeys(x for x in (name["he"], name["en"]) if x)), "description": text["en"], "lang": B.get("lang", "he"), "tagline": tag, "address": addr,
                 "links": {"website": None, "phone": None, "maps": None, **(B.get("links") or {})}, "brand": s.brand(), "place": {**place, "bearing": round(H.bearing, 2)}, "start": "opening" if "opening" in s.S.out else next(iter(s.S.out), ""), "extent": s.extent(), "entrance": d and dict(level=H.ground["id"], at=list(d["c"]), n=[round(v, 4) for v in d["n"]], w=d["w"], label=[round(d["c"][k] + d["n"][k] * 3.4, 2) for k in (0, 1)]),
-                "road": s.road(), "sides": sides, "facts": s.facts(), "drive": B.get("drive") or [], "about": s.about()}
+                "road": s.road(), "sides": sides, "facts": s.facts(), "drive": B.get("drive") or [], "about": s.about(), "light": s.light()}
 
 
 def write(F):

@@ -72,7 +72,10 @@ def heights():
     f = read("data/levels.json"); usual, storey = f.get("ceiling") or 2.95, f.get("storey") or 3.8; L = levels(); three = lambda top: [.4, round((.4 + top) / 2, 2), round(top, 2)]
     if not f.get("storey"): h = sorted(l["h"] for l in L if l["role"] == "office") or [3.8]; storey = h[len(h) // 2]
     clear = {l["id"]: l.get("ceiling") or (l["h"] - .75 if l["role"] != "roof" and l["h"] > storey + .6 else usual) for l in L}
-    H = {"*": [.4, 1.5, 2.6] if 2.75 <= usual <= 3.15 else three(max(1.6, usual - .3))}; return {**H, **{k: three(.88 * c) for k, c in clear.items() if c > usual + .5}}
+    H = {"*": [.4, 1.5, 2.6] if 2.75 <= usual <= 3.15 else three(max(1.6, usual - .3))}; H |= {k: three(.88 * c) for k, c in clear.items() if c > usual + .5}
+    for l in L:                                                                                 # the houses on a roof are lower: a point above their ceilings would see the sky, and it lights the upper half of their doors
+        if l["role"] == "roof" and l["h"] - .55 < H["*"][2] and any(len(r.get("poly") or []) > 2 and not r.get("open_air") and r["kind"] not in ("terrace", "shaft") for r in read(f"data/plan/{l['plan']}.json", {}).get("rooms", [])): H[l["id"]] = three(max(1.6, l["h"] - .55))
+    return H
 
 
 def box(f):

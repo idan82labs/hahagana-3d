@@ -87,7 +87,7 @@ export async function create(ctx) {
   function shaded(a, g) { const p = partOf(g), C = p.color; if (!(a.deep > 0) || !C || !/^leaf/.test(g.userData.kind)) return p; let s = 0; for (let i = 3; i < C.length; i += 4) s += C[i]; const k = (a.deep + .1) * 255 * (C.length / 4) / Math.max(s, 1); return k > .97 ? p : { ...p, color: C.map((v, i) => (i % 4 === 3 ? v * k : v)) }; }
   /** proxies come without the "inside the building" bit of the drawn meshes (markInside in materials.js). Returns the share of vertices inside */
   const marked = new WeakMap(); function markInside(g, level) {
-    if (marked.has(g)) return marked.get(g); const P = g.attributes.position.array, N = g.attributes.normal?.array, I = g.attributes.aMat?.data.array, c = P.length / 3, k = .12 / 32767; let n = 0;
+    if (!house.closed(level)) return 0; if (marked.has(g)) return marked.get(g); const P = g.attributes.position.array, N = g.attributes.normal?.array, I = g.attributes.aMat?.data.array, c = P.length / 3, k = .12 / 32767; let n = 0;
     if (N && I) for (let i = 0; i < c; i++) if (M.light.inside(level, P[i * 3] + N[i * 4] * k, -(P[i * 3 + 2] + N[i * 4 + 2] * k))) { I[i * 2 + 1] |= 32768; n++; } marked.set(g, n / c); return n / c;
   }
 

@@ -71,6 +71,8 @@ One picture of any place: `node status/tools/shot.mjs --root buildings/B --shot 
 | light | `report/light/<level>_day.jpg` and `_night.jpg`: every room of every storey, light only (metal and mirrors are black there); the questions `seen-…` and `light-…`, which name walls that are missing or black; then an office at noon and in the evening in the viewer | black or blotched walls, light seams along floors, sunlight on the wrong side, rooms without lamps |
 | test | **every** picture of `report/visit/index.html`, computer and phone | whatever is listed there in red, and what no program sees |
 
+Not a fault: dotted lines exactly one pixel wide where two parts meet. The pictures come from a software renderer that rounds corners to 1/16 of a pixel; graphics chips take 1/256. Take the spot again with `--fov 10`: a real gap gets wider, these stay one pixel wide. And look at stairs on foot (`enterWalk`, not `shot.mjs`): only then are the storeys above and below there as a visitor sees them.
+
 A stage fails: the message says what to do, the whole text stands in `work/log/<step>.log`. Useful: `--only light`, `--from shell`, `--force`, `--jobs 1` (little memory), `clean B` (disk space).
 
 ## 5. Hand it over

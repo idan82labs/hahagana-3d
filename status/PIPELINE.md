@@ -124,7 +124,7 @@ What the viewer needs to know besides the models; made by the stage `views` from
   "facts": [{"n": 2474, "en": "m² of offices", "he": "…"}, {"en": "A café on the ground floor", "he": "…"}], "drive": [{"min": 5, "en", "he"}],
   "about": {"lead", "plans": [], "survey": [], "assumed": [], "legal"} }                                      // {storey} {ground} {roof} {floors} {rise} {set} in these texts are filled in by the viewer
 ```
-**`light`** in the same file: what shines on the building and no plan says. All of it optional: without it an effect is off or comes from the plans. STATUS has all of it as an example. Metres of the plan, heights above the floor.
+**`light`** in the same file: what shines on the building and no plan says. All of it optional: without it an effect is off or comes from the plans. A block `light` in the building's own `building.json` is taken over as it is; without `balconies` in it the rows come from the plans (`shell/decks.py`, the same functions that hang the lamps). STATUS has all of it as an example. Metres of the plan, heights above the floor.
 ```jsonc
 "light": {
   "balconies": [{"at": [x, y], "step": [dx, dy], "n": 4, "z": 2.9, "out": [0, -1], "deck": [[x, y], …4], "levels": ["L01"], "lit": ["L01"]}],   // at most 6 rows of lamps in soffits: first lamp, step to the next, how many, height; direction of the open air; places that the row lights; its storeys, those with light in the evening

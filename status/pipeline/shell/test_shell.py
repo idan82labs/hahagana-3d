@@ -74,6 +74,7 @@ def check():
         if f.name == "bld_exterior.glb" and any(l["role"] == "basement" for l in L): ok(V[:, 1].min() > -.31, f.name, "hangs from the ceiling of the basement", round(float(V[:, 1].min()), 3))
         if f.name.startswith("bld_facade_") and not f.name.endswith("_roof.glb"): l = next(l for l in L if f"bld_facade_{l['facade']}.glb" == f.name); h = l["h"] - (.30 if l["role"] == "basement" else 0); ok(abs(V[:, 1].max() - h) < .02 and V[:, 1].min() < .005, f.name, "does not fill its storey:", round(float(V[:, 1].min()), 3), round(float(V[:, 1].max()), 3), "of", h)
     # ---- from inside there is a wall or a window at every place of the outer line: plaster for each piece of the front, however it steps
+    plaster = 0
     for l in {l["facade"]: l for l in L if l.get("facade") and l["role"] in ("ground", "office")}.values():
         P = plans.load_level(l["id"]); m = planes.Model(str(G / f"bld_facade_{l['facade']}.glb")); mats = m.js["materials"]; kind = {q["name"]: bool(q.get("doubleSided")) or "glass" in q["name"] for q in mats}; soft = np.array([kind[k] for k in m.M]); ring = P["inner"]; A, e1, e2 = m.P[:, 0], m.P[:, 1] - m.P[:, 0], m.P[:, 2] - m.P[:, 0]; hole = []; N = 0
         for a, b in zip(ring, ring[1:] + ring[:1]):
@@ -84,6 +85,13 @@ def check():
                     k &= (U >= -1e-6) & (V >= -1e-6) & (U + V <= 1 + 1e-6) & (T > .01) & (T < 1.2); i = np.flatnonzero(k)
                     if not len(i) or not (soft[i[T[i].argmin()]] or m.n[i[T[i].argmin()]] @ d < 0): hole.append([round(float(v), 2) for v in (*np.add(a, u * s), z)])
         ok(N > 50 and not hole, l["id"], f"no wall inside at {len(hole)} of {N} places:", hole[:4])
+        # no piece of that plaster is seen from two rooms, whichever storey stands behind this front: every corner takes the lamps of the room before it (the walls between offices end here too)
+        i = [k for k, name in enumerate(m.M) if name == "plaster_white" and abs(m.n[k][1]) < .5]; T = m.P[i]; T = T + (T.mean(1, keepdims=True) - T) * .04 + m.n[i][:, None] * .04; T = np.stack([T[..., 0], -T[..., 2]], -1); twice = []
+        for k in (k for k in L if k.get("facade") == l["facade"]):
+            R = [(r["id"], Polygon(r["poly"]).buffer(0)) for r in plans.load_level(k["plan"])["rooms"]]; at = lambda p: {name for name, g in R if g.contains(Point(p))}
+            twice += [(k["id"], *sorted(q), t.mean(0).round(1).tolist()) for t in T for q in [set.union(*map(at, t))] if len(q) > 1]
+        plaster += len(i); ok(not twice, l["id"], f"{len(twice)} pieces of the outer wall belong to two rooms:", twice[:3])
+    ok(plaster, "no plaster on the inside of any front")
     for f in sorted((root / "data/instances").glob("bld_*.json")):
         I = json.loads(f.read_text())["items"]; odd = sorted({i["id"] for i in I if not ((root / i["id"]).exists() if "/" in i["id"] else i["id"] in CAT)}); ok(not odd, f.name, "unknown pieces:", odd[:5]); ok(all(wide.buffer(3).contains(Point(i["p"][:2])) for i in I), f.name, "pieces outside the building")
     Q = dict(walls=[dict(id="w", a=[0, 0], b=[5, 0], t=.2)], doors=[dict(id="d", wall="w", c=[1, 0], w=1.0)], stairs=[dict(rails=[[[.6, .175], [4, .175], [4, 2]], [[3, .9], [3, 2]]])]); plans.clear(Q); R = Q["stairs"][0]["rails"]; ok(len(R) == 2 and np.allclose(R[0], [[1.56, .175], [4, .175], [4, 2]]) and np.allclose(R[1], [[3, .9], [3, 2]]), "a handrail runs across a door", R)
@@ -105,6 +113,26 @@ def check():
     keep = rooftop.roof; P, l, rest = keep(); free = Polygon(P["outline"]).buffer(-1.5).difference(unary_union([h["poly"].buffer(1) for h in rooftop.houses(P, 2.9)])); x, y = free.representative_point().coords[0]
     rooftop.roof = lambda: ({**P, "walls": [*P["walls"], dict(id="alone", kind="ext_solid", a=[x - 3, y], b=[x + 3, y], t=.2, h=2.7)]}, l, rest); K = facade.heads("roof", facade.Look())[1]; rooftop.roof = keep
     V = np.concatenate([q for p in K.parts.values() for b in p.b.values() for q in b["p"]]); V = V[(abs(V[:, 0] - x) < 3.01) & (abs(V[:, 1] - y) < .11)]; ok(len(V) and abs(np.ptp(V[:, 0]) - 6) < .02 and abs(V[:, 2].max() - 2.7) < .02, "a wall that stands alone on the roof is not built")
+    # ---- lamps below balconies: each one that glows stands in a row that tells the viewer what it lights, on the storey below it; what is more than the six rows of the viewer is built without lamps
+    import decks; own = [plans.load_level(q) for q in plans.plans("office")]; seen = plans.load_level
+    def glows(name, wide=0):
+        """lamps in the soffits of a façade of offices whose storeys all have the same balconies: `wide` of 3 m, 4 m apart, along the longest side"""
+        def with_(p):
+            P = seen(p); O = P["outline"]
+            if plans.level(p)["role"] != "office" or not wide: return P
+            i = max(range(len(O)), key=lambda i: math.dist(O[i], O[(i + 1) % len(O)])); a, b = np.array(O[i]), np.array(O[(i + 1) % len(O)]); u = (b - a) / math.dist(a, b); n = np.array([u[1], -u[0]]); at = lambda s, d: [round(float(v), 4) for v in a + u * s + n * d]
+            return {**P, "rooms": [r for r in P["rooms"] if not r["kind"].startswith("balcony")] + [dict(id=f"b{k}", kind="balcony", poly=[at(1 + 4 * k, 0), at(1 + 4 * k, 1.6), at(4 + 4 * k, 1.6), at(4 + 4 * k, 0)]) for k in range(wide)]}
+        facade.load_level = with_
+        try:
+            K = facade.planned(name, facade.facades()[name], facade.Look()); K.spare = decks.spare(name); K = K.build(); V = [v for p in K.parts.values() for k, b in p.b.items() if "led_warm" in str(k) for q in b["p"] for v in q]; return np.array(V).reshape(-1, 3), decks.rows(), len(decks.hung())
+        finally: facade.load_level = seen
+    for name, group in facade.facades().items():
+        if group[0]["role"] != "office" or len(facade.facades()) > 4: continue
+        side = max(math.dist(a, b) for a, b in zip(own[0]["outline"], own[0]["outline"][1:] + own[0]["outline"][:1]))
+        for wide in (2, 7) if len(group) > 1 and side > 29 else (2,) if len(group) > 1 and side > 9 else ():
+            V, R, all_ = glows(name, wide); at = [np.add(r["at"], np.multiply(r["step"], i)) for r in R for i in range(r["n"])]; d = np.array([[math.dist(v[:2], p) for p in at] for v in V]) if len(V) and at else np.zeros((0, 1))
+            ok(all_ == wide and len(R) == min(wide, 6), name, f"{wide} balconies: {all_} rows of lamps, {len(R)} for the viewer"); ok(len(d) and d.min(1).max() < .07 and d.min(0).max() < .07, name, f"{wide} balconies: lamps beside their rows", len(d) and (round(d.min(1).max(), 2), round(d.min(0).max(), 2)))
+            ok(all(r["levels"] == [l["id"] for l in L if l["role"] == "office"][:-1] and abs(r["z"] - (group[0]["h"] - .194)) < .002 for r in R), name, "a row for a storey without lamps above it, or at the wrong height", [(r["levels"], r["z"]) for r in R]); boxes = [Polygon(r["deck"]) for r in R]; ok(all(a.intersection(b).area < .01 for i, a in enumerate(boxes) for b in boxes[:i]), name, "two rows light the same place")
     for q in ("lobby_desk", "lobby_desk_dark", "laptop"): ok(not (root / f"assets/furniture/{q}.glb").is_symlink(), q, "still carries the mark of STATUS")
     # ---- once more after a change: the last run has left its small model with light map coordinates in the place, the storey must come out with the new wall all the same
     if root.name == "box":

@@ -282,24 +282,42 @@ def soffit(K, g, z, N, mat, along, step=1.2, lights=(), gap=.008, up=.012, node=
     for x, y in lights: downlight(K, x, y, z, N["lights"])
 
 
-def balcony(K, Q, outline, N, look, rails=(), key="", z_top=-.02, thick=.20, h=1.10, kerb=.055, roof=False):
-    """projecting balcony: slab with edge profile and drip, paving, soffit with lamps, glass balustrade on all free sides; Q = its polygon. roof: a terrace on the roof of the storey below: no soffit, its edge stands 2.5 cm in front of the wall below"""
-    F, T = K.part(N["floor"]), K.part(N["trim"]); r = ccw(Q); edge = LineString([*outline, outline[0]]); n = len(r); free = [edge.distance(Point((r[i][0] + r[(i + 1) % n][0]) / 2, (r[i][1] + r[(i + 1) % n][1]) / 2)) > .04 for i in range(n)]
-    if not any(free): return problem(f"{key}: balcony has no free edge")
+DECK, SLAB, EDGE = -.02, .20, .050                                       # top of the paving of a balcony, thickness of its slab, width of its edge profile
+
+
+def deck(Q, outline):
+    """polygon of a balcony → its free edges as a trail, and what lies between edge profile and wall; None: it has no free edge"""
+    r = ccw(Q); edge = LineString([*outline, outline[0]]); n = len(r); free = [edge.distance(Point((r[i][0] + r[(i + 1) % n][0]) / 2, (r[i][1] + r[(i + 1) % n][1]) / 2)) > .04 for i in range(n)]
+    if not any(free): return None
     k = next(i for i in range(n) if free[i] and not free[i - 1]) if not all(free) else 0; pts = [r[k]]
     for i in range(n):
         if not free[(k + i) % n]: break
         pts.append(r[(k + i + 1) % n])
-    zb = z_top - thick; fr = .050; P = Trail(pts, all(free)); g = Polygon(r); inner = g
-    for q in P.r: a, b = q.xy(-2, -2), q.xy(q.L + 2, -2); inner = inner.difference(Polygon([a, b, q.xy(q.L + 2, fr + .012), q.xy(-2, fr + .012)]))
+    P = Trail(pts, all(free)); inner = Polygon(r)
+    for q in P.r: a, b = q.xy(-2, -2), q.xy(q.L + 2, -2); inner = inner.difference(Polygon([a, b, q.xy(q.L + 2, EDGE + .012), q.xy(-2, EDGE + .012)]))
+    return P, inner
+
+
+def deck_lamps(q, R0):
+    """lamps in the soffit of a balcony, one row along its longest edge R0; decks.py tells the viewer what they light"""
+    b = q.buffer(-.35)
+    if b.is_empty: return []
+    m = Run((R0.xy(0, 0), R0.xy(R0.L, 0))); s = [m.s_of(v) for v in b.exterior.coords]; d = [m.d_of(v) for v in b.exterior.coords]; k = max(1, round((max(s) - min(s)) / 1.7)); return [tuple(map(float, m.xy(min(s) + (max(s) - min(s)) * (i + .5) / k, (min(d) + max(d)) / 2))) for i in range(k)]
+
+
+def without(lamps, spare): return [v for v in lamps if all(math.dist(v, k) > .1 for k in spare)]
+
+
+def balcony(K, Q, outline, N, look, rails=(), key="", z_top=DECK, thick=SLAB, h=1.10, kerb=.055, roof=False, spare=()):
+    """projecting balcony: slab with edge profile and drip, paving, soffit with lamps, glass balustrade on all free sides; Q = its polygon. roof: a terrace on the roof of the storey below: no soffit, its edge stands 2.5 cm in front of the wall below. spare: lamps to be left out"""
+    F, T = K.part(N["floor"]), K.part(N["trim"]); D = deck(Q, outline); g = Polygon(ccw(Q))
+    if not D: return problem(f"{key}: balcony has no free edge")
+    P, inner = D; zb = z_top - thick; fr = EDGE
     lip = -.025 if roof else 0; sweep(T, P, [(lip, zb + .004), (lip, kerb - .005), (lip + .005, kerb), (fr - .003, kerb), (fr, kerb - .003), (fr, z_top - .002), (fr + .012, z_top - .002), (fr + .012, zb + .022), (.030, zb + .022), (.030, zb), (lip + .004, zb)], look.trim, False, False)
     R0 = max(P.r, key=lambda q: q.L); a = math.atan2(R0.t[1], R0.t[0])
     for q in polys_of(inner, .01):
-        flat_poly(F, "deck_porcelain", q, z_top, True, uv_rot=a, uv_org=R0.xy(0, fr)); b = q.buffer(-.35); L = []
-        if roof: continue
-        if not b.is_empty: m = Run((R0.xy(0, 0), R0.xy(R0.L, 0))); s = [m.s_of(v) for v in b.exterior.coords]; d = [m.d_of(v) for v in b.exterior.coords]; k = max(1, round((max(s) - min(s)) / 1.7)); L = [tuple(map(float, m.xy(min(s) + (max(s) - min(s)) * (i + .5) / k, (min(d) + max(d)) / 2))) for i in range(k)]
-        soffit(K, q, zb + .020, N, "fac_panel", tuple(R0.t), 1.2, L)
-    line = pts
+        flat_poly(F, "deck_porcelain", q, z_top, True, uv_rot=a, uv_org=R0.xy(0, fr))
+        if not roof: soffit(K, q, zb + .020, N, "fac_panel", tuple(R0.t), 1.2, without(deck_lamps(q, R0), spare))
     if roof and g.buffer(-.6).is_empty: return zb                        # a ledge, nobody walks there
     if rails:                                                            # centre lines of the drawn balustrades, in the order of the edges
         got = []

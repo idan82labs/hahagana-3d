@@ -2,7 +2,7 @@
 // heights that a file gives as absolute are made relative to the floor, and the triangles are sorted at the height of the cutaway, so that one draw range shows
 // the closed floor and another one the open floor.
 import * as THREE from 'three';
-import { named } from '../../render/mat_geometry.js';
+import { named, floats } from '../../render/mat_geometry.js';
 
 const NAME = /^([^/]+)\/(.+)$/, _b = new THREE.Box3();
 /** [{ name, chunk, part, rt, prims, box }] of a GLB scene; prims keep their world transform in `matrixWorld` */
@@ -155,6 +155,47 @@ export function openUndersides(g, wells = []) {
     if (Math.abs(P[i * 3 + 1] + .35) < .002 && Math.abs(N[i * 4 + 1]) < 8000 && well(i) >= 0) P[i * 3 + 1] = -.354; // the edge of the slab overlaps the wall of the storey below, otherwise the sky shines through the joint as a row of dots
   }
   return n;
+}
+/** drops the corners that the index does not use, into a geometry of its own */
+export function compact(g) {
+  const I = g.index.array, n = g.attributes.position.count, map = new Int32Array(n).fill(-1); let m = 0; for (const i of I) if (map[i] < 0) map[i] = m++; if (m === n) return g; const J = m > 65535 ? new Uint32Array(I.length) : new Uint16Array(I.length); for (let i = 0; i < I.length; i++) J[i] = map[I[i]];
+  const pick = (A, s) => { const B = new A.constructor(m * s); for (let i = 0; i < n; i++) if (map[i] >= 0) for (let c = 0; c < s; c++) B[map[i] * s + c] = A[i * s + c]; return B; }, q = new THREE.BufferGeometry(); let ib = null;
+  for (const [k, a] of Object.entries(g.attributes)) { if (a.isInterleavedBufferAttribute) { ib ??= new THREE.InterleavedBuffer(pick(a.data.array, a.data.stride), a.data.stride); q.setAttribute(k, new THREE.InterleavedBufferAttribute(ib, a.itemSize, a.offset, a.normalized)); } else q.setAttribute(k, new THREE.BufferAttribute(pick(a.array, a.itemSize), a.itemSize, a.normalized)); } q.setIndex(new THREE.BufferAttribute(J, 1)); return q;
+}
+/** a mesh in two: the triangles whose middle lies in one of the boxes [x0, x1, y0, y1] of the plan, and the rest; null where there is none of it */
+export function halves(p, boxes, slack = .1) {
+  const g = p.geometry, I = g.index?.array, v = new THREE.Vector3(), J = [[], []]; if (!I) return [null, p]; const F = floats(g.attributes.position, 3), P = new Float32Array(F.length); for (let i = 0; i < F.length; i += 3) v.fromArray(F, i).applyMatrix4(p.matrixWorld).toArray(P, i);
+  for (let t = 0; t < I.length; t += 3) { const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3, x = (P[a] + P[b] + P[c]) / 3, y = -(P[a + 2] + P[b + 2] + P[c + 2]) / 3; J[boxes.some(w => x > w[0] - slack && x < w[1] + slack && y > w[2] - slack && y < w[3] + slack) ? 0 : 1].push(I[t], I[t + 1], I[t + 2]); }
+  if (!J[0].length || !J[1].length) return J[0].length ? [p, null] : [null, p];
+  return J.map(j => { const q = new THREE.BufferGeometry(); Object.assign(q.attributes, g.attributes); q.setIndex(new THREE.BufferAttribute(new I.constructor(j), 1)); const m = new THREE.Mesh(compact(q), p.material); m.matrixWorld.copy(p.matrixWorld); return m; });
+}
+/**
+ * A storey of open air with houses on it (the roof): what belongs to their rooms gets the light of rooms and everything else that of the sky, so the two have to be meshes of their own. prims: the solid meshes of one model;
+ * rooms: housed() of mat_light.js; shift: from their heights to those above the floor; high: up to where a room reaches at most, m. A triangle belongs to a room when more of its places have the room 12 cm before them
+ * than the open air (one that has neither, in a joint or a reveal: when the room is nearer) and when it is below the ceiling: the lowest face above the heads that covers half of the room. In steps; returns Map(mesh -> [its part in the rooms, the rest], null where there is none of it)
+ */
+export function* apart(prims, rooms, shift, high) {
+  const v = new THREE.Vector3(), size = rooms.list.map(p => Math.abs(p.reduce((s, a, i) => { const b = p[(i + 1) % p.length]; return s + a[0] * b[1] - b[0] * a[1]; }, 0)) / 2), over = rooms.list.map(() => new Map()), all = [], out = new Map(), WALL = 126, near = (x0, x1, y0, y1) => rooms.box.some(b => x1 > b[0] - .4 && x0 < b[1] + .4 && y1 > b[2] - .4 && y0 < b[3] + .4); let k = 0;
+  const room = (x, y) => { const r = rooms.at(x, y); return r >= 0 ? r + 1 : rooms(x, y) ? WALL : 0; }, places = n => { const q = []; for (let i = 0; i < n; i++) for (let j = 0; j < n - i; j++) for (const d of j < n - i - 1 ? [1, 2] : [1]) q.push([(i + d / 3) / n, (j + d / 3) / n, 1 - (i + j + d / 3 * 2) / n]); return q; }, SPOTS = [places(1), places(3), places(7)]; /* the middles of 1, 9 and 49 equal parts of a triangle */
+  /** the room that is nearer to (x, y) than the open air, 0: none within 30 cm */ const beside = (x, y) => { for (let d = .06; d < .31; d += .06) { let n = 0, r = 0; for (let w = 0; w < 8; w++) { const u = x + Math.cos(w * Math.PI / 4) * d, v = y + Math.sin(w * Math.PI / 4) * d, q = rooms.at(u, v); if (q >= 0) { n++; r = q + 1; } else if (rooms.open(u, v)) n--; } if (n) return n > 0 ? r : 0; } return 0; };
+  for (const p of prims) {
+    const g = p.geometry; if (!g.boundingBox) g.computeBoundingBox(); _b.copy(g.boundingBox).applyMatrix4(p.matrixWorld); if (!near(_b.min.x, _b.max.x, -_b.max.z, -_b.min.z)) { out.set(p, [null, p]); continue; }
+    const F = floats(g.attributes.position, 3), n = F.length / 3, P = new Float32Array(F.length), I = g.index ? g.index.array : Uint32Array.from({ length: n }, (_, i) => i), of = new Uint8Array(I.length / 3) /* number of its room + 1 */, H = new Float32Array(I.length / 3); for (let i = 0; i < F.length; i += 3) v.fromArray(F, i).applyMatrix4(p.matrixWorld).toArray(P, i); yield;
+    for (let t = 0; t < of.length; t++) {
+      if (!(++k & 4095)) yield; const a = I[t * 3] * 3, b = I[t * 3 + 1] * 3, c = I[t * 3 + 2] * 3, x = (P[a] + P[b] + P[c]) / 3, y = (P[a + 1] + P[b + 1] + P[c + 1]) / 3 + shift, z = (P[a + 2] + P[b + 2] + P[c + 2]) / 3; if (!near(Math.min(P[a], P[b], P[c]), Math.max(P[a], P[b], P[c]), -Math.max(P[a + 2], P[b + 2], P[c + 2]), -Math.min(P[a + 2], P[b + 2], P[c + 2]))) continue;
+      const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], wx = P[c] - P[a], wy = P[c + 1] - P[a + 1], wz = P[c + 2] - P[a + 2], l = Math.hypot(uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx) || 1, nx = (uy * wz - uz * wy) / l, ny = (uz * wx - ux * wz) / l, nz = (ux * wy - uy * wx) / l;
+      let r = 0, m = 0; for (const [i, j, q] of SPOTS[l > 1 ? 2 : l > .02 ? 1 : 0]) { const X = P[a] * i + P[b] * j + P[c] * q + nx * .12, Y = -(P[a + 2] * i + P[b + 2] * j + P[c + 2] * q + nz * .12), at = room(X, Y); if (at) { m++; if (!r || r === WALL) r = at; } else if (rooms.open(X, Y)) m--; }
+      if (!r && !m && (r = beside((Math.min(P[a], P[b], P[c]) + Math.max(P[a], P[b], P[c])) / 2, -(Math.min(P[a + 2], P[b + 2], P[c + 2]) + Math.max(P[a + 2], P[b + 2], P[c + 2])) / 2))) m = 1; /* from the middle of its box: both halves of a rectangle have the same */ if (!r || m < 1) continue;
+      of[t] = r; H[t] = Math.abs(ny) > .5 ? y + ny * .12 : Math.min(P[a + 1], P[b + 1], P[c + 1]) + shift + .02 /* a wall that begins below the ceiling and ends above it */; if (ny < -.9 && y > 1.8 && y < high + 1 && r < WALL) { const h = Math.round(y * 20); over[r - 1].set(h, (over[r - 1].get(h) || 0) + l / 2); }
+    }
+    all.push([p, I, of, H]); yield;
+  }
+  const top = [0, ...rooms.list.map((_, r) => { const c = [...over[r]].filter(([, a]) => a > size[r] / 2).map(([h]) => h / 20 + .08); return c.length ? Math.min(...c) : high; })]; top[WALL] = high;
+  for (const [p, I, of, H] of all) {
+    const J = [[], []]; for (let t = 0; t < of.length; t++) J[of[t] && H[t] < top[of[t]] ? 0 : 1].push(I[t * 3], I[t * 3 + 1], I[t * 3 + 2]); yield; if (!J[0].length || !J[1].length) { out.set(p, J[0].length ? [p, null] : [null, p]); continue; }
+    const two = []; for (const j of J) { const g = new THREE.BufferGeometry(); Object.assign(g.attributes, p.geometry.attributes); g.setIndex(new THREE.BufferAttribute(new I.constructor(j), 1)); const m = new THREE.Mesh(j.length > I.length * .95 ? g : compact(g), p.material); m.matrixWorld.copy(p.matrixWorld); two.push(m); yield; } out.set(p, two);
+  }
+  return out;
 }
 /** same buffers, own draw range */
 export function shareGeometry(g) { const q = new THREE.BufferGeometry(); Object.assign(q.attributes, g.attributes); q.index = g.index; q.boundingBox = g.boundingBox; q.boundingSphere = g.boundingSphere; q.userData = g.userData; return q; }

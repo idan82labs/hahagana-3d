@@ -9,7 +9,7 @@ Input: `data/plan/<storey>.json`, `data/levels.json`, `data/offices.json`, `data
 
 | step | writes | script |
 |---|---|---|
-| `facade:<name>` | `bld_facade_<name>.glb`, z = 0 at the finished floor; name `roof` = outer walls of the head houses | `facade.py`, parts in `skin.py` |
+| `facade:<name>` | `bld_facade_<name>.glb`, z = 0 at the finished floor; name `roof` = outer walls of the head houses | `facade.py`, parts in `skin.py`; `decks.py` tells the viewer what the lamps below balconies and overhangs light |
 | `exterior` | `bld_exterior.glb`, absolute heights: plinth, parapet, canopy, sign | `exterior.py`, `letters.py` |
 | `roof` | `bld_<roof>.glb`, instances, lights | `roof.py`, plan by rule in `rooftop.py` |
 | `models` | reception desks and laptop with the building's name instead of the mark of STATUS | `brand.py` |
@@ -18,7 +18,7 @@ Input: `data/plan/<storey>.json`, `data/levels.json`, `data/offices.json`, `data
 
 **What a plan may leave open** (`plans.py`, `filled`): depth of the outer wall (measured to the inner line), mullion lines, heights of windows and doors, windows and entrance as a whole (`openings.py`), what stands in a WC (`wet.py`), the roof (`rooftop.py`). Every value put in stands in `P["filled"]` of the plan or under "assumed" in the printed line.
 
-**Where walls meet.** Slabs, floors, inner walls and ceilings end at the polygon `inner`; everything outside of it belongs to the façade, with the plaster on the room side and the closed panel above the ceiling behind the glazing. A façade run goes from a to b with the outside on its right, depth counts inwards from the outer line.
+**Where walls meet.** Slabs, floors, inner walls and ceilings end at the polygon `inner`; everything outside of it belongs to the façade, with the plaster on the room side and the closed panel above the ceiling behind the glazing. That plaster is cut at both faces of every inner wall that ends at it, on all storeys which share the façade: no piece of it is seen from two rooms, each takes the lamps of its own. A façade run goes from a to b with the outside on its right, depth counts inwards from the outer line.
 
 **building.json**: `name`; `place.bearing` if `data/frames.json` has no north; `style.facade` {`main` curtain | punched | bands, `cladding`, `frame` (material ids), `module`, `spandrel`, `fins`, `window` {`sill`, `head`}, `tint`, `canopy`, `sign`}; `style.interior` white | warm; `style.ground` glazed | solid; `style.roof` {`plant`, `terrace`, `pv`, `cover` gravel | paving | membrane}. Drawn things win over `style`.
 

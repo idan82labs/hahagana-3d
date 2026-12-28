@@ -33,7 +33,7 @@ def section(f, D, look):
 
 class Storey:
     def __init__(s, P, h, ceil, name, look, above=None, ground=False, K=None, under=None):
-        s.P, s.h, s.ceil, s.look, s.name, s.ground, s.head = P, h, ceil, look, name, ground, False; s.K = K or Kit(); s.N = {k: f"facade_{name}/{k}" for k in PARTS}
+        s.P, s.h, s.ceil, s.look, s.name, s.ground, s.head, s.spare = P, h, ceil, look, name, ground, False, (); s.walls = P.get("walls") or []; s.K = K or Kit(); s.N = {k: f"facade_{name}/{k}" for k in PARTS}
         s.out = ccw(P["outline"]); s.poly = Polygon(s.out).buffer(0); s.inner = Polygon(ccw(P["inner"])).buffer(0); s.ring = LineString([*s.inner.exterior.coords]); s.E = [O(R=Run((a, b), f"e{i}"), i=i, parts=[]) for i, (a, b) in enumerate(zip(s.out, s.out[1:] + s.out[:1])) if math.dist(a, b) > .02]
         s.bal = [r for r in P["rooms"] if r["kind"].startswith("balcony") and not (under and lying(r, under))]; deep = [r for r in s.bal if under and not Polygon(r["poly"]).buffer(-2).is_empty]
         if deep: s.bal = [r for r in s.bal if r not in deep]; problem(f"{name}: {', '.join(r.get('id', '?') for r in deep)}: more than 4 m deep and nothing below it: a terrace of the storey below on a sheet that stands for both, not built here")
@@ -122,7 +122,7 @@ class Storey:
         for f in (s.rooms, s.lids, s.base): safely(f"{s.name}: {f.__name__}", f)
         for i, r in enumerate(s.bal):
             rails = [w for w in s.P["walls"] if w["kind"] == "parapet" and Polygon(r["poly"]).buffer(.12).contains(LineString([w["a"], w["b"]]))]
-            safely(f"{s.name}: balcony {r.get('id')}", balcony, K, r["poly"], s.out, N, s.look, rails, f"balcony{i + 1}")
+            safely(f"{s.name}: balcony {r.get('id')}", lambda k: balcony(K, r["poly"], s.out, N, s.look, rails, k, spare=s.spare), f"balcony{i + 1}")
         for i, g in enumerate(s.lies): safely(f"{s.name}: terrace {i + 1}", lambda g, k: balcony(K, list(g.exterior.coords)[:-1], s.out, N, s.look, (), k, thick=.10, roof=True), g, f"terrace{i + 1}")
         for g in s.over: safely(f"{s.name}: soffit", s.overhang, g)
         safely(f"{s.name}: coarse model for the light", s.proxy); return K
@@ -229,7 +229,19 @@ class Storey:
 
     def rooms(s):
         """plaster on the room side of solid walls, up to the next slab. In a head house up to its own: what is above lies in the open, and one strip of the light map for both would let the daylight in under the ceiling"""
-        for E, x0, x1, holes in s.inside(): face(s.K.part(s.N["walls"]), E, x0, x1, 0.0, s.h - (.30 if s.head else 0), 0.0, "plaster_white", holes)
+        for E, x0, x1, holes in s.inside(): face(s.K.part(s.N["walls"]), E, x0, x1, 0.0, s.h - (.30 if s.head else 0), 0.0, "plaster_white", holes, cuts=s.met(E))
+
+    def met(s, E):
+        """where inner walls end at this line of the rooms: both faces of each of them. The plaster is cut there: a piece of it that runs on behind a partition belongs to two rooms, and phones
+        would draw the light of a dark one across the wall of its lit neighbour"""
+        out = []
+        for w in s.walls:
+            a, b = np.array(w["a"], float), np.array(w["b"], float); L = float(np.hypot(*(b - a)))
+            if L < 1e-6: continue
+            u = (b - a) / L; k = E.d_of(a + u) - E.d_of(a)
+            if abs(k) < .3 or not any(-.45 < E.d_of(q) < .35 for q in (a, b)): continue                # along the line, or it ends elsewhere
+            c = E.s_of(a - u * (E.d_of(a) / k)); out += [c - w["t"] / 2 / abs(k), c + w["t"] / 2 / abs(k)]
+        return out
 
     def solids(s):
         """plan area of the solid walls: ring between outline and rooms without the glazed pieces"""
@@ -262,19 +274,25 @@ class Storey:
             sweep(F, [tuple(map(float, v)) for v in piece], ring(c[-1].sys), m)
             for q in c: flat(F, q.R, 0.0, q.R.L, q.sys.cap[1], q.sys.glass, .109, "fac_gasket", True, ao(.6))
 
-    def overhang(s, g):
-        """where the storey above stands out: soffit with lamps at the height of the ceiling inside, closing band in front of it"""
-        K, N, look = s.K, s.N, s.look; z = s.ceil; up = ccw(s.above["outline"]); b = [Run((a, c)) for a, c in zip(up, up[1:] + up[:1])]; T = K.part(N["trim"]); r = ring_of(g); free = []
+    def hung(s, g):
+        """below what stands out of the storey above: free edges there, the longest of them, [(piece of the soffit, its lamps: rows along that edge, None where one would hang outside)]"""
+        up = ccw(s.above["outline"]); b = [Run((a, c)) for a, c in zip(up, up[1:] + up[:1])]; r = ring_of(g); free = []
         for a, c in zip(r, r[1:] + r[:1]):
             e = Run((a, c))
             if e.L > .1 and any(abs(o.d_of(e.xy(e.L / 2))) < .03 and e.t @ o.t > .999 for o in b): free.append(e)
-        front = max(free, key=lambda e: e.L) if free else None; along = tuple(front.t) if front else (1.0, 0.0); G = g.buffer(.02, join_style=2).intersection(Polygon(up)).difference(s.poly.buffer(-.02, join_style=2)); q = (free and unary_union([Polygon([e.xy(-.1, -.5), e.xy(e.L + .1, -.5), e.xy(e.L + .1, .20), e.xy(-.1, .20)]) for e in free])) or Polygon()
-        body = G.difference(q); L = []
-        for h in polys_of(body, .05):
-            w = h.buffer(-.45)
+        front = max(free, key=lambda e: e.L) if free else None; G = g.buffer(.02, join_style=2).intersection(Polygon(up)).difference(s.poly.buffer(-.02, join_style=2)); q = (free and unary_union([Polygon([e.xy(-.1, -.5), e.xy(e.L + .1, -.5), e.xy(e.L + .1, .20), e.xy(-.1, .20)]) for e in free])) or Polygon()
+        out = []
+        for h in polys_of(G.difference(q), .05):
+            w = h.buffer(-.45); rows = []
             if not w.is_empty and front:
-                k = [front.s_of(v) for v in w.exterior.coords]; d = [front.d_of(v) for v in w.exterior.coords]; n = max(1, round((max(k) - min(k)) / 1.5)); m = max(1, round((max(d) - min(d)) / 1.6)); L = [tuple(map(float, front.xy(min(k) + (max(k) - min(k)) * (i + .5) / n, min(d) + (max(d) - min(d)) * (j + .5) / m))) for i in range(n) for j in range(m)]
-            soffit(K, h, z, N, "fac_soffit", along, 1.35, [v for v in L if h.buffer(-.2).contains(Point(*v))])
+                k = [front.s_of(v) for v in w.exterior.coords]; d = [front.d_of(v) for v in w.exterior.coords]; n = max(1, round((max(k) - min(k)) / 1.5)); m = max(1, round((max(d) - min(d)) / 1.6)); rows = [[tuple(map(float, front.xy(min(k) + (max(k) - min(k)) * (i + .5) / n, min(d) + (max(d) - min(d)) * (j + .5) / m))) for i in range(n)] for j in range(m)]
+            out.append((h, [[v if h.buffer(-.2).contains(Point(*v)) else None for v in w] for w in rows]))
+        return free, front, out
+
+    def overhang(s, g):
+        """where the storey above stands out: soffit with lamps at the height of the ceiling inside, closing band in front of it"""
+        K, N, look = s.K, s.N, s.look; z = s.ceil; T = K.part(N["trim"]); free, front, body = s.hung(g)
+        for h, rows in body: soffit(K, h, z, N, "fac_soffit", tuple(front.t) if front else (1.0, 0.0), 1.35, without([v for w in rows for v in w if v], s.spare))
         for e in free:                                                   # band: panels in the colour of the frames, drip edge below, on the line of the mullions
             n = max(1, round(e.L / 1.35)); cuts = [e.L * i / n for i in range(n + 1)]
             for a, c in zip(cuts[:-1], cuts[1:]): hbar(T, e, a + .003, c - .003, [(0.0, z - .004), (0.0, s.h - .006), (.004, s.h - .002), (.030, s.h - .002), (.030, z + .030), (.205, z + .030), (.205, z - .008), (.004, z - .008)], look.fm)
@@ -307,10 +325,13 @@ def storey(P, *a):
     except Exception as e: problem(f"{a[2]}: façade runs left out, plain walls instead, {e.__class__.__name__}: {e}"); return Storey({**P, "facade": []}, *a)
 
 
-def face(p, R, s0, s1, z0, z1, d, mat, holes, out=False, color=None):
-    """plain wall face with openings on one common grid, so there are no T-junctions"""
+def face(p, R, s0, s1, z0, z1, d, mat, holes, out=False, color=None, cuts=()):
+    """plain wall face with openings on one common grid, so there are no T-junctions. cuts: further places along it where one piece ends and the next begins"""
     if s1 - s0 < .004: return
-    S = sorted({round(v, 5) for v in (s0, s1, *[v for h in holes for v in h[:2]]) if s0 <= v <= s1}); Z = sorted({round(v, 5) for v in (z0, z1, *[v for h in holes for v in h[2:]]) if z0 <= v <= z1})
+    S = {round(v, 5) for v in (s0, s1, *[v for h in holes for v in h[:2]]) if s0 <= v <= s1}
+    for v in sorted(cuts):
+        if s0 < v < s1 and all(abs(v - q) > .004 for q in S): S.add(round(v, 5))
+    S = sorted(S); Z = sorted({round(v, 5) for v in (z0, z1, *[v for h in holes for v in h[2:]]) if z0 <= v <= z1})
     for a, b in zip(S[:-1], S[1:]):
         for lo, hi in zip(Z[:-1], Z[1:]):
             if not any(h[0] < (a + b) / 2 < h[1] and h[2] < (lo + hi) / 2 < h[3] for h in holes): rect(p, R, a, b, lo, hi, d, mat, out, color)
@@ -354,14 +375,20 @@ def heads(name, look):
     return s, K
 
 
+def planned(name, L, look):
+    """what is to be built on the storeys L, which share one façade"""
+    l = L[0]; P = load_level(l["plan"]); under = l["role"] == "basement"; h = float(l["h"]) - (float(read("data/levels.json")["slab"]) - .05 if under else 0); B = below(l)          # the walls of a basement end in the slab above it: it may go on below a yard, and the ground there lies lower than the ground floor
+    if B and len(L) > 1 and terraces(P, B): problem(f"{name}: {l['id']} stands back from the storey below and shares its façade with others: give it a name of its own in levels.json, no terrace was built"); B = None
+    return storey(P, h, ceiling(l["id"]), name, look, None if under else above(L[-1]), l["role"] == "ground", None, B)
+
+
 def make(name, out=None):
-    F = facades(); L = F[name]; l = L[0]; look = Look()
-    if l["role"] == "roof": s, K = heads(name, look)
-    else:                                                                # the walls of a basement end in the slab above it: it may go on below a yard, and the ground there lies lower than the ground floor
-        P = load_level(l["plan"]); under = l["role"] == "basement"; h = float(l["h"]) - (float(read("data/levels.json")["slab"]) - .05 if under else 0)
-        B = below(l)
-        if B and len(L) > 1 and terraces(P, B): problem(f"{name}: {l['id']} stands back from the storey below and shares its façade with others: give it a name of its own in levels.json, no terrace was built"); B = None
-        s = storey(P, h, ceiling(l["id"]), name, look, None if under else above(L[-1]), l["role"] == "ground", None, B); K = s.build()
+    F = facades(); L = F[name]; look = Look()
+    if L[0]["role"] == "roof": s, K = heads(name, look)
+    else:
+        s = planned(name, L, look); s.walls = [w for plan in sorted({l["plan"] for l in L}) for w in load_level(plan).get("walls") or []]
+        if s.bal or s.over: from decks import spare; s.spare = spare(name) if L[0]["role"] == "office" else ()
+        K = s.build()
     f = Path(out) if out else ROOT / f"assets/geo/bld_facade_{name}.glb"; f.parent.mkdir(parents=True, exist_ok=True)
     if not any(p.tri_count() for p in K.parts.values()):                 # a roof without head houses: a file without a mesh stops the packer
         from rooftop import roof

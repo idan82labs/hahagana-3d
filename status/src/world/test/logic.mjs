@@ -168,6 +168,11 @@ await test('long edges for the light volume: cut where the room is, the same on 
   const past = quad(0, 12), k = P.cutLong(past, 2.2, (x, y) => Math.abs(x - 6) > .5 || y > .5); assert.ok(k > 5 && k < 900 && Math.abs(size(past) - 96) < 1e-3, `a wall that runs past a corner of the room: ${k} new corners`);
   assert.equal(P.cutLong(quad(0, 6, true), 2.2, room), 0, 'light mapped'); assert.equal(P.cutLong(quad(0, 6), 2.2, () => false), 0, 'outside'); return `${n.join(' and ')} new corners`;
 });
+await test('handrails of a staircase go with the storey, the others with the storey that is visited', () => {
+  const g = new THREE.BufferGeometry(), at = x => [x, 0, 0, x + .1, 0, 0, x, 1, 0]; g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([...at(1), ...at(5), ...at(1.5)]), 3)); g.setIndex([0, 1, 2, 3, 4, 5, 6, 7, 8]); const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial()); m.position.set(10, 3, -2); m.updateMatrixWorld();
+  const [a, b] = P.halves(m, [[10.5, 12.5, 1, 3]]), xs = q => [...new Set([...q.geometry.index.array].map(i => +q.geometry.attributes.position.getX(i).toFixed(2)))]; assert.deepEqual([a.geometry.index.count, b.geometry.index.count, a.geometry.attributes.position.count], [6, 3, 6]); assert.deepEqual(xs(a), [1, 1.1, 1.5, 1.6]); assert.deepEqual(xs(b), [5, 5.1]); assert.equal(a.matrixWorld.elements[12], 10); assert.equal(a.material, m.material);
+  assert.deepEqual(P.halves(m, [[0, 1, 0, 1]]), [null, m]); assert.deepEqual(P.halves(m, [[0, 99, 0, 9]]), [m, null]);
+});
 await test('coarse model: chamfers go, corners get sharp, large faces and thin plates stay', () => {
   const box = soup(chamfered([.5, .3, .2], .01)); assert.equal(box.index.count, 44 * 3); const g = run(C.coarse(C.sourceOf(box), .02)); assert.equal(g.index.count, 36); extent(g).forEach((v, i) => assert.ok(Math.abs(v - [-.5, -.3, -.2, .5, .3, .2][i]) < 5e-4, `corner ${v}`));
   const N = g.attributes.normal.array, W = g.attributes.position.array, J = g.index.array, e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), v = i => new THREE.Vector3().fromArray(W, J[i] * 3); for (let i = 0; i < J.length; i += 3) { e1.subVectors(v(i + 1), v(i)).cross(e2.subVectors(v(i + 2), v(i))).normalize(); assert.ok(e1.dot(e2.fromArray(N, J[i] * 4).divideScalar(32767)) > .9999, 'plane and normal agree'); }
