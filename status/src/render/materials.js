@@ -104,7 +104,7 @@ export async function create(ctx) {
 
   // ================================================================ shared uniforms of the family
   const U = {
-    uMacroTex: { value: null }, uMipBias: { value: 0 }, uGlassT: { value: new THREE.Vector4(.42, .47, .48, 1) }, uWear: { value: new THREE.Vector4(-1, 1, 1, 1) }, uSeam: { value: joints }, uLevelY: { value: new Float32Array(12) }, uWind: { value: new THREE.Vector4(.8, -.6, .05, 1.1) }, uMark: { value: new THREE.Vector4(.95, .68, .32, 1) },
+    uMacroTex: { value: null }, uMipBias: { value: 0 }, ...(direct ? { uEase: { value: 0 } } : null) /* the phone does not keep up: render/quick.js */, uGlassT: { value: new THREE.Vector4(.42, .47, .48, 1) }, uWear: { value: new THREE.Vector4(-1, 1, 1, 1) }, uSeam: { value: joints }, uLevelY: { value: new Float32Array(12) }, uWind: { value: new THREE.Vector4(.8, -.6, .05, 1.1) }, uMark: { value: new THREE.Vector4(.95, .68, .32, 1) },
     uOutTex: { value: null }, uOutXf: { value: new THREE.Vector4() }, uOutCol: { value: [new THREE.Vector3(1, .82, .6), new THREE.Vector3(1, .74, .45), new THREE.Vector3(.95, .97, 1)] },
     uFac: { value: Array.from({ length: 12 }, () => new THREE.Vector4()) }, uFacPar: { value: new THREE.Vector4(0, 1, 52, 48) },
     uOffData: { value: null }, uCeil: { value: null }, uCeilXf: { value: new THREE.Vector4() }, uCeilTexel: { value: 1 }, uCeilOn: { value: new Float32Array(12) }, uLevelOpen: { value: new Float32Array(12) }, uLevelLod: { value: new Float32Array(12).fill(1) },

@@ -128,7 +128,7 @@ void main() {
 }`;
 
 const fragment = ({ SKY }, quick) => /* glsl */`#define LITE
-#define ONE_VOLUME
+${quick ? 'uniform float uEase; // 1: the phone does not keep up (render/quick.js)\n' : ''}#define ONE_VOLUME
 #ifdef ONE // WebGPU: one text for everything solid, one for what has holes, one for leaves; the corners tell which variant a pixel belongs to. A shader compiler takes seconds for each text of this length, and a page needs ten of the variants for its first picture
 #undef INSTANCED
 #undef WIND
@@ -218,7 +218,7 @@ float sunLite(vec3 w, vec3 n, float nl) {
     float texel = uShadowTexel[c], ext = uShadowBox[c].x * 2., range = uShadowBox[c].y; vec3 q = (uShadowMat[c] * vec4(w + n * (texel * (.35 + 1.15 * side)) + uSunDir * (.002 + texel * .25 + range * 1.2e-5), 1.)).xyz; vec2 a = abs(q.xy - .5); float edge = .5 - max(a.x, a.y); if (edge < .012 || q.z <= 0. || q.z >= 1.) continue;
     float s = uClipFar > .5 ? 1. : -1., t = uClipFar > .5 ? q.z : 1. - q.z, lay = float(c), most = clamp(ext * .02, .12, .9), r = texel * 1.6; vec2 slope = clamp((mat3(uShadowMat[c]) * n).xy * ext / max(nl, .08), -8., 8.) * s / range${quick ? `;
     vec2 size = vec2(textureSize(uShadowTex, 0).xy), g = q.xy * size, at = floor(g + .5), f = g + .5 - at; vec2 wx = vec2(3. - 2. * f.x, 1. + 2. * f.x), wy = vec2(3. - 2. * f.y, 1. + 2. * f.y), ox = vec2((2. - f.x) / wx.x - 1., f.x / wx.y + 1.), oy = vec2((2. - f.y) / wy.x - 1., f.y / wy.y + 1.); // the tent over 3 x 3 cells
-    float v = 0.; for (int i = 0; i < 4; i++) { int x = i & 1, y = i >> 1; vec2 u = (at - .5 + vec2(ox[x], oy[y])) / size; v += wx[x] * wy[y] * texture(uShadowTex, vec4(u, lay, q.z + dot((u - q.xy) * ext, slope))); } v /= 16.;` : direct ? `;
+    float v = 0.; if (uEase > .5) v = texture(uShadowTex, vec4(q.xy, lay, q.z)); else { for (int i = 0; i < 4; i++) { int x = i & 1, y = i >> 1; vec2 u = (at - .5 + vec2(ox[x], oy[y])) / size; v += wx[x] * wy[y] * texture(uShadowTex, vec4(u, lay, q.z + dot((u - q.xy) * ext, slope))); } v /= 16.; }` : direct ? `;
     // a tent over 5 x 5 cells out of nine filtered taps, whose places and weights follow the place within the cell (Castano, 2013): an even edge without steps, and nothing by chance
     vec2 size = vec2(textureSize(uShadowTex, 0).xy), g = q.xy * size, at = floor(g + .5), f = g + .5 - at; vec3 wx = vec3(4. - 3. * f.x, 7., 1. + 3. * f.x), wy = vec3(4. - 3. * f.y, 7., 1. + 3. * f.y), ox = vec3((3. - 2. * f.x) / wx.x - 2., (3. + f.x) / 7., f.x / wx.z + 2.), oy = vec3((3. - 2. * f.y) / wy.x - 2., (3. + f.y) / 7., f.y / wy.z + 2.);
     float v = 0.; for (int i = 0; i < 9; i++) { int x = i % 3, y = i / 3; vec2 u = (at - .5 + vec2(ox[x], oy[y])) / size; v += wx[x] * wy[y] * texture(uShadowTex, vec4(u, lay, q.z + dot((u - q.xy) * ext, slope))); } v /= 144.;` : `, rnd = blueNoise2(gl_FragCoord.xy); float phi = rnd.y * TAU; vec2 d = vec2(cos(phi), sin(phi));

@@ -1,3 +1,5 @@
 # one job per line: name | parameters of the page | options of measure.mjs | kind of machine (macos-26 if left out)
-# round 64, 28 December 2026: what the parts of a moving picture cost, two more ways to draw it. (Round 63 compares release 43 with the present state in turns on one Mac)
-parts of a moving picture, more | less=0&wg=0&size=402x874x3&views=day,lobby,office&parts=1&shots=0 | --mac --calm --spy jpeg.js,pair.js --walk walk_none.json --seconds 660 --limit 660 | macos-15
+# round 65, 28 December 2026: release 43 and the present state in turns on one Mac (the job of round 63 never got a machine: GitHub gives up after 15 minutes, so there are two of them now)
+releases in turns | less=0&wg=0&size=402x874x3&early=1&parts=rest,flick,jump,storey,office,lobby,day,hours&who=new4&then=old.1,new.0,old.1 | --mac --calm --old 8aa93f22817294ffcae71524c49b566ada632750 --spy jpeg.js,whip.js --walk walk_none.json --seconds 1150 --limit 1150 | macos-15
+releases in turns, second machine | less=0&wg=0&size=402x874x3&early=1&parts=rest,flick,jump,storey,office,lobby,day,hours&who=new4&then=old.1,new.0,old.1 | --mac --calm --old 8aa93f22817294ffcae71524c49b566ada632750 --spy jpeg.js,whip.js --walk walk_none.json --seconds 1150 --limit 1150 | macos-15
+what a picture costs | less=0&wg=0&size=402x874x3&views=day,lobby,office,dusk,storey&parts=as,every,about&share=.6&shots=0 | --mac --calm --spy jpeg.js,pair.js --walk walk_none.json --seconds 600 --limit 600 | macos-15

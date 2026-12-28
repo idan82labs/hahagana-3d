@@ -43,7 +43,7 @@ vec4 roomSeen(ivec2 id, vec3 p, vec3 n, vec3 R, float rough, vec3 lamps, out flo
   return vec4(L.rgb / max(L.a, 1e-3), L.a);
 }` : '';
 /** the same for the moving view (render/quick.js): the nearest picture alone, one look at the distance and one at the colour; and one more where something is close, whether this place was seen from there at all (without it the top of an air duct
- *  mirrored its own dark underside). open < 0: this picture says nothing about windows, they are in the table */
+ *  mirrored its own dark underside), as long as the phone keeps up. open < 0: this picture says nothing about windows, they are in the table */
 export const ROOM_QUICK = direct ? /* glsl */`
 ${HEAD}vec4 probeData(int i) { return texelFetch(uMatTex, ivec2(i & 7, OFF_ROW + 4 * (uOfficeCount + 12) + (i >> 3)), 0); }
 ${OCTA}vec4 roomSeen(ivec2 id, vec3 p, vec3 n, vec3 R, float rough, vec3 lamps, out float open) { open = -1.; int at, k, k2; if (!roomAt(id.y, p.xz + n.xz * .1, at, k, k2)) return vec4(0.);
@@ -53,7 +53,7 @@ ${OCTA}vec4 roomSeen(ivec2 id, vec3 p, vec3 n, vec3 R, float rough, vec3 lamps, 
   vec4 c = textureLod(uProbeTex, vec3(F.yz + clamp(octa(q), edge, 1. - edge) * abs(F.w), float(f >> 2)), blur); if (F.w > 0.) open = c[(f & 3) + 1];
   if (rough >= .06) { float s = c[f & 3] * 1.25; w0 = (lo * s - o) * way; w1 = (hi * s - o) * way; vec3 in_ = min(w0, w1), out_ = max(w0, w1), k_ = 1. / (q + vec3(lessThan(abs(q), vec3(1e-5))) * 2e-5); k_ = max(lo * k_, hi * k_);
     float near = max(max(in_.x, in_.y), max(in_.z, 0.)), far = min(out_.x, min(out_.y, out_.z)); t = clamp(mix(t + l * (s * min(k_.x, min(k_.y, k_.z)) - 1.), min(far, end), smoothstep(0., .25 * end, far - near)), .02, end); }
-  float sure = 1.; if (t < 4. && rough >= .06) { vec3 k_ = 1. / (o + vec3(lessThan(abs(o), vec3(1e-5))) * 2e-5); k_ = max(lo * k_, hi * k_); float e_ = 4. / side; vec4 s_ = textureLod(uProbeTex, vec3(F.yz + clamp(octa(o), e_, 1. - e_) * abs(F.w), float(f >> 2)), 2.5); sure -= (1. - smoothstep(.7, .95, s_[f & 3] * 1.25 * min(k_.x, min(k_.y, k_.z)))) * (1. - smoothstep(2., 4., t)); if (open > 0.) open *= sure; }
+  float sure = 1.; if (uEase < .5 && t < 4. && rough >= .06) { vec3 k_ = 1. / (o + vec3(lessThan(abs(o), vec3(1e-5))) * 2e-5); k_ = max(lo * k_, hi * k_); float e_ = 4. / side; vec4 s_ = textureLod(uProbeTex, vec3(F.yz + clamp(octa(o), e_, 1. - e_) * abs(F.w), float(f >> 2)), 2.5); sure -= (1. - smoothstep(.7, .95, s_[f & 3] * 1.25 * min(k_.x, min(k_.y, k_.z)))) * (1. - smoothstep(2., 4., t)); if (open > 0.) open *= sure; }
   q = o + R * t; float lod = clamp(base + log2(t / max(length(q), .05)), 0., log2(256. * T.w) - 2.); edge = .5 * exp2(ceil(lod)) / (256. * T.w); c = textureLod(uProbeTex, vec3(T.yz + clamp(octa(q), edge, 1. - edge) * T.w, T.x), lod);
   return vec4(c.rgb * c.rgb * (D.rgb * c.a + lamps * (D.w * (1. - c.a))), sure);
 }` : '';

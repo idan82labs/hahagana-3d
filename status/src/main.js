@@ -51,7 +51,8 @@ async function main() {
     emit: (type, detail) => events.dispatchEvent(new CustomEvent(type, { detail })), modules: {}, report,
   };
   window.__STATUS = ctx; climb.join(ctx); guard.tell(() => `${climb.rung?.id || ''} ${canvas.width}x${canvas.height} ${renderer.info.programs?.length || 0}p${ctx.pipeline?.waiting ? `/${ctx.pipeline.waiting}` : ''} ${Math.round(ctx.motion?.fps || climb.fps || 0)}/s ${sent ? Math.round(sent.sent / 1e6) : '?'}M`); // what a report about a broken visit says (core/guard.js)
-  if (!ctx.deterministic) { climb.fit(); const [W, H] = canvasSize(innerWidth, innerHeight, devicePixelRatio || 1, ctx.quality); renderer.setSize(W, H, false); } wg?.start(); // the canvas has its size before the first shader is compiled: with WebGPU in Safari every change of it waits for the compiler
+  /** CSS pixels of the canvas. Phones ask the canvas itself: were the window a few pixels higher or lower than it (the bars of the browser), every line would be drawn beside the pixels of the screen */ const area = () => (direct ? [canvas.clientWidth || innerWidth, canvas.clientHeight || innerHeight] : [innerWidth, innerHeight]);
+  if (!ctx.deterministic) { climb.fit(); const [W, H] = canvasSize(...area(), devicePixelRatio || 1, ctx.quality); renderer.setSize(W, H, false); } wg?.start(); // the canvas has its size before the first shader is compiled: with WebGPU in Safari every change of it waits for the compiler
   // --- initial view from the URL
   const shot = shots[Q.get('shot')] || shots.dusk_corner;
   const setCam = (eye, look, fov) => { camera.position.copy(frames.b2three(...eye)); camera.lookAt(frames.b2three(...look)); if (fov) camera.fov = fov; camera.userData.target = frames.b2three(...look); camera.updateProjectionMatrix(); };
@@ -71,7 +72,7 @@ async function main() {
     if (key === 'sky') ctx.materials?.warm?.(); // the shaders of the house: in the background, while the files arrive
   }
   // --- size: the canvas has the real pixels of the screen
-  let ratio = 1; const resize = () => { climb.fit(); const w = innerWidth, h = innerHeight, d = devicePixelRatio || 1; let W, H; [W, H, ratio] = ctx.deterministic ? [Math.round(w * d), Math.round(h * d), d] : canvasSize(w, h, d, ctx.quality); if (canvas.width !== W || canvas.height !== H) renderer.setSize(W, H, false); /* the same size once more would only empty the canvas */ camera.aspect = w / h; camera.updateProjectionMatrix(); ctx.pipeline?.resize?.(W, H); for (const m of Object.values(ctx.modules)) if (m !== ctx.pipeline) m.resize?.(w, h); };
+  let ratio = 1; const resize = () => { climb.fit(); const [w, h] = area(), d = devicePixelRatio || 1; let W, H; [W, H, ratio] = ctx.deterministic ? [Math.round(w * d), Math.round(h * d), d] : canvasSize(w, h, d, ctx.quality); if (canvas.width !== W || canvas.height !== H) renderer.setSize(W, H, false); /* the same size once more would only empty the canvas */ camera.aspect = w / h; camera.updateProjectionMatrix(); ctx.pipeline?.resize?.(W, H); for (const m of Object.values(ctx.modules)) if (m !== ctx.pipeline) m.resize?.(w, h); };
   const otherScreen = () => matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener('change', () => { resize(); otherScreen(); }, { once: true }); // browser zoom, window moved to another screen
   let settle = 0; addEventListener('resize', () => { if (!phone) return resize(); clearTimeout(settle); settle = setTimeout(resize, 200); }); /* phones: the bars of the browser slide in and out, and every size in between would make all images anew */ store.on('quality', resize); resize(); otherScreen();
   // --- loop
