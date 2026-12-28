@@ -402,7 +402,8 @@ def paired(sheet, look, zone, M, share=.85, least=8.0):
 def gaps_in_line(S, more=.03, least=.16):
     """the openings between two pieces of a thick wall: what is drawn there are windows and doors"""
     return [body(dict(deg=a["deg"], u0=a["f1"], u1=b["f0"], v0=min(a["v0"], b["v0"]) - more, v1=max(a["v1"], b["v1"]) + more)) for a in S for b in S
-            if a is not b and a["t"] > least and abs(a["deg"] - b["deg"]) < .01 and max(abs(a["v0"] - b["v0"]), abs(a["v1"] - b["v1"])) < .04 and .2 < b["f0"] - a["f1"] < 9]
+            if a is not b and a["t"] > least and abs(a["deg"] - b["deg"]) < .01 and .2 < b["f0"] - a["f1"] < 9
+            and (max(abs(a["v0"] - b["v0"]), abs(a["v1"] - b["v1"])) < .04 or min(a["v1"], b["v1"]) - max(a["v0"], b["v0"]) > .8 * max(a["t"], b["t"]))]      # (one of them may have a facing)
 
 
 def light(sheet, M, S, skip=None, dots=(), fronts=(), look=None, cars=(), steps=()):
@@ -443,6 +444,10 @@ def light(sheet, M, S, skip=None, dots=(), fronts=(), look=None, cars=(), steps=
                 leafs.append(LineString([(cx, cy), tips[-1]]).buffer(.075, cap_style=2))
     bad = unary_union(gaps_in_line(S) + leafs + ([skip] if skip is not None else []))
     stair = unary_union([mitre(f, .35) for f in steps]) if len(steps) else EMPTY
+    a = sheet.arcs
+    a = a[(a[:, 2] < .16) & (a[:, 4] - a[:, 3] > 60) & (a[:, 4] - a[:, 3] < 120)] if len(a) else a
+    t = np.radians((a[:, 3] + a[:, 4]) / 2) if len(a) else None
+    corners = STRtree([Point(p) for p in a[:, :2] + a[:, 2:3] * np.stack([np.cos(t), np.sin(t)], 1)]) if len(a) else None      # rounded: basins, pans, furniture
     rows = []
     for q, (own, cover, m, on) in P.items():
         m = m & (on < .8 * n)
@@ -454,12 +459,14 @@ def light(sheet, M, S, skip=None, dots=(), fronts=(), look=None, cars=(), steps=
             by = [f for f in steps if f.distance(p) < .05] if w > .1 else ()
             if p.area < .0045 or p.intersection(bad if len(by) != 1 or p.intersection(by[0]).area > .05 * p.area else bad.difference(stair)).area > .5 * p.area:
                 continue
+            if corners is not None and p.area < .6 and len(corners.query(p.buffer(.03), "intersects")) >= 2:
+                continue
             if w >= .015 and not any(p.length < c.length and p.within(c.buffer(.65)) and (w < .08 or p.exterior.intersection(c.buffer(.015)).length > .3 and p.area / w < .85 * (c.length / 2 - c.area ** .5)) for c in cars):
                 rows.append(dict(p=p, w=w, run=p.area / w, pen=q, main=q in use))
     if len(fronts):
         F = unary_union(list(fronts))
         rows = [r for r in rows if r["p"].intersection(F).area < .5 * r["p"].area]
-    rows = panes(rows)
+    rows = panes(rows, M) if sheet.source == "vector" else rows   # (in a picture three lines are as often two that were read twice)
     if not rows:
         return EMPTY, []
     # beside each other: glazing, shelves, counters; a strip along a wall: a lining, a cupboard, a sill
@@ -502,9 +509,20 @@ def light(sheet, M, S, skip=None, dots=(), fronts=(), look=None, cars=(), steps=
     return out, glass
 
 
-def panes(rows):
-    """three lines close together, two thin strips of one pen and one width side by side with nothing else beside them: one partition (a board on either side, a pane between two beads)"""
+def panes(rows, M):
+    """three lines close together, two thin strips of one pen and one width side by side with nothing else beside them: one partition (a board on either side, a pane between two beads).
+    Between the ends of two walls the same is a window"""
     from shapely import STRtree
+
+    def window(p):
+        L, w, deg, c = oriented(p)
+        fr = Frame(deg)
+        u0, u1, v0, v1 = fr.local(p)
+        ends = []
+        for a, b in ((u0 - .12, u0 - .005), (u1 + .005, u1 + .12)):      # (a frame may stand between them)
+            g = [fr.local(q) for q in polys(fr.box(a, b, v0 - .5, v1 + .5).intersection(M))]
+            ends.append(max((q[3] - q[2] for q in g if q[2] < v0 + .01 and q[3] > v1 - .01), default=0))
+        return L < 2.2 and 1.5 * (v1 - v0) < min(ends) < .62      # (at the corner of two wings one end is the side of a wall; glass between thin partitions is one of them)
     I = [i for i, r in enumerate(rows) if r["w"] < .05 and r["run"] > .15]
     if len(I) < 2:
         return rows
@@ -517,8 +535,10 @@ def panes(rows):
         j = by[i][0]
         a, b = rows[i], rows[j]
         if by.get(j) == [i] and a["pen"] == b["pen"] and abs(a["w"] - b["w"]) < .012 and a["w"] + b["w"] < .085 and abs(a["run"] - b["run"]) < .1 * a["run"]:
-            gone |= {i, j}
-            out.append(dict(a, p=max(polys(closed(unary_union([a["p"], b["p"]]), .003)), key=lambda g: g.area), w=a["w"] + b["w"]))
+            p = max(polys(closed(unary_union([a["p"], b["p"]]), .003)), key=lambda g: g.area)
+            if not window(p):
+                gone |= {i, j}
+                out.append(dict(a, p=p, w=a["w"] + b["w"]))
     return [r for i, r in enumerate(rows) if i not in gone] + out
 
 

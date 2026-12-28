@@ -141,8 +141,10 @@ class Floor:
             skip = [mitre(f, .35) for f in steps] + [b["poly"].buffer(.02) for b in X]
             C = mass.cluster(M)
             small = s.small_shapes(C)
-            free = lambda b: any(Frame(b["deg"]).box(b["u0"], b["u1"], *v).intersection(C).area < .02 for v in ((b["v0"] - 2.5, b["v0"] - .06), (b["v1"] + .06, b["v1"] + 2.5)))
-            held = lambda edge=False: [mitre(s.band_box(b), .02) for b in s.fronts(U, C, small)[1] if b["strong"] and len(b["st"]) >= 4 and b["u1"] - b["u0"] > 3 and (not edge or free(b))]
+            free = lambda b, far=2.5: any(Frame(b["deg"]).box(b["u0"], b["u1"], *v).intersection(C).area < .02 for v in ((b["v0"] - far, b["v0"] - .06), (b["v1"] + .06, b["v1"] + far)))
+            # posts drawn as boxes are found inside as well: a front only with nothing of the building outside
+            held = lambda edge=False: [mitre(s.band_box(b), .02) for b in s.fronts(U, C, small)[1]
+                                       if b["strong"] and (free(b, 99) if b.get("boxes") else len(b["st"]) >= 4 and b["u1"] - b["u0"] > 3 and (not edge or free(b)))]
             s.white, s.thin = mass.light(s.sh, C, walls.pieces(C)[0], unary_union(skip) if skip else None, small, look=held, cars=cars, steps=steps)
             M = closed(unary_union([M, s.white, *(body(t) for t in s.thin)]), .002)
         if s.how == "lines" and not M.is_empty:                   # glass partitions and boards: two lines too close to each other for a wall
@@ -372,7 +374,7 @@ class Floor:
                     b["v0"], b["v1"] = float(min(b["v0"], b["posts"][0])), float(max(b["v1"], b["posts"][1]))
                 d = np.diff(b["st"])
                 b["module"] = float(np.median(d)) if len(d) else None
-                b["strong"] = b["u1"] - b["u0"] > 1.0 and (b["how"] == "solid" and len(b["st"]) >= 2 or b["how"] == "line" and b["n"] >= 2 and len(d) > 1 and .55 < b["module"] < 4.5 and np.percentile(np.abs(d - b["module"]), 60) < .12)
+                b["strong"] = b["u1"] - b["u0"] > 1.0 and (b["how"] == "solid" and len(b["st"]) >= 2 or b["how"] == "line" and b["n"] >= 2 and len(d) > 1 and .55 < b["module"] < 4.5 and (np.percentile(np.abs(d - b["module"]), 60) < .12 or b.get("boxes") and (d > .3).mean() > .7 and s.band_box(b).intersection(fat).area < .1 * s.band_box(b).area))      # (posts tell more than their distance: doors stand between them)
                 if b["strong"] and len(b["st"]) >= 4 and glass.chain_of_dims(b, long):
                     b["strong"], b["how"], b["st"], b["module"], b["dims"] = False, None, np.zeros(0), None, True
             return B

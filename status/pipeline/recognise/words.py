@@ -101,8 +101,10 @@ def sort_texts(T, dims=()):
         if not s:
             continue
         m = STEPS.search(s)
-        if m and .1 <= metres(m.group(2)) <= .22 and .2 <= metres(m.group(3)) <= .4:
-            steps.append((t["at"], int(m.group(1)), metres(m.group(2)), metres(m.group(3))))
+        a, b = (metres(m.group(k)) for k in (2, 3)) if m else (0, 0)
+        a, b = (a / 10, b / 10) if a >= 1 else (a, b)              # 170/280: millimetres
+        if .1 <= a <= .22 and .2 <= b <= .4:
+            steps.append((t["at"], int(m.group(1)), a, b))
             continue
         m = SIZE.match(s)
         way = next((k for k, r in WAY if r.match(s)), None)

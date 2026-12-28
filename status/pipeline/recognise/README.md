@@ -6,7 +6,7 @@
     python3 status/pipeline/recognise/tests/test_recognise.py [NAME]  an invented house through both stages, under a minute
 
 Reads `work/sheets.json`, `work/heights.json`, `work/draw/*.json.gz` (PIPELINE 3.2), `building.json`, `corrections.json`. Writes `data/plan/`, `data/layouts/` (only the layout `plan`), `data/{levels,offices,frames}.json`, `work/recognise.json`, `report/`.
-Exit code 0, or 3: a question marked `STOP` has to be answered first. Both stages end that way when a drawing was not understood (`ask.senseless`, `ask.one_user`, `report.lost`); `{"level": "L00", "op": "accept"}` in `corrections.json` says "it is right all the same".
+Exit code 0, or 3: a question marked `STOP` has to be answered first. Both stages end that way when a drawing was not understood (`ask.senseless`, `ask.one_user`, `report.lost`) and when what was found cannot stand (`ask.cannot_stand`: doors into the air, a lift or a stair that leaves a storey out, a storey that ends where its own drawing goes on); `{"level": "L00", "op": "accept"}` in `corrections.json` says "it is right all the same".
 
 | file | does |
 |---|---|
@@ -23,5 +23,7 @@ Exit code 0, or 3: a question marked `STOP` has to be answered first. Both stage
 | `ask.py`, `report.py` | the questions (few, answerable), the page with the overlays |
 
 **Order of trust.** `corrections.json`, then what is drawn, then what is written, then rules. What rests on a rule has a low `sure` and stands among the questions or in the table "read with doubt".
+
+**Window or door.** Two sashes in a frame are drawn alike for both: the size beside them decides (a sill, or lower than 1.85 m: window), then what lies behind (balcony: door), then the storey (upstairs: window).
 
 **Known limits.** Walls drawn as two lines without a fill: 97 to 99 % of the wall area on the test sheets, 95 to 100 % of the doors. Printed areas in drawn letters are read by OCR: those that lost their point are left out and asked. A picture (scan, photo) always stops: a person compares it with the sheet first. A scale half a per cent wrong moves walls by their own thickness at the far end: one printed dimension per sheet matters. A roof needs the storey below it. Rooms inside an office get no name unless one is printed.

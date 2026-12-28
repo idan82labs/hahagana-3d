@@ -121,13 +121,20 @@ def stations(b, dots, cross, pad=.10):
         if len(solid):                                    # two bits of wall at its ends are no mullions: strokes across the whole band are
             m &= (lo < b["v0"] + .01) & (hi > b["v1"] - .01)
         if m.sum() >= (2 if not len(solid) else 2 * len(solid) + 2):
-            x = np.sort(u[m])
-            g = group(x, .09)
-            x = np.array([(x[g == k].min() + x[g == k].max()) / 2 for k in np.unique(g)])
-            q = np.stack([lo[m], hi[m]], 1)               # a post is one heavy stroke that stands out on both sides: the front is as deep as they are
-            q = q[(q[:, 0] < b["v0"] + .01) & (q[:, 1] > b["v1"] - .01) & (q[:, 1] - q[:, 0] < .4)]
+            def middles(x):
+                g = group(x, .09)
+                G = [x[g == k] for k in np.unique(g)]
+                return np.array([(v.min() + v.max()) / 2 for v in G]), np.array([np.ptp(v) > .015 for v in G])
+            x, two = middles(np.sort(u[m]))
+            q = np.stack([lo[m], hi[m]], 1)               # a post is one heavy stroke that stands out on both sides, or a little box: the front is as deep as they are
+            deep = (q[:, 0] < b["v0"] + .01) & (q[:, 1] > b["v1"] - .01) & (q[:, 1] - q[:, 0] < .4)
+            q = q[deep]
             if len(q) >= 3 and len(q) > .6 * len(x) and (np.abs(q - np.median(q, 0)).max(1) < .01).mean() > .6:
                 b["posts"] = np.median(q, 0).tolist()
+                y, two = middles(np.sort(u[m][deep]))
+                if two.mean() > .7 and len(y) > .6 * len(x) and len(y) > 2:      # boxes: strokes between them that are less deep and closer together are the leaves of a door
+                    d = np.array([np.abs(np.delete(x, i) - v).min() for i, v in enumerate(x)])
+                    x, b["boxes"] = x[(np.abs(x[:, None] - y).min(1) < .05) | (d > .7 * np.median(np.diff(y)))], True
             if len(solid) < 2 or len(x) > 2 * len(solid):
                 return x, "line"
     return (solid, "solid") if len(solid) else (np.zeros(0), None)

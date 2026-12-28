@@ -125,6 +125,111 @@ def test_arc_runs_on():
     assert len(D) == 1 and D[0][1] is not None and np.hypot(*(b.p - [.9, 0])) < 1e-6, D
 
 
+def test_sizes_and_risers():
+    """a sill belongs to the size beside it, a line of risers names no room"""
+    t = lambda s, x, y: dict(s=s, at=[x, y], h=.2, rot=0, box=[x - .1 * len(s), y - .1, x + .1 * len(s), y + .1])
+    N = words.sort_texts([t("180/120", 0, 0), t("ס=1.00", 0, -.3), t("90/210", 9, 0), t("20 רומים 17/28", 20, 0), t("18 risers @ 170/280", 30, 0), t("לובי", 40, 0)])
+    assert [(q["w"], q["h"], q["sill"]) for q in N["sizes"]] == [(1.8, 1.2, 1.0), (.9, 2.1, None)], N["sizes"]
+    assert [(n, round(a, 3), round(b, 3)) for _, n, a, b in N["steps"]] == [(20, .17, .28), (18, .17, .28)] and [q["s"] for q in N["names"]] == ["לובי"], N
+
+
+def box_(x0, y0, x1, y1):
+    return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+
+
+def storey_of(x1=20, doors=(), rooms=()):
+    """as much of a plan file as the stop rules look at: x1 x 10 m, a lift, a stair, doors in the south wall"""
+    c = [[0, 0], [x1, 0], [x1, 10], [0, 10]]
+    F = [dict(id=f"F{i}", a=a, b=b, depth=.3, kind="punched", stations=[], windows=[], doors=[dict(id=f"D{x}", c=[x, 0], w=.9) for x in doors] if not i else []) for i, (a, b) in enumerate(zip(c, c[1:] + c[:1]))]
+    W = [dict(id="s", a=[0, .15], b=[x1, .15], t=.3, kind="ext_solid")]
+    return dict(outline=c, rooms=list(rooms), stairs=[dict(id="T", poly=box_(2, 4, 4, 9))], elevators=[dict(id="E", car=box_(5, 4, 7, 6))], facade=F, walls=W, doors=[], slab=dict(outer=c), source=dict(sheet="x"))
+
+
+def stops(P, short={}, accepted=()):
+    import ask
+    A = ask.Asked()
+    told = ask.cannot_stand(A, P, dict(accepted=list(accepted), floors={lv: dict(facts=dict(short=v)) for lv, v in short.items()}), {})
+    return [q for q in A.list() if q.get("stop")], A.list(), told
+
+
+def test_doors_into_the_air():
+    """three doors into the air stop the run, one is a question, a balcony behind it none; at the entrance they are doors"""
+    P = {lv: storey_of(doors=(9, 12, 15)) for lv in ("L00", "L01", "L02")}
+    P["L02"]["rooms"] = [dict(id="b", kind="balcony_shared", poly=box_(8, -2, 16, 0))]
+    S, Q, _ = stops(P)
+    assert len(S) == 1 and [p["level"] for p in S[0]["places"]] == ["L01"] * 3 and '"op": "windows"' in S[0]["answer"], Q
+    assert not stops(P, accepted=["L01"])[1]
+    P["L01"] = storey_of(doors=(9,))
+    S, Q, _ = stops(P)
+    assert not S and len(Q) == 1, Q
+
+
+def test_a_storey_without_the_lift():
+    P = {lv: storey_of() for lv in ("L-1", "L00", "L01", "L02")}
+    assert not stops(P)[1]
+    P["L01"]["elevators"], P["L01"]["stairs"] = [], []
+    S, Q, told = stops(P)
+    assert len(S) == 2 and all(q["level"] == "L01" for q in S) and told == {("elevators", "L01"), ("stairs", "L01")}, Q
+    P = {lv: storey_of() for lv in ("L-1", "L00", "L01", "L02")}
+    P["L-1"]["elevators"] = P["L02"]["elevators"] = []            # it need not go down to the cellar or up to the top
+    assert not stops(P)[1]
+
+
+def test_cut_short():
+    """a storey that ends where its own drawing goes on: a stop with the wall that is missing; empty paper or a terrace explains it"""
+    import floors
+    P = {"L00": storey_of(), "L01": storey_of(17), "L02": storey_of()}
+    wall = np.array([[17, 0, 20, 0], [17, .3, 20, .3], [20, 0, 20, 10], [19.7, 0, 19.7, 10], [17, 10, 20, 10], [17, 9.7, 20, 9.7]], float)
+    lines = lambda L: {lv: (lambda: L) for lv in P}
+    short = floors.cut_short(P, lines(wall), {})
+    assert list(short) == ["L01"] and all(q["drawn"] > .9 and abs(q["area"] - 30) < 1 for q in short["L01"]), short
+    q = short["L01"][0]
+    assert abs(q["a"][0] - 19.85) < .02 and abs(q["b"][0] - 19.85) < .02 and q["t"] == .3, q
+    S, Q, told = stops(P, short)
+    assert len(S) == 1 and S[0]["level"] == "L01" and '"op": "wall"' in S[0]["answer"] and ("part", "L01") in told, Q
+    assert not stops(P, floors.cut_short(P, lines(np.zeros((0, 4))), {}))[0]
+    P["L01"]["rooms"] = [dict(id="t", kind="terrace", poly=box_(17, 0, 20, 10))]
+    assert not floors.cut_short(P, lines(wall), {})
+
+
+def test_panes():
+    """three close lines are one thin partition; between the ends of two walls they are a window"""
+    import mass
+    from shapely.geometry import MultiPolygon, box
+    R = [dict(p=box(0, y, 1.5, y + .034), w=.034, run=1.5, pen=1, main=False) for y in (0, .034)]
+    assert len(mass.panes(R, MultiPolygon())) == 1
+    assert len(mass.panes(R, MultiPolygon([box(-3, -.1, -.05, .2), box(1.55, -.1, 4, .2)]))) == 2
+
+
+def test_windows_by_a_line(tmp):
+    """`windows`: what stands in the outer wall and leads into the air is a window"""
+    T = house()
+    T["facade"][0]["windows"] = []
+    T["facade"][0]["doors"] = [dict(id="f", kind="single", wall="S", c=[6, .15], w=.9, h=2.1, hinge=[5.55, 0], open_to=[5.55, -.9])]
+    n = lambda P: (sum(len(f["doors"]) for f in P["facade"][:]), sum(len(f["windows"]) for f in P["facade"]))
+    D = synth.draw(T)
+    a, b = n(stage(tmp, D)[0])
+    c, d = n(stage(tmp, D, [dict(op="windows", level="L00")])[0])
+    assert c < a and d > b, (a, b, c, d)
+
+
+def test_storeys_as_written():
+    assert [correct.storey(v) for v in (0, "0", "00", "l0", "L0", "ground", "קומת קרקע", "1", "L1", "-1", -2, "B1", "L05", "*")] == ["L00"] * 7 + ["L01", "L01", "B01", "B02", "B01", "L05", "*"]
+
+
+def test_drawn_twice(tmp):
+    """two drawings of one size for one storey are asked about; the small one of a detail is not"""
+    import run
+    s = {}
+    for n, w in (("a", 20), ("b", 21), ("c", 5)):
+        s[n] = dict(sheet=f"p.pdf#1{n}", file="input/p.pdf", page=1, part=n, title=n, kind="plan", level="L01", draw=f"{n}.gz", per_m=1, sure=.9 if n == "a" else .5)
+        with gzip.open(Path(tmp) / f"{n}.gz", "wt") as f:
+            json.dump(dict(lines=[[0, 0, w, 0, 0], [w, 0, w, w, 0], [w, w, 0, w, 0], [0, w, 0, 0, 0]]), f)
+    run.ROOT = Path(tmp)
+    Q = run.twice(list(s.values()), run.choose(list(s.values()), {}))
+    assert len(Q) == 1 and "taken: p.pdf#1a" in Q[0]["what"] and Q[0]["answer"].startswith('building.json: "sheets": [{"file": "input/p.pdf", "page": 1, "part": "b", "kind": "ignore"}]'), Q
+
+
 def test_what_the_file_says(tmp):
     """corrections.json as a list, as one line, as {"items": …}"""
     line = {"level": "L01", "op": "accept"}
@@ -132,6 +237,8 @@ def test_what_the_file_says(tmp):
         f = Path(tmp) / "corrections.json"
         f.write_text(json.dumps(v))
         assert len(correct.load(f)[0]) == 1, v
+    f.write_text(json.dumps([{"level": 0, "op": "accept"}, {"level": "ground", "op": "accept"}]))
+    assert [q["level"] for q in correct.load(f)[0]] == ["L00", "L00"]
 
 
 def drawn(tmp, how, layers):

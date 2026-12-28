@@ -6,6 +6,7 @@
 
 Exit: 0 fine, 3 a question has to be answered first (printed last), anything else failed."""
 import argparse
+import gzip
 import json
 import os
 import re
@@ -110,6 +111,25 @@ def choose(sheets, building):
     return dict(sorted(out.items(), key=lambda q: units.order(q[0])))
 
 
+def twice(sheets, pick):
+    """questions: another drawing of about the same size says that it is the same storey"""
+    def size(s):
+        with gzip.open(ROOT / s["draw"], "rt") as f:
+            L = json.load(f)["lines"]
+        return sorted(np.ptp(np.percentile(np.array(L, float)[:, :4].reshape(-1, 2) / (s.get("per_m") or 1), (5, 95), axis=0), axis=0)) if L else [0, 0]
+    line = lambda s: {"file": s["file"], "page": s.get("page"), **({"part": s["part"]} if s.get("part") else {}), "kind": "ignore"}
+    out = []
+    for s in sheets:
+        o = pick.get(s.get("level"))
+        if s.get("kind") != "plan" or not s.get("draw") or o is None or o is s:
+            continue
+        if all(.7 < (a + .1) / (b + .1) < 1.4 for a, b in zip(size(s), size(o))):
+            a, b = (f"'{q.get('title') or ''}' ({q['sheet']})" for q in (o, s))
+            out.append(dict(level=s["level"], what=f"{s['level']} is drawn twice: {a} and {b}; taken: {o['sheet']}. Is that the right one?", assumed=o["sheet"], sure=.5, weight=7,
+                            answer="building.json: \"sheets\": " + json.dumps([line(s)], ensure_ascii=False) + "; if the other one is right: " + json.dumps([line(o)], ensure_ascii=False)))
+    return out
+
+
 def plan_stage(only=None, say=print):
     t0 = time.time()
     B = read(ROOT / "building.json", {})
@@ -121,7 +141,7 @@ def plan_stage(only=None, say=print):
     pick = choose(S["sheets"], B)
     if only:
         pick = {k: v for k, v in pick.items() if k in only}
-    use, asks, no_scale = {}, [], []
+    use, asks, no_scale = {}, twice(S["sheets"], pick), []
     for lv, s in pick.items():
         k = scale.get(s["sheet"]) or s.get("per_m")
         (use.__setitem__(lv, (s, k)) if k else no_scale.append((lv, s)))

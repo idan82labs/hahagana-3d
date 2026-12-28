@@ -4,10 +4,10 @@ This file says how the STATUS viewer is turned into a showcase of any other buil
 `CONTRACT.md` stays valid for everything it describes (frames, plan format, GLB rules, light model). Where both speak about the same thing, this file wins for new buildings.
 
 ```
-python3 status/pipeline/showcase.py new hadas5 --plans plans.pdf        # a folder buildings/hadas5 with a first building.json
-python3 status/pipeline/showcase.py run hadas5                          # reads the plans, builds, lights, packs, checks
-python3 status/pipeline/showcase.py serve hadas5                        # look at it
-python3 status/pipeline/showcase.py release hadas5 --out DIR            # static folder, ready for any web server
+python3 status/pipeline/showcase.py new mybuilding --plans plans.pdf        # a folder buildings/mybuilding with a first building.json
+python3 status/pipeline/showcase.py run mybuilding                          # reads the plans, builds, lights, packs, checks
+python3 status/pipeline/showcase.py serve mybuilding                        # look at it
+python3 status/pipeline/showcase.py release mybuilding --out DIR            # static folder, ready for any web server
 ```
 
 ## 1. What goes in, what comes out
@@ -47,7 +47,7 @@ buildings/<id>/               one building
   "name": {"en": "Hadas 5", "he": "הדס 5"}, "tagline": {"en": "…", "he": "…"}, "address": {"en": "…", "he": "…"},
   "links": {"website": null, "phone": null, "maps": null}, "brand": {"color": "#c8a06a", "logo": null},
   "place": {"lat": 32.80, "lon": 34.99, "tz": "Asia/Jerusalem", "date": "04-21", "bearing": 152.3},   // compass direction of the plan's +x axis; "north" read from a plan wins unless "fixed": true
-  "sheets": [{"file": "input/plans.pdf", "page": 3, "kind": "plan|section|elevation|site|ignore", "level": "L02", "applies_to": ["L02", "L03"], "scale": 100, "turn": 0}],  // filled by `read` when empty
+  "sheets": [{"file": "input/plans.pdf", "page": 3, "kind": "plan|section|elevation|site|ignore", "level": "L02", "applies_to": ["L02", "L03"], "scale": 100, "turn": 0}],  // filled by `read` when empty; one drawing of a page that shows several: "page": 1, "part": "b" (`plans.pdf#1b`); without "part" the line counts for all drawings of the page
   "levels": [{"id": "L00", "role": "ground", "h": 4.80}, {"id": "L01", "role": "office", "h": 3.60}, …, {"id": "L05", "role": "roof"}],   // or only "storeys": {"ground": 4.8, "office": 3.6, "count": 5}
   "slab": 0.35, "ceiling": 2.80,
   "style": {"facade": {"main": "curtain|punched|bands", "cladding": "<material id>", "frame": "<material id>", "module": null, "spandrel": true, "fins": false, "window": {"sill": 0.9, "head": 2.7}},
@@ -95,9 +95,10 @@ Read from a picture (`source` raster, or mixed = a page with both): layer `"pict
   {"level": "L02", "op": "door", "at": [x, y], "w": 0.9, "kind": "single", "hinge": "left|right", "swing": "in|out"},
   {"level": "*", "op": "scale", "sheet": "plans.pdf#3", "per_m": 28.35},
   {"level": "L03", "op": "shift", "by": [dx, dy], "turn": 0},
+  {"level": "L01", "op": "windows"},                      // what stands in the outer wall of this storey and leads into the air is a window
   {"level": "L00", "op": "accept"} ], "why": "free text per item is welcome: \"note\"" }
 ```
-The file may also be a bare list of such lines or a single line; a line that is not understood, and a line of `"sheets"` that fits no drawing, becomes a question. In `building.json`, `"level"` may be written `1`, `"ground"` or `"קומה 2"`, `"scale"` `"1:100"`.
+The file may also be a bare list of such lines or a single line; a line that is not understood, and a line of `"sheets"` that fits no drawing, becomes a question. A storey may be written `0`, `"00"`, `"l0"`, `"ground"`, `"1"` or `"-1"` (= B01) in both files, in `building.json` also `"קומה 2"`, and `"scale"` as `"1:100"`.
 
 ### 3.5 `data/levels.json`
 Ids: `L00` ground floor, `L01` … upwards, the roof is the last one; `B01` (just below the ground floor), `B02` … basements; `M00` a mezzanine above the ground floor. As today, plus for every level `"role": "ground|office|roof|basement"` and `"facade": "<name>"` (file `assets/geo/bld_facade_<name>.glb`; levels that look the same share one). The viewer decides by `role`, never by the position in the list or by an id. At most 12 levels until table sizes are data (see section 6).
@@ -137,7 +138,7 @@ What the viewer needs to know besides the models; made by the stage `views` from
 
 ### 3.7 `report/questions.json`
 `[{"id", "level", "what", "at": [x, y]|null, "assumed": …, "sure": 0..1, "answer": "which line in building.json or corrections.json settles it"}]`, most important first.
-`"places": [{"level", "at", "what"}]` if one question stands for several places. `"stop": true`: the drawing was not understood (or it is a picture, or many small rooms would become offices for rent), nothing is built before it is settled: the stage ends with exit code 3. `accept` in `corrections.json` lets that storey pass as it is.
+`"places": [{"level", "at", "what"}]` if one question stands for several places. `"stop": true`: the drawing was not understood (or it is a picture, or many small rooms would become offices for rent), or what was found cannot stand: more than two doors of an upper storey that lead into the air, a lift or a stair that leaves a storey out, a storey more than 5 % smaller than its neighbour although its own drawing goes on there (the answer is the line of the missing wall). Nothing is built before it is settled: the stage ends with exit code 3. `accept` in `corrections.json` lets that storey pass as it is.
 The recogniser writes this file. Later stages write their own assumptions in the same form to `work/<stage>/ask.json`, ids beginning with `<stage>-`; the driver adds those to the list after every run.
 
 ### 3.8 The surroundings: `assets/geo/site_*.glb`, `data/instances/`, `data/site/`

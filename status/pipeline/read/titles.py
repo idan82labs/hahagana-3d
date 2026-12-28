@@ -16,8 +16,11 @@ _VIEW = (r"\bperspectives?\b|\b3[\s-]?d\s+(?:\w+\s+)?(?:views?|perspectives?|ima
 _LOOK = r"(?<![\u05d0-\u05ea])מבט(?:ים)?(?![\u05d0-\u05ea])(?!\s*ל?חזית|\s*['\"׳]?[\u05d0-\u05eaA-Z0-9]['׳]?(?:\s|$))"      # not the arrow of a view: מבט א'"
 _KIND = [
     ("ignore", r"תקר[הת]|אינסטלצי|חשמל|מיזוג|כיבוי|קונסטרוקצי|יסודות|כלונסאות|ריצוף|פיגום|reflected ceiling|\brcp\b|electrical|plumbing|mechanical|\bhvac\b|"
-               r"structural|foundation|framing|sprinkler|lighting plan|furniture schedule|demolition|הריסה|\balarm\b|\bmonitoring\b|life safety|\begress\b|\bevacuation\b|גילוי אש|תו?כנית מילוט"),
-    ("ignore", r"רשימת|מקרא|\bפרט(?:י|ים)?\b|\bdetails?\b|\bschedule\b|\blegend\b|general notes|drawing list|\bcover\b|תוכן עניינים"),
+               r"structural|foundation|framing|sprinkler|lighting plan|furniture schedule|demolition|הריס(?:ה|ות)|\balarm\b|\bmonitoring\b|life safety|\begress\b|\bevacuation\b|גילוי אש|תו?כנית מילוט|"
+               r"(?:חישובי?|תרשי(?:ם|מי))\s+ה?שטחים|מצב\s+(?:ה)?קיים(?!.*(?:מוצע|חדש))|בטיחות|(?:תו?כנית|מערך)\s+(?:ה)?(?:ניקוז|תנועה)|תנועה\s+וחני|מדידה|"
+               r"\barea\s+(?:calculations?|diagrams?)\b|\bexisting\s+(?:conditions?|state|situation|(?:\w+\s+){0,3}plans?)\b(?!.*\b(?:proposed|new)\b)|\bfire\s+(?:safety|protection)\b|\bdrainage\b|"
+               r"\btraffic\b|\bsurvey\b|(?<!parking )\bstructure\s+plan\b"),
+    ("ignore", r"רשימת|טבלת|area schedule|מקרא|\bפרט(?:י|ים)?\b|\bdetails?\b|\bschedule\b|\blegend\b|general notes|drawing list|\bcover\b|תוכן עניינים"),
     ("ignore", _VIEW + "|" + _LOOK),
     ("section", r"\bחת(?:ך|כים)\b|\bsections?\b|\bschnitt\b|\bcoupe\b"),
     ("elevation", r"\bחזי(?:ת|תות)\b(?!\s+מסחרית)|\belevations?\b|\bfa[cç]ades?\b|\bansicht\b"),
@@ -94,7 +97,10 @@ def floors(s):
             return {"floors": f, "role": "basement" if len(low_one) == len(f) else "ground" if f == [0] else None, "typical": typical or len(f) > 1}
     if re.search(r"קומ(?:ה|ת)\s*(?:ה)?(?:קרקע|כניסה|עמודים|מפולשת|לובי|מסחר|מסחרית)|\bקרקע\b|\bק\.\s*קרקע", t):
         return {"floors": [0], "role": "ground", "typical": False}
-    m = re.search(r"(?:קומת\s+)?(?:ה)?מרת(?:ף|פים)\s*(?:מס['׳.]*\s*)?[:(]?\s*([-–−]?\d{1,2})?|קומת\s+(?:ה)?(?:חניה|חנייה|חניון)\s*([-–−]?\d{1,2})?|\bחניון\s*([-–−]?\d{1,2})", t)
+    m = re.search(r"(?<![\u05d0-\u05ea])(?:ה)?(?:מרת(?:ף|פים)|חניון|חני?יה)\s+(?:ה)?(עליו|תחתו)(?:ן|נה)(?![\u05d0-\u05ea])(?:\s*[-–−]?\s*(\d{1,2})(?!\d))?", t)
+    if m:                                                 # two basements without numbers: the upper one is the first
+        return {"floors": [-int(m.group(2)) if m.group(2) else -1 if m.group(1) == "עליו" else -2], "role": "basement", "typical": False}
+    m = re.search(r"(?:קומת\s+)?(?:ה)?מרת(?:ף|פים)\s*(?:מס['׳.]*\s*)?[:(]?\s*([-–−]?\d{1,2})?|קומת\s+(?:ה)?(?:חניה|חנייה|חניון)\s*([-–−]?\d{1,2})?|\bחניון\s*([-–−]?\d{1,2})|תו?כנית\s+(?:ה)?חניון", t)
     if m:
         n = next((g for g in m.groups() if g), None)
         return {"floors": [-abs(int(re.sub(r"[–−]", "-", n))) if n else -1], "role": "basement", "typical": False}
@@ -110,6 +116,9 @@ def floors(s):
     # ---- English
     if re.search(r"\bground\s*(?:floor|level|storey|story)?\b(?!\s*water)|\bg\.?\s?f\.?\b(?=.*\bplan\b)|\bentrance (?:floor|level)\b|\blobby (?:floor|level|plan)\b|\berdgeschoss\b|\brez-de-chauss", low):
         return {"floors": [0], "role": "ground", "typical": False}
+    m = re.search(r"\b(upper|lower|sub)[\s-]*(?:basement|cellar|parking|garage)\b(?!\s*(?:level|floor)?\s*[-–−]?\d)", low)
+    if m:
+        return {"floors": [-1 if m.group(1) == "upper" else -2], "role": "basement", "typical": False}
     m = re.search(r"\b(?:basement|cellar|parking(?: level)?|garage(?: level)?)\s*(?:level|floor|no\.?|#)?\s*([-–−]?\d{1,2})?\b|\b[bp]\s?-?([1-9])\b(?=.*\b(?:plan|level|floor)\b)", low)
     if m:
         n = m.group(1) or m.group(2)

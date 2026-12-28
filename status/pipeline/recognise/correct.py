@@ -4,6 +4,7 @@ Everything that changes the drawing (walls, doors, stairs …) is put into the d
 areas and fronts follow; `set` changes the finished element.  Coordinates are those of the plan files, "at" takes the nearest element within .5 m."""
 import json
 import math
+import re
 
 import numpy as np
 from shapely.geometry import LineString, Point, Polygon
@@ -13,6 +14,16 @@ from geom import left, polys, rect, unit
 NEAR = .5
 OPS = {"wall": ("a", "b"), "remove": ("what", "at"), "set": ("what", "at", "value"), "door": ("at",), "scale": ("sheet", "per_m"), "shift": (), "accept": (), "windows": ()}
 KINDS = {"wall": "walls", "door": "doors", "room": "rooms", "solid": "solids", "column": "solids", "stairs": "stairs", "stair": "stairs", "elevator": "elevators", "lift": "elevators", "window": "facade", "facade": "facade", "fixture": "fixtures"}
+
+
+def storey(v):
+    """a storey as people write it -> its id: 0, "00", "l0", "ground" -> L00, "1" -> L01, "-1" -> B01; what is no storey stays as it is"""
+    t = str(v).strip()
+    m = re.fullmatch(r"([LB])\s*-?(\d{1,2})|(-?\d{1,2})", t, re.I)
+    if m:
+        n = int(m.group(3)) if m.group(3) else int(m.group(2)) * (-1 if m.group(1).upper() == "B" else 1)
+        return f"L{n:02d}" if n >= 0 else f"B{-n:02d}"
+    return "L00" if re.fullmatch(r"ground(?:\s+floor)?|(?:קומת\s+)?(?:ה)?קרקע", t, re.I) else v
 
 
 def load(path):
@@ -39,12 +50,12 @@ def load(path):
             bad.append(f"item {i + 1}: unknown op {op!r} (known: {', '.join(OPS)})")
         elif miss:
             bad.append(f"item {i + 1} ({op}): {', '.join(miss)} missing")
-        elif op != "scale" and not q.get("level") and not q.get("sheet"):
+        elif op != "scale" and q.get("level") in (None, "") and not q.get("sheet"):
             bad.append(f"item {i + 1} ({op}): level missing")
         elif op in ("remove", "set") and q["what"] not in KINDS:
             bad.append(f"item {i + 1}: unknown what {q['what']!r} (known: {', '.join(KINDS)})")
         else:
-            items.append({**q, "n": i + 1})
+            items.append({**q, "n": i + 1, **({"level": storey(q["level"])} if q.get("level") is not None else {})})
     return items, bad
 
 

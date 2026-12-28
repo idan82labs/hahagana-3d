@@ -196,7 +196,7 @@ def cannot_stand(A, plans, rec, roles, sheets={}):
     def other(lv):
         """a plan of something else, taken for a storey"""
         q = sheets.get(plans[lv]["source"].get("sheet")) or {}
-        return f"; if '{q.get('title') or q['sheet']}' is no plan of this storey: building.json, \"sheets\": " + j([{"file": q.get("file"), "page": q.get("page"), "kind": "ignore"}]) if q.get("sure", 1) < .6 else ""
+        return f"; if '{q.get('title') or q['sheet']}' is no plan of this storey: building.json, \"sheets\": " + j([{"file": q.get("file"), "page": q.get("page"), **({"part": q["part"]} if q.get("part") else {}), "kind": "ignore"}]) if q.get("sure", 1) < .6 else ""
     for low, lv in zip(ids[:-1], ids[1:]):
         D = into_the_air(plans[lv], plans[low]) if lv in up and lv not in ok and order(lv) > first else ()
         for d in D:
