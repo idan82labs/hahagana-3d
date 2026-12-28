@@ -79,9 +79,11 @@ def whole(r, F):
     if len(r.get("poly") or []) < 3: F.append(f"{r['id']}: room without an area left out"); return False
     g = Polygon(r["poly"])
     if g.is_valid and g.area > .05: return True
-    g = max(getattr(g.buffer(0), "geoms", [g.buffer(0)]), key=lambda q: q.area, default=None)
+    all_ = abs(g.area); g = max(getattr(g.buffer(0), "geoms", [g.buffer(0)]), key=lambda q: q.area, default=None)
     if g is None or g.area < .05: F.append(f"{r['id']}: room without an area left out"); return False
-    r["poly"] = [[round(float(x), 4), round(float(y), 4)] for x, y in g.exterior.coords[:-1]]; r["holes"] = [[[round(float(x), 4), round(float(y), 4)] for x, y in h.coords[:-1]] for h in g.interiors]; F.append(f"{r['id']}: outline crossed itself, its largest part taken"); return True
+    r["poly"] = [[round(float(x), 4), round(float(y), 4)] for x, y in g.exterior.coords[:-1]]; r["holes"] = [[[round(float(x), 4), round(float(y), 4)] for x, y in h.coords[:-1]] for h in g.interiors]
+    if all_ - g.area > .02 * all_: F.append(f"{r['id']}: outline crossed itself, its largest part taken")     # an outline that only touches itself (the leaf of an open door) loses nothing
+    return True
 
 
 def attempt(F, what, f, *a):

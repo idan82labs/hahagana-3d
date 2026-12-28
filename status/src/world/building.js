@@ -157,7 +157,7 @@ export async function create(ctx) {
   const late = []; let wide = null;
   async function fittings(f, g = null) { // g: a visit (phones)
     wide ??= new Set(Object.entries(await assets.jsonOpt('data/furniture.json', {}) || {}).filter(([, q]) => q.mount === 'ceiling' && Math.min(q.size?.[0], q.size?.[1]) > WIDE).map(q => q[0]));
-    let j = null, from = f.id; for (const id of new Set([f.id, ...friends(f.plan)])) { j = await assets.jsonOpt(`data/instances/bld_${id}.json`); if (j) { from = id; break; } } if (!j?.items?.length || from !== f.id) miss(`data/instances/bld_${f.id}.json`); if (!j?.items?.length || g && !g.alive) return;
+    let j = null, from = f.id; for (const id of new Set([f.id, ...friends(f.plan)])) { j = await assets.jsonOpt(`data/instances/bld_${id}.json`); if (j) { from = id; break; } } if (!j?.items || from !== f.id) miss(`data/instances/bld_${f.id}.json`) /* an empty list is one: a roof without a terrace */; if (!j?.items?.length || g && !g.alive) return;
     if (f.i !== ROOF || !f.ring) place(f, j.items, from === f.id, null, g); else late.push(work('roof', PRIO.near, () => {}).then(() => sizesOf(j.items.map(i => i.id))).then(sizes => place(f, j.items, true, sizes)));
   }
   function place(f, items, own, sizes = null, g = null) {

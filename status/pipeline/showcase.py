@@ -225,8 +225,8 @@ def after(S, stage, before):
     root = S.ROOT
     if stage == "plan":
         keep = {l["id"] for l in json.loads((root / "data/levels.json").read_text())["levels"]}
-        for f in [*root.glob("data/plan/L*.json"), *root.glob("data/l[ia]*/L*.json"), *root.glob("data/instances/bld_L*.json"), *root.glob("assets/geo/bld_L*.glb"), *root.glob("assets/geo/fitout_L*.glb"), *root.glob("assets/bake/L*.lm"), *root.glob("assets/rooms/L*")]:
-            if (m := re.search(r"L\d+", f.name)) and m[0] not in keep: f.unlink()
+        for f in [f for p in ("data/plan/@.json", "data/l[ia]*/@.json", "data/instances/bld_@.json", "assets/geo/bld_@.glb", "assets/geo/fitout_@.glb", "assets/bake/@.lm", "assets/rooms/@") for f in root.glob(p.replace("@", "[BLM][0-9]*"))]:
+            if (m := re.search(r"[BLM]\d+", f.name)) and m[0] not in keep: f.unlink()
     S.gather(); join(S); emblem(root); new = [n for n, *k in S.library_state() if (n, *k) not in before]
     if new: S.say(stage, f"WARNING: files of the library of status/ have changed meanwhile: {' '.join(new[:4])}{f' and {len(new) - 4} more' if len(new) > 4 else ''}. If this stage did it, it wrote through a link; a building's own things need own files")
 

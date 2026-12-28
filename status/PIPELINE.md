@@ -99,7 +99,7 @@ Read from a picture (`source` raster, or mixed = a page with both): layer `"pict
 ```
 
 ### 3.5 `data/levels.json`
-As today, plus for every level `"role": "ground|office|roof|basement"` and `"facade": "<name>"` (file `assets/geo/bld_facade_<name>.glb`; levels that look the same share one). The viewer decides by `role`, never by the position in the list or by an id. At most 12 levels until table sizes are data (see section 6).
+Ids: `L00` ground floor, `L01` … upwards, the roof is the last one; `B01` (just below the ground floor), `B02` … basements; `M00` a mezzanine above the ground floor. As today, plus for every level `"role": "ground|office|roof|basement"` and `"facade": "<name>"` (file `assets/geo/bld_facade_<name>.glb`; levels that look the same share one). The viewer decides by `role`, never by the position in the list or by an id. At most 12 levels until table sizes are data (see section 6).
 Optional for the interface: `"about_he|en"` (line under the name of a storey), `"note_he|en"` (small print), `"shots": ["lobby"]` (views shown with the storey; else those with this `level`), `"fit": {"name_*", "about_*"}` (what the drawn fit-out of this storey is called), `"bar": [[x0, x1, z?], …]` for the file or a level (silhouette in the strip of storeys along x; else from the outline of the plan).
 Optional: per level `"ceiling"` (free height where it is not that of the file), for the file `facade.parapet_top` (where the walls end that one sees from the street; else roof + 2.6 m). Basements stand before the ground floor, their `ffl` is negative.
 
