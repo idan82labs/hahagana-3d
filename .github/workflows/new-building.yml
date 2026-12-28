@@ -1,5 +1,6 @@
 # A building from its plans, on an empty machine: the drawings of the test building in, a finished showcase out (status/PIPELINE.md). Proves that nothing of it depends on the computer it was written on.
-# Starts only when status/pipeline/plantest/ci.txt changes; one job per line of that file: name | building | options of `showcase.py run`
+# Starts only when status/pipeline/plantest/ci.txt changes; one job per line of that file: name | building | options of `showcase.py run` | drawings
+# With drawings the building is a new one: `showcase.py new` makes its folder from them and nothing else, as for somebody who comes with a plan
 name: A new building from its plans
 on:
   push:
@@ -22,7 +23,7 @@ jobs:
           filter: blob:none
           sparse-checkout: status/pipeline/plantest
       - id: list
-        run: node -e "const L=require('fs').readFileSync('status/pipeline/plantest/ci.txt','utf8').split('\n').filter(l=>l.trim()&&!l.startsWith('#')).map(l=>l.split('|').map(s=>s.trim())).map(([name,building='hadas5',options=''])=>({name,building,options}));console.log('runs='+JSON.stringify(L))" >> "$GITHUB_OUTPUT"
+        run: node -e "const L=require('fs').readFileSync('status/pipeline/plantest/ci.txt','utf8').split('\n').filter(l=>l.trim()&&!l.startsWith('#')).map(l=>l.split('|').map(s=>s.trim())).map(([name,building='hadas5',options='',drawings=''])=>({name,building,options,drawings}));console.log('runs='+JSON.stringify(L))" >> "$GITHUB_OUTPUT"
   showcase:
     needs: plan
     runs-on: ubuntu-latest
@@ -35,15 +36,20 @@ jobs:
     env:
       ID: ${{ matrix.run.building }}
       OPTIONS: ${{ matrix.run.options }}
+      DRAWINGS: ${{ matrix.run.drawings }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
       - name: What the machine lacks
         run: bash status/pipeline/setup.sh
+      - name: A new folder, if the line names drawings
+        if: matrix.run.drawings != ''
+        run: python3 status/pipeline/showcase.py new "$ID" --plans $DRAWINGS --name "My building" --name-he "הבניין שלי" && cat "buildings/$ID/building.json"
       - name: Only what people wrote stays, the drawings, building.json and corrections.json; the exact plans leave the folder until the comparison
         run: |
-          mkdir -p "$RUNNER_TEMP/truth" && if [ -d "buildings/$ID/truth" ]; then mv "buildings/$ID/truth" "$RUNNER_TEMP/truth/"; fi
+          FROM=$ID; case "$DRAWINGS" in buildings/*) FROM=$(echo "$DRAWINGS" | cut -d/ -f2);; esac
+          mkdir -p "$RUNNER_TEMP/truth" && if [ -d "buildings/$FROM/truth" ]; then mv "buildings/$FROM/truth" "$RUNNER_TEMP/truth/"; fi
           ls -la "buildings/$ID" "buildings/$ID/input"
       - name: Drawings in, showcase out
         run: python3 status/pipeline/showcase.py run "$ID" $OPTIONS

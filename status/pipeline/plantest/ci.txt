@@ -1,5 +1,5 @@
-# one job per line: name | building | options of showcase.py run (.github/workflows/new-building.yml starts when this file changes)
-# 28 December 2026, 05:06 UTC: both test buildings with the finished recogniser, from their drawings on empty machines; Ofek 3 also in full quality
-Hadas 5 from its drawings | hadas5 |
-Ofek 3 from its drawings | ofek3 |
-Ofek 3 from its drawings, full quality | ofek3 | --quality full
+# one job per line: name | building | options of showcase.py run | drawings (.github/workflows/new-building.yml starts when this file changes)
+# 28 December 2026, 06:36 UTC: somebody comes with a file and nothing else. No building.json written by hand, no name, no place, no style
+A permit sheet and nothing else (the long house) | sheet-hadas | | buildings/hadas5/input/alternatives/hadas5_permit_sheet.pdf
+A permit sheet and nothing else (the wing at 75 degrees) | sheet-ofek | | buildings/ofek3/input/alternatives/ofek3_permit_sheet.pdf
+A DXF file and nothing else | dxf-hadas | | buildings/hadas5/input/alternatives/hadas5_floors.dxf
