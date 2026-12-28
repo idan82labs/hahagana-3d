@@ -1,3 +1,4 @@
 # one job per line: name | parameters of the page | options of measure.mjs | kind of machine (macos-26 if left out)
-# round 61, 27 December 2026: release 43 as it goes online (as round 60, and full programs are not drawn before the model has been on show for two seconds)
-release 43 as it goes online | less=1&wg=0&size=402x874x3&all=1&early=1 | --mac --calm --spy jpeg.js,whip.js --walk walk_none.json --seconds 660 --limit 660 | macos-15
+# round 62, 28 December 2026: release 44, first try (every pixel of the screen, moving pictures with four samples and relief, the full programs of the opening view behind the loading screen)
+release 44, movements | less=0&wg=0&size=402x874x3&all=1&early=1 | --mac --calm --spy jpeg.js,whip.js --walk walk_none.json --seconds 660 --limit 660 | macos-15
+release 44, single pictures | less=0&wg=0&size=402x874x3&views=dusk,day,storey,office,lobby | --mac --calm --spy jpeg.js,pair.js --walk walk_none.json --seconds 660 --limit 660 | macos-15

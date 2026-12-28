@@ -7,8 +7,8 @@
 //   - the gain for the view through the windows (uPull) is multiplied here and not by two more passes
 //   - direct (render/direct.js): the canvas gets the picture at once and nothing averages it over time, so nothing may depend on chance: sharp edges of leaves and holes become a share of the samples of a pixel (alpha), the sun has one even
 //     filter. The other text stays as it is to the letter: the WebGPU programs of the Macs are found by it
-//   - quick (only with direct, render/quick.js): the same surface while the view moves. The light is the same to the digit, what stands out only when the eye rests is left out: relief, grain, the soft change between the two copies of a repeating ground. One look at
-//     the colour, the mean of the other maps, four taps for the sun, the picture of a room looked up once, windows only from that picture. About a third of the look-ups
+//   - quick (only with direct, render/quick.js): the same surface while the view moves. The light is the same to the digit, what stands out only when the eye rests is left out: grain, the soft change between the two copies of a repeating ground,
+//     relief that is finer than a few pixels. Four taps for the sun, the picture of a room looked up once, windows only from that picture. About half of the look-ups. (Relief came back with release 44: without it stone, wood and carpet turned to plastic at the first touch)
 // Alpha of the picture tells the resolve (lite_taa.glsl.js) what a pixel is: 1 at rest, between 0 and 1 sways or flickers: short memory, -n row n of a moving thing.
 import { COMMON, VERTEX } from './common.glsl.js';
 import { BALCONY } from './balcony.glsl.js';
@@ -277,7 +277,7 @@ void main() {
   vec3 V = uCamPos - lW, Ng = normalize(lN); float dist = length(V); V /= max(dist, 1e-4); gV = V; if (!gl_FrontFacing) Ng = -Ng;
   vec4 m1 = unpack4(lA.x), a0 = unpack4(lA.y), m3 = mt(3), m4 = mt(4), m6 = mt(6); int fl = int(m4.y + .5); vec3 alb = lC, N = Ng; float rough = a0.x, metal = m1.x, coat = m1.y, coatRough = max(m1.z, ROUGH_LEAST), coatF0 = .04, ao = lT.z, micro = 1., cavity = 1., height = .5, own = min(rough, coat > .02 ? m1.z : 1.), trans = a0.w;
 #ifdef FOLIAGE
-  vec4 leaf = texture(uAtlasAlb, lT.xy, uMipBias${quick ? ' - .5' : ''}); { float cut = mt(5).a; ${quick ? 'if (cut > 0.) { if (leaf.a < cut) discard; cover = .9; } } /* tells the way to the canvas: leaves, no edges to smooth (quick.js) */' : direct ? `if (cut > 0.) { cover = clamp((leaf.a - cut) / max(fwidth(leaf.a), 1e-4) + .5, 0., 1.); if (cover < .05) discard; } }` : `if (cut > 0. && (leaf.a - cut) / max(fwidth(leaf.a), 1e-4) + .5 < blueNoise(gl_FragCoord.xy, 2)) discard; }`} // sharpened and dithered edge: keeps the coverage at a distance
+  vec4 leaf = texture(uAtlasAlb, lT.xy, uMipBias); { float cut = mt(5).a; ${direct ? `if (cut > 0.) { cover = clamp((leaf.a - cut) / max(fwidth(leaf.a), 1e-4) + .5, 0., 1.); if (cover < .05) discard; } }` : `if (cut > 0. && (leaf.a - cut) / max(fwidth(leaf.a), 1e-4) + .5 < blueNoise(gl_FragCoord.xy, 2)) discard; }`} // sharpened and dithered edge: keeps the coverage at a distance
   if (textureSize(uAtlasAlb, 0).x < 8) leaf.rgb = mt(5).rgb; alb *= leaf.rgb; { vec3 q = texture(uAtlasArh, lT.xy, uMipBias).rgb; ao *= q.r; rough *= mix(1., 2. * q.g, m3.w); trans *= q.b; }
   if (${quick ? 'false' : 'dist < 45.'}) { vec3 px = dFdx(lW), py = dFdy(lW), r1 = cross(py, Ng), r2 = cross(Ng, px); vec2 ux = dFdx(lT.xy), uy = dFdy(lT.xy); float s = dot(px, r1) < 0. ? -1. : 1.; vec3 T = (r1 * ux.x + r2 * uy.x) * s, B = (r1 * ux.y + r2 * uy.y) * s; float a = dot(T, T), b = dot(B, B); if (a > 1e-24 && b > 1e-24) { vec2 h = slopeOf(texture(uAtlasNrm, lT.xy, uMipBias).xyz) * m3.z; N = normalize(Ng + T * (h.x * inversesqrt(a)) + B * (h.y * inversesqrt(b))); } }
 #else
@@ -290,21 +290,24 @@ void main() {
   if (!model) Ng = N = inWall(Ng);
   #endif
   vec3 coatN = N;
-  ${quick ? `if (m3.x > -.5) { // the colour, and the mean of everything else
-    vec2 ux = dFdx(lT.xy), uy = dFdy(lT.xy), uv = lT.xy * m3.y; float l = m3.x, turn = 1., k_ = m3.y * exp2(uMipBias); vec3 T = vec3(1., 0., 0.); bool tri_ = (fl & F_TRI) != 0;
-    if (tri_) { vec3 p = vLoc; if (an.y > .57) { uv = p.xz; ux = px.xz; uy = py.xz; } else if (an.x > an.z) { uv = p.zy; ux = px.zy; uy = py.zy; T = vec3(0., 0., 1.); } else { uv = p.xy; ux = px.xy; uy = py.xy; } uv *= m3.y; }
-    vec2 dx = ux * k_, dy = uy * k_, uv0 = uv; arrived(l, dx, dy); int code = int(mt(7).y + .5), units = uWear.w > .5 ? code & 32767 : 0; vec4 uh = vec4(.5); vec2 uf = vec2(0.); if (units > 0) { uv = unitUv(uv0, units, uh, uf, turn); dx *= turn; dy *= turn; }
-    if ((fl & F_STOCH) != 0 && mac.g > .5) { bool keep = (fl & F_GRAIN) != 0; uv = (keep ? uv : vec2(uv.y, -uv.x)) + vec2(.37, .71); if (!keep) { dx = vec2(dx.y, -dx.x); dy = vec2(dy.y, -dy.x); } } // the other copy, where the full picture shows it: the veins and clouds of a stone stay where they are
-    vec3 c = textureGrad(uAlbedoArr, vec3(uv, l), dx, dy).rgb, q = textureLod(uArhArr, vec3(.5, .5, l), 12.).rgb;
-    if (units > 0 || (fl & F_FLAT) != 0) { float mean = q.g; q = textureGrad(uArhArr, vec3(uv, l), dx, dy).rgb; if (a0.x < .45 && (fl & F_WET) == 0) q.g = mix(q.g, mean, metal < .5 ? .5 : .7); } // the joints of tiles and slabs, the pits of travertine: without them the floor would flicker with every movement
+  ${quick ? `if (m3.x > -.5) { // colour, relief and gloss like in the full picture, but one copy of a repeating ground instead of a mixture of two, and no grain
+    vec2 ux = dFdx(lT.xy), uy = dFdy(lT.xy), uv = lT.xy * m3.y; float l = m3.x, turn = 1., k_ = m3.y * exp2(uMipBias); vec3 T, B;
+    if ((fl & F_TRI) != 0) { vec3 p = vLoc; if (an.y > .57) { uv = p.xz; ux = px.xz; uy = py.xz; T = vec3(1., 0., 0.); B = vec3(0., 0., 1.); } else if (an.x > an.z) { uv = p.zy; ux = px.zy; uy = py.zy; T = vec3(0., 0., 1.); B = vec3(0., 1., 0.); } else { uv = p.xy; ux = px.xy; uy = py.xy; T = vec3(1., 0., 0.); B = vec3(0., 1., 0.); } uv *= m3.y; T -= Ng * dot(T, Ng); B -= Ng * dot(B, Ng); }
+    else { vec3 r1 = cross(py, Ng), r2 = cross(Ng, px); float s = dot(px, r1) < 0. ? -1. : 1.; T = (r1 * ux.x + r2 * uy.x) * s; B = (r1 * ux.y + r2 * uy.y) * s; float a = dot(T, T), b = dot(B, B); if (a < 1e-24 || b < 1e-24) { mat3 m = basisFromNormal(Ng); T = m[0]; B = m[1]; } else { T *= inversesqrt(a); B *= inversesqrt(b); } }
+    vec2 dx = ux * k_, dy = uy * k_, uv0 = uv, dh = vec2(0.); arrived(l, dx, dy); int code = int(mt(7).y + .5), units = uWear.w > .5 ? code & 32767 : 0; vec4 uh = vec4(.5); vec2 uf = vec2(0.); if (units > 0) { uv = unitUv(uv0, units, uh, uf, turn); dx *= turn; dy *= turn; }
+    bool other = (fl & F_STOCH) != 0 && mac.g > .5, keep = (fl & F_GRAIN) != 0, thin = a0.x < .45 && (fl & F_WET) == 0 || m6.w > .05; if (other) { uv = (keep ? uv : vec2(uv.y, -uv.x)) + vec2(.37, .71); if (!keep) { dx = vec2(dx.y, -dx.x); dy = vec2(dy.y, -dy.x); } } // the other copy, where the full picture shows it: the veins and clouds of a stone stay where they are
+    vec3 c = textureGrad(uAlbedoArr, vec3(uv, l), dx, dy).rgb, q = textureGrad(uArhArr, vec3(uv, l), dx, dy).rgb;
+    if (max(dot(dx, dx), dot(dy, dy)) < .0025) { dh = slopeOf(textureGrad(uNormalArr, vec3(uv, l), dx, dy).xyz); if (other && !keep) dh = vec2(-dh.y, dh.x); } // a tile narrower than 20 pixels has no relief left
+    if (thin) { q.g = mix(q.g, textureLod(uArhArr, vec3(.5, .5, l), 12.).g, metal < .5 ? .5 : .7); if (m6.w > .05) dh *= .3; }
   #ifdef CUTOUT
-    { float cut = mt(5).a; if (cut > 0.) { float open = meshOpen(dx, dy), a = min(c.r / (2. * cut), 1.), k = clamp((a - .5) / max(fwidth(a), 1e-4) + .5, 0., 1.); ivec2 at = ivec2(gl_FragCoord.xy) & 1; if (mix(.68, k, open) < (at.x == at.y ? .125 + .25 * float(at.x) : .625 + .25 * float(at.x))) discard; c *= mix(1.43, 1., open); } }
+    { float cut = mt(5).a; if (cut > 0.) { float open = meshOpen(dx, dy), a = min(c.r / (2. * cut), 1.), k = clamp((a - .5) / max(fwidth(a), 1e-4) + .5, 0., 1.); cover = mix(.68, k, open); if (cover < .05) discard; c *= mix(1.43, 1., open); } }
   #endif
     if ((fl & F_FLAT) != 0) { bool filled = (code & 32767) > 0 && (fl & F_GRAIN) == 0; float d = q.g - .5; q.r = 1. - clamp((d - .04) * 1.7, 0., filled ? .1 : .75); q.b = clamp(.5 - d * (filled ? .2 : 1.), 0., 1.); }
-    alb *= c; if (units > 0) { int mode = units >> 12; float k = 1. - smoothstep(.2, .7, max(max(abs(dx.x), abs(dy.x)) * float(units & 63), max(abs(dx.y), abs(dy.y)) * float((units >> 6) & 63)) / exp2(uMipBias)); if (mode == 2) k *= .6; alb *= 1. + (uh.w - .5) * .07 * k; rough *= 1. + (uh.z - .5) * .12 * k;
-      if (mode == 3) { vec3 B = vec3(0., 0., 1.); if (!tri_) { vec3 r1 = cross(py, Ng), r2 = cross(Ng, px); float s = dot(px, r1) < 0. ? -1. : 1.; T = normalize(r1 * ux.x + r2 * uy.x) * s; B = normalize(r1 * ux.y + r2 * uy.y) * s; } vec2 r = floor(uv0 * 2.); alb *= 1. + .05 * k * turn * dot(mod(r.x + r.y, 2.) < .5 ? T : B, V); } } // carpet tiles, laid in two directions
-    micro = mix(1., q.r, .9); height = q.b; rough *= mix(1., 2. * q.g, m3.w); cavity *= mix(1., clamp(.62 + q.b * .76, 0., 1.), m6.x);
-    if (m6.w > .05 && metal > .5) { if (!tri_) { vec3 r1 = cross(py, Ng), r2 = cross(Ng, px); T = r1 * ux.x + r2 * uy.x; } T -= Ng * dot(T, Ng); if (dot(T, T) > 1e-24) { vec3 b = normalize(cross(N, T)); N = normalize(mix(N, normalize(cross(cross(V, b), b) * -1.), m6.w * .45)); } rough = min(rough * (1. + .25 * m6.w), 1.); }
+    dh *= m3.z * turn; alb *= c;
+    if (units > 0) { int mode = units >> 12; float k = 1. - smoothstep(.2, .7, max(max(abs(dx.x), abs(dy.x)) * float(units & 63), max(abs(dx.y), abs(dy.y)) * float((units >> 6) & 63)) / exp2(uMipBias)); if (mode == 2) k *= .6; alb *= 1. + (uh.w - .5) * .07 * k; rough *= 1. + (uh.z - .5) * .12 * k;
+      if (mode == 3) { vec2 r = floor(uv0 * 2.); alb *= 1. + .05 * k * turn * dot(mod(r.x + r.y, 2.) < .5 ? T : B, V); } else if (mode != 2) { vec2 tilt = ((uh.xw - .5) * .006 + uf * .004) * k; dh += tilt; coatN = normalize(Ng + T * tilt.x + B * tilt.y); } } // carpet tiles, laid in two directions; stone tiles sit a little askew
+    micro = mix(1., q.r, .9); height = q.b; rough *= mix(1., 2. * q.g, m3.w); cavity *= mix(1., clamp(.62 + q.b * .76, 0., 1.), m6.x); N = normalize(Ng + T * dh.x + B * dh.y);
+    if (m6.w > .05 && metal > .5) { vec3 b = normalize(cross(N, T)); N = normalize(mix(N, normalize(cross(cross(V, b), b) * -1.), m6.w * .45)); rough = min(rough * (1. + .25 * m6.w), 1.); }
   }
 #if 0
   ` : ''}if (m3.x > -.5) {

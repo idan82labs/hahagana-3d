@@ -26,7 +26,8 @@ if (lean) {
   for (const n of ['high', 'ultra']) delete TIERS[n]; Object.assign(TIERS.low, LEAN, { px: 1.3, start: .75, css: .6, shadow: 1024, cascades: 2, texSize: 512, lmHi: 512 });
   Object.assign(TIERS.medium, LEAN, { px: 2.6, start: 1.2, css: 1.2, shadow: 1536, cascades: 4, gtao: .5, texSize: 1024, lmHi: 1024, foliage: .75, far: .75, lod: 1.4 });
   if (lite) { Object.assign(TIERS.low, { start: 1.3, css: 1 }); Object.assign(TIERS.medium, { start: 2.6, css: 1.5, gtao: 0 }); SNUG.start = 1.9; LIGHTEST.start = .8; } // the short renderer: every pixel of the screen from the start, and no pass for the occlusion
-  if (direct) { for (const t of [TIERS.low, TIERS.medium]) Object.assign(t, { taa: false, bloom: false }); SNUG.px = SNUG.start = 1.6; } // four samples per pixel take 36 bytes: 1.6 megapixels need as much memory as 1.9 with the pictures in between
+  // Every pixel of the screen of an iPhone Pro (1206 x 2142 below the bars of Safari). Both pictures of quick.js together take 56 bytes per pixel, 145 MB there. SNUG is what release 43 gave to every phone: half of the pixels, and it held on a real iPhone 17 Pro
+  if (direct) { for (const t of [TIERS.low, TIERS.medium]) Object.assign(t, { taa: false, bloom: false }); TIERS.medium.px = TIERS.medium.start = 3.2; SNUG.px = SNUG.start = 1.6; }
   if (desk) { Object.assign(TIERS.low, { px: 9, start: 2.2 }); Object.assign(TIERS.medium, { px: 9, start: 5 }); Object.assign(SNUG, { px: 4, start: 3 }); LIGHTEST.px = 2; } // the real pixels of the screen, up to 4K; how many of them a weak card gets: ladder.js
 }
 /** this visit has to do with less memory, because one before was broken off: SNUG and coarse models, everything else stays. Settled before the first module is loaded, so it counts as a constant in there, like the next one */ export let snug = false;

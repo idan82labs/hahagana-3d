@@ -13,7 +13,7 @@ const run = (G, show, n, js = 1) => { let s = G.scale, slow = 0, t = 0; const at
 { const G = createGovernor(); G.begin('out'); const f = s => 2 + 60 * s * s, r = run(G, phone(f), 60), q = run(G, phone(f), 600); ok(r.slow < 12 && q.fps > 29, `a slow one has ${r.slow} pictures slower than 30 a second until it knows, then ${q.fps.toFixed(1)} at ${q.s}`); }
 { const G = createGovernor(); G.begin('in'); const r = run(G, phone(() => 5, { cap: 2 }), 200); ok(G.half && r.s >= .72, `low power mode (30 pictures whatever they cost) is recognised, the pixels come back: ${r.s}`); const q = run(G, phone(() => 5), 60); ok(!G.half && q.fps > 58, 'and its end as well'); }
 { const G = createGovernor(); G.begin('in'); const s0 = G.scale; for (let i = 0; i < 60; i++) G.take(33.3, 30); ok(G.scale === s0, 'our own code is slow: the pixels stay'); for (let i = 0; i < 30; i++) G.take(i % 7 ? 16.7 : 60, 1); ok(G.scale >= s0, 'single long pictures do not count'); }
-{ const G = createGovernor(); G.begin('in'); run(G, phone(s => 2 + 50 * s * s), 100); const s = G.scale; G.begin('out'); ok(G.scale === STEPS[0] && s < .72, 'every kind of place has its own'); G.begin('in'); ok(G.scale === s, 'and keeps it'); }
+{ const G = createGovernor(); G.begin('in'); run(G, phone(s => 2 + 50 * s * s), 100); const s = G.scale; G.begin('out'); ok(G.scale === STEPS[3] && s < .6, 'every kind of place has its own'); G.begin('in'); ok(G.scale === s, 'and keeps it'); }
 
 { const G = createGovernor(); G.begin('in'); for (let i = 0; i < 40; i++) G.take(40, 1, true); const s = G.scale; run(G, phone(s => 1 + 6 * s * s), 200); ok(s === STEPS.at(-1) && G.scale === STEPS[0], 'while something arrives there may be fewer pixels, afterwards they come back at once'); }
 

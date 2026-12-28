@@ -1,23 +1,26 @@
 // Phones (direct): two pictures of one view.
 // full   while the view rests, and while it moves slowly as long as the phone keeps up (createPatience): every pixel of the canvas, four samples per pixel, the complete shaders
-// quick  while it moves fast: the short text of the surface shader (glsl/lite.glsl.js), one sample per pixel with the edges smoothed afterwards, and as many pixels as the phone manages from one refresh of the screen to the next (createGovernor)
+// quick  while it moves fast: the short text of the surface shader (glsl/lite.glsl.js), and as many pixels as the phone manages from one refresh of the screen to the next (createGovernor). They have four samples, too: a rail or a window bar that is thinner than such a pixel
+//        falls into dashes without them, and at the same cost fewer pixels with four samples look better than twice as many with one (compared for release 44)
 // Every thing begins with its short program. That is made in a fraction of the time, so the model shows early, a storey that is opened fills up early, and nothing larger is ever made while the view moves. As long as something in the view has no full program yet, a view at rest is drawn
-//        with the short ones, too, with every pixel of the canvas. Behind such pictures the full programs are made, one after the other, large things first, and each is drawn once into the corner of a single pixel: the first draw makes its code for the chip (Metal), once for every number
-//        of samples, and that would be a jolt in the middle of a movement. When nothing in the view is without one any more, the full picture takes over
+//        with the short ones, too, with every pixel of the canvas. Behind such pictures the full programs are made, one after the other, large things first, and each is drawn once into the corner of a single pixel: the first draw makes its code for the chip (Metal), and that would be a
+//        jolt in the middle of a movement. When nothing in the view is without one any more, the full picture takes over
 // When the view comes to rest, the full picture comes back at once and is faded in over the last quick one; where full pictures are slow, the short programs draw every pixel for a quarter of a second first. After a flick it glides on for a second; as soon as that is slow enough for the eye to follow, the full picture is back, too, without fading.
-// All of them are drawn into memory of their own; one small pass brings them to the canvas, which has neither samples nor depth itself. So both together need what the canvas alone needed before, plus about 15 MB.
+// All of them are drawn into memory of their own; one small pass brings them to the canvas, which has neither samples nor depth itself. So both together need little more than the canvas alone needed before.
+// The canvas has every pixel of the screen (since release 44; before it had half of them, and the browser enlarged it). A quick picture with fewer of them is enlarged here, with a curve that keeps its lines sharp.
 import * as THREE from 'three';
 import { G } from './globals.js';
 
-/** share of the width of the canvas that is drawn in motion. Never all of it: a phone lowers the clock of its graphics chip when it gets warm, down to a third, and nothing tells a page about it before the pictures come late */
-export const STEPS = [.85, .72, .6, .5];
-const SLOW = 20 /* ms per picture from which on there are too many pixels: 60 a second are wanted, 30 are the least */, VERY = 30, FINE = 17.9 /* … up to which there may be more of them */, GOOD = 40 /* pictures in a row that have to be fine before */, SHUT = 1e4 /* ms of movement for which a step that failed stays closed, twice as long every time */;
+/** Share of the width of the screen that is drawn in motion, up to every pixel. It begins with .6 or .5: a phone lowers the clock of its graphics chip when it gets warm, down to a third, and nothing tells a page about it before the pictures come late.
+ *  A cool one is at the top after a second and a half of movement. (.6, .5, .42 and .36 are the .85, .72, .6 and .5 of the canvas of release 43.) */
+export const STEPS = [1, .85, .72, .6, .5, .42, .36];
+const SLOW = 20 /* ms per picture from which on there are too many pixels: 60 a second are wanted, 30 are the least */, VERY = 30, FINE = 17.9 /* … up to which there may be more of them */, GOOD = 24 /* pictures in a row that have to be fine before */, SHUT = 1e4 /* ms of movement for which a step that failed stays closed, twice as long every time */;
 
 /** ms per picture without the two longest of them: a file, the garbage collector or another window make single long ones, the pixels make all of them longer */
 const usual = win => { const s = [...win].sort((a, b) => a - b).slice(0, -2); return s.reduce((a, b) => a + b, 0) / s.length; };
 
 /** How many pixels a moving picture gets. One memory per kind of place: a lobby costs more than the house from outside. first: where it begins there */
-export function createGovernor({ first = { in: 1, out: 0, floor: 1 }, steps = STEPS } = {}) {
+export function createGovernor({ first = { in: 4, out: 3, floor: 4 }, steps = STEPS } = {}) {
   const at = { ...first }, shut = {}; let place = 'out', win = [], skip = 2, good = 0, even = 0, half = false /* only every other refresh gets a picture, whatever it costs: low power mode */, clock = 0;
   const turn = () => { win = []; skip = 2; good = 0; }, open = i => !(shut[place + i]?.until > clock), fail = i => { const s = shut[place + i] ||= { n: 0, until: 0 }; s.until = clock + SHUT * 2 ** Math.min(5, s.n++); };
   const g = {
@@ -55,7 +58,7 @@ export function createPatience({ clock = () => performance.now(), most = 19.5, s
 export function createMotion({ clock = () => performance.now(), begins = .024, ends = .0065, sudden = .3, eases = .045, calm = 80 } = {}) {
   const pose = new Float64Array(10); let t0 = -1e9, last = 0 /* when it moved last at all */, slow = 0 /* since when it has been slow */, soft = 0 /* … and since when it only glides on after a sudden movement */, dragged = -1e9, late = 0, heavy = false, ride = false /* a flight is under way */, known = false, sum = 0, n = 0;
   const m = {
-    /** it moves */ fast: false, /** … and was fast at some time since it began, or the hour is dragged and that is slow */ sudden: false, /** it was sudden, and only glides on slowly: about a pixel per picture, the eye can follow that */ eased: false, /** ms since the picture last moved */ rest: 1e9, /** heights per second */ speed: 0, /** ms between the last two pictures */ dt: 0, /** pictures a second in the last movements, 0 = there was none yet */ fps: 0, /** how much may be left out of the picture: 0 nothing, 1 it moves fast, 2 … and the phone does not keep up */ thrift: 0,
+    /** it moves */ fast: false, /** … and was fast at some time since it began, or the hour is dragged and that is slow */ sudden: false, /** it was sudden, and only glides on slowly: about a pixel per picture, the eye can follow that */ eased: false, /** ms since the picture last moved */ rest: 1e9, /** heights per second */ speed: 0, /** ms between the last two pictures */ dt: 0, /** pictures a second in the last movements, 0 = there was none yet */ fps: 0, /** how much may be left out of the models: 0 nothing, 1 it moves fast, 2 … and the phone has little to spare, 3 … and does not keep up */ thrift: 0,
     /** the hour is being moved */ drag() { dragged = clock(); }, get dragging() { return clock() - dragged < 200; },
     /** a flight begins: quick pictures from the first one on, also while it is still slow or slow again in between. false: it only glides to its end, or it is over */ ride(on) { ride = on; },
     /** once per picture, before it is drawn. far: metres to what is looked at */
@@ -71,23 +74,23 @@ export function createMotion({ clock = () => performance.now(), begins = .024, e
 }
 
 const FADE = 140 /* ms */, LINGER = 250 /* ms of rest before the full picture comes back on a phone that is slow with it. A finger that flicks again and again comes back earlier than that, and the first picture of its movement would have to wait until the full ones before it are drawn */;
-/** FXAA (Timothy Lottes, NVIDIA, 2009) at the places of a smaller picture that is enlarged at the same time */
-const FINAL = /* glsl */`uniform sampler2D uFull, uQuick; uniform vec4 uPart; uniform float uMix; uniform bool uEdges; in vec2 vUv; layout(location=0) out vec4 o;
-vec2 px; vec4 Q(vec2 p) { return textureLod(uQuick, clamp(p, px * .5, uPart.xy - px * .5), 0.); } vec3 T(vec2 p) { return Q(p).rgb; } float L(vec3 c) { return dot(c, vec3(.299, .587, .114)); }
-vec3 quick() {
-  px = uPart.zw; vec2 p = vUv * uPart.xy; vec4 m4 = Q(p); vec3 m = m4.rgb; if (!uEdges) return m; vec4 a4 = Q(p - px), b4 = Q(p + vec2(px.x, -px.y)), c4 = Q(p + vec2(-px.x, px.y)), d4 = Q(p + px);
-  if (min(m4.a, min(min(a4.a, b4.a), min(c4.a, d4.a))) < .95) return m; // leaves are edges in all directions: smoothing makes thick lumps of them
-  float M = L(m), a = L(a4.rgb), b = L(b4.rgb), c = L(c4.rgb), d = L(d4.rgb), lo = min(M, min(min(a, b), min(c, d))), hi = max(M, max(max(a, b), max(c, d)));
-  if (hi - lo < max(.04, hi * .1)) return m; vec2 w = vec2(c + d - a - b, a + c - b - d); w = clamp(w / (min(abs(w.x), abs(w.y)) + max((a + b + c + d) * .03125, .0078125)), -8., 8.) * px;
-  vec3 A = .5 * (T(p - w / 6.) + T(p + w / 6.)), B = A * .5 + .25 * (T(p - w * .5) + T(p + w * .5)); float l = L(B); return l < lo || l > hi ? A : B;
+/** Brings a picture to the canvas. uPart: share of the quick picture's texture that is in use, size of one texel. uLess: it has fewer pixels than the canvas */
+const FINAL = /* glsl */`uniform sampler2D uFull, uQuick; uniform vec4 uPart; uniform float uMix; uniform bool uLess; in vec2 vUv; layout(location=0) out vec4 o;
+vec2 px; vec3 T(vec2 p) { return textureLod(uQuick, clamp(p, px * .5, uPart.xy - px * .5), 0.).rgb; }
+/** Enlarged with a cubic curve (Keys, 1981) that is a little steeper than usual, -.7 instead of -.5: that brings back what fewer pixels have blurred. Five filtered taps stand for its sixteen (Jimenez, 2016). Beside a hard edge such a curve
+ *  goes too far and leaves a pale line: at most a tenth of the way is allowed */
+vec3 enlarged(vec2 p) {
+  const float S = -.7; vec2 c = floor(p / px - .5) + .5, f = p / px - c, g = 1. - f, w0 = S * f * g * g, w3 = S * g * f * f, w1 = 1. + f * f * ((S + 2.) * f - S - 3.), w2 = 1. + g * g * ((S + 2.) * g - S - 3.), w = w1 + w2, m = (c + w2 / w) * px, a = (c - 1.) * px, b = (c + 2.) * px;
+  vec3 M = T(m), N = T(vec2(m.x, a.y)), E = T(vec2(b.x, m.y)), U = T(vec2(m.x, b.y)), W = T(vec2(a.x, m.y)), lo = min(M, min(min(N, E), min(U, W))), hi = max(M, max(max(N, E), max(U, W))), room = (hi - lo) * .1; float kM = w.x * w.y, kN = w.x * w0.y, kE = w3.x * w.y, kU = w.x * w3.y, kW = w0.x * w.y;
+  return clamp((M * kM + N * kN + E * kE + U * kU + W * kW) / (kM + kN + kE + kU + kW), max(lo - room, vec3(0.)), min(hi + room, vec3(1.)));
 }
-void main() { vec3 c = uMix > 0. ? texelFetch(uFull, ivec2(gl_FragCoord.xy), 0).rgb : vec3(0.); if (uMix < 1.) c = mix(quick(), c, uMix); o = vec4(c, 1.); }`;
+void main() { vec3 c = uMix > 0. ? texelFetch(uFull, ivec2(gl_FragCoord.xy), 0).rgb : vec3(0.); if (uMix < 1.) { px = uPart.zw; vec2 p = vUv * uPart.xy; c = mix(uLess ? enlarged(p) : T(p), c, uMix); } o = vec4(c, 1.); }`;
 
-/** gfx: of the pipeline; gate: gate.js, it makes the programs; place(): 'in' a room, 'floor' an open storey, 'out'. params: ?quick=0 never; ?quick=scale[,samples[,kind]] always so many pixels and samples, always that kind */
+/** gfx: of the pipeline; gate: gate.js, it makes the programs; place(): 'in' a room, 'floor' an open storey, 'out'. params: ?quick=0 never; ?quick=scale[,kind] always so many pixels, always that kind */
 export function createQuick({ renderer, gl, gfx, ctx, gate, params, place = () => 'out' }) {
-  const state = renderer.state, props = renderer.properties, wish = params?.get('quick')?.split(',') || [], off = !gate || wish[0] === '0' || (ctx.deterministic && !wish.length), T = { /** for measurements: always this kind */ kind: wish[2] || '', /** … this share of the width */ scale: +wish[0] > 0 ? Math.min(1, +wish[0]) : 0, /** … so many samples */ samples: +wish[1] > 1 ? +wish[1] : 1 };
+  const state = renderer.state, props = renderer.properties, wish = params?.get('quick')?.split(',') || [], off = !gate || wish[0] === '0' || (ctx.deterministic && !wish.length), T = { /** for measurements: always this kind */ kind: isNaN(wish[1]) && wish[1] || '', /** … this share of the width */ scale: +wish[0] > 0 ? Math.min(1, +wish[0]) : 0 };
   const motion = createMotion(), governor = createGovernor(), patience = createPatience(), S = { /** what the last picture was */ kind: 'full', /** pictures of each kind */ full: 0, quick: 0, small: 0, /** programs that are ready for quick pictures, things that are not, what kept a picture from being quick */ ready: 0, cold: 0, lacks: {}, /** at the beginning of a visit: things in the view that still wait for their full programs; seconds after the page was opened when the full pictures took over */ left: 0, sharp: 0, w: 0, h: 0 }; ctx.motion = motion; ctx.store?.on?.('time', () => motion.drag());
-  let part = '' /* what a rehearsal asks for */, W = 0, H = 0, w = 0, h = 0, A = null /* four samples, and the picture they become */, B = null /* the quick one */, C = null /* … with samples, for comparisons */, fast = false, kind = 'full', have = false /* a quick picture to fade from */, moving = false, hold = false /* this movement is too much for full pictures */, back = -1e9 /* when the full one came back */, life = 0;
+  let part = '' /* what a rehearsal asks for */, W = 0, H = 0, w = 0, h = 0, A = null /* four samples, and the full picture they become */, B = null /* the quick picture they become */, fast = false, kind = 'full', have = false /* a quick picture to fade from */, moving = false, hold = false /* this movement is too much for full pictures */, back = -1e9 /* when the full one came back */, life = 0;
   const begins = !off && !wish.length && params?.get('first') !== '0' /* for comparisons: full programs first, and `small` pictures (the full shaders with fewer pixels) until there are short ones */, stays = params?.get('first') === '2' /* for tests: never a full picture */;
   let short = begins /* everything is drawn with the short programs */, idle = false /* … though the view rests, or only glides */, lacking = 1 /* things in the last such picture without a full program */, asking = 0 /* things in the view of a full picture that have no short one: they come with both */, todo = [], again = 0, since = 0 /* the model is on show */, tried = new WeakMap();
 
@@ -101,7 +104,7 @@ export function createQuick({ renderer, gl, gfx, ctx, gate, params, place = () =
   function drop(o) { if (!o) return null; for (const k of ['color', 'depth']) if (o[k]) gl.deleteRenderbuffer(o[k]); for (const f of [o.f, o.to?.f]) if (f) { gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null); state.unbindTexture?.(); gl.deleteFramebuffer(f); } if (o.tex) gl.deleteTexture(o.tex); o.rt?.dispose(); o.to?.rt.dispose(); return null; }
   const largest = () => T.scale || 1, even = x => Math.max(8, Math.round(x / 2) * 2);
   function full() { if (!A) { A = samples(W, H, 4); A.tex = picture(W, H); A.to = frame(A.tex, null, W, H); } return A; }
-  function small() { if (!B) { const a = even(W * largest()), b = even(H * largest()); B = { w: a, h: b, tex: picture(a, b), depth: T.samples > 1 ? null : store(gl.DEPTH_COMPONENT32F, 0, a, b) }; Object.assign(B, frame(B.tex, B.depth, a, b)); if (T.samples > 1) C = samples(a, b, T.samples); have = false; } return B; }
+  function small() { if (!B) { const a = even(W * largest()), b = even(H * largest()); B = { w: a, h: b, tex: picture(a, b) }; Object.assign(B, frame(B.tex, null, a, b)); have = false; } return B; }
   function use(o, a, b, one = false) { const { rt } = o; rt.viewport.set(0, 0, a, b); rt.scissor.set(0, 0, one ? 1 : a, one ? 1 : b); rt.scissorTest = one; renderer.setRenderTarget(rt); }
   /** the samples become a picture. What is not needed afterwards never leaves the chip */
   function settle(from, to, a, b) { gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT]); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, from.f); state.bindFramebuffer(gl.DRAW_FRAMEBUFFER, to.f); gl.blitFramebuffer(0, 0, a, b, 0, 0, a, b, gl.COLOR_BUFFER_BIT, gl.NEAREST); gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0]); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null); }
@@ -140,15 +143,16 @@ export function createQuick({ renderer, gl, gfx, ctx, gate, params, place = () =
   }
   /** it is drawn with its short program now: known from here on */
   function meet(it) { const m = it.mesh, a = m.material; if (it.qA === a && it.qG === m.geometry && it.qL === life) return; const f = gate.form(m.geometry); for (const q of list(a)) if (q.visible) { const t = twin(q), c = code(t, f, m); if (c) done.add(c); learn(t, f); } it.qA = a; it.qG = m.geometry; it.qL = life; S.ready = done.size; }
-  /** the view rests: the full programs of what is in it, then of what has been in it, three kinds at a time; and one first draw per picture */
-  function fill(items, draw) {
+  /** the view rests: the full programs of what is in it, then of what has been in it, three kinds at a time; and one first draw per picture (`most`: behind the loading screen it may be more) */
+  function fill(items, draw, most = 1) {
     if (busy || !through()) return; const t = performance.now(), sort = m => list(m.material).map(q => twin(q).userData.kind || q.id).join();
-    if (!todo.length) { if (t < again && !(short && lacking)) return; again = t + 500; todo = items.filter(it => { const u = it.mesh.userData; return it.vis && !it.top && !u.shadowOnly && !u.unseen && (it.seen || it.qL === life) && !has(it); }).sort((a, b) => near(a) - near(b)); }
-    while (todo.length) { // from the end
+    if (!todo.length) { if (t < again && !(short && lacking)) return; again = t + (most > 1 ? 60 : 500); todo = items.filter(it => { const u = it.mesh.userData; return it.vis && !it.top && !u.shadowOnly && !u.unseen && (it.seen || it.qL === life) && !has(it); }).sort((a, b) => near(a) - near(b)); }
+    const first = most > 1 && todo.length > 0; while (todo.length) { // from the end
       const it = todo[todo.length - 1], m = it.mesh; if (!it.vis || has(it)) { todo.pop(); continue; } tried.set(it, (tried.get(it) || 0) + 1);
       if (gate.free(it) === 0) { const mine = life, kinds = new Set(), go = []; for (let i = todo.length - 1; i >= 0; i--) { const e = todo[i].mesh, k = sort(e); if (!kinds.has(k)) { if (kinds.size > 2) continue; kinds.add(k); } go.push(e); } busy = true; gate.prepare(go).catch(() => {}).then(() => { if (mine === life) busy = false; }); return; }
-      todo.pop(); const a = full(); use(a, a.w, a.h, true); draw(it, m.material); gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT]); use(a, a.w, a.h); gate.passed(it); mark(); return;
+      todo.pop(); const a = full(); use(a, a.w, a.h, true); draw(it, m.material); gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT]); use(a, a.w, a.h); gate.passed(it); if (--most > 0) continue; mark(); return;
     }
+    if (most > 0 && first) mark();
   }
   /** While the view rests: programs, a few at a time, and one first draw per picture into the corner of a single pixel. draw(it, material). hurry: the view moves and something in it keeps the picture from being quick; what has its program already
    *  is worth one longer picture then, a new program is not */
@@ -160,46 +164,47 @@ export function createQuick({ renderer, gl, gfx, ctx, gate, params, place = () =
       const e = queue[queue.length - 1], c = code(e.t, e.f, e.it.mesh), p = program(e.t, e.it.mesh);
       if (!c || !p.isReady()) { const mesh = as(e.it.mesh, e.g, e.t), mine = life; busy = true; gate.prepare([mesh]).catch(() => {}).then(() => { if (mine === life) busy = false; }); return; } // one program at a time: whatever is asked for meanwhile waits behind it in the other process
       queue.pop(); S.cold = queue.length; if (done.has(c)) { learn(e.t, e.f); continue; } if (!e.it.vis || !list(e.it.mesh.material).some(q => twin(q) === e.t)) continue;
-      small(); use(C || B, B.w, B.h, true); draw(e.it, e.t, e.g); use(C || B, B.w, B.h); have = false; done.add(c); learn(e.t, e.f); S.ready = done.size; mark(); return;
+      { const a = full(); use(a, a.w, a.h, true); draw(e.it, e.t, e.g); use(a, a.w, a.h); } done.add(c); learn(e.t, e.f); S.ready = done.size; mark(); return;
     }
   }
 
   // ---------------------------------------------------------------- one picture
-  const pass = gfx.material('to the canvas', FINAL, { uFull: { value: new THREE.ExternalTexture(null) }, uQuick: { value: new THREE.ExternalTexture(null) }, uPart: { value: new THREE.Vector4() }, uMix: { value: 1 }, uEdges: { value: true } }), U = pass.uniforms;
+  const pass = gfx.material('to the canvas', FINAL, { uFull: { value: new THREE.ExternalTexture(null) }, uQuick: { value: new THREE.ExternalTexture(null) }, uPart: { value: new THREE.Vector4() }, uMix: { value: 1 }, uLess: { value: false } }), U = pass.uniforms;
   const self = {
     stats: S, motion, governor, patience, twin, lets, /** something in the view has no full program yet, or the view moves quickly: everything is drawn with the short ones */ get short() { return short; }, /** things that a full picture leaves out because they have no short program */ get asking() { return asking; },
     get place() { return place(); }, /** the picture is drawn with short programs */ get fast() { return fast; }, /** … because it moves quickly: with fewer pixels, too */ get quick() { return fast && !idle; }, get kind() { return kind; }, /** share of the full picture while it comes back */ get mix() { return !have || fast ? 1 : Math.min(1, (performance.now() - back) / FADE); },
-    /** for measurements: { kind: 'full' | 'small' | 'quick' | '' as usual, scale: 0 as usual, samples, thrift: undefined as usual } */ set(o) { Object.assign(T, o); B = drop(B); C = drop(C); have = false; }, /** things have come, gone or changed */ touch() { changed = true; },
+    /** for measurements: { kind: 'full' | 'small' | 'quick' | '' as usual, scale: 0 as usual, thrift: undefined as usual } */ set(o) { Object.assign(T, o); B = drop(B); have = false; U.uQuick.value.sourceTexture = null; }, /** things have come, gone or changed */ touch() { changed = true; },
     /** a picture that nobody sees (core/rehearsal.js): 'full', 'quick' if everything in it has its short program, '' = it is over */ set part(v) { part = v; if (!v) have = false; },
-    resize(a, b) { if (a === W && b === H) return; W = a; H = b; A = drop(A); B = drop(B); C = drop(C); have = false; },
+    /** behind the loading screen, when the short programs are through: the full ones of the view are made and drawn once, several with every picture. True from then on */ early: false, /** a visit that never gets full pictures (tests) */ stays,
+    resize(a, b) { if (a === W && b === H) return; W = a; H = b; A = drop(A); B = drop(B); have = false; U.uQuick.value.sourceTexture = null; },
     /** before the camera is read for a picture: which one, with how many pixels? dt 0: a photo → [width, height] */
     begin(cam, dt, js, far) {
       const last = fast, was = fast && !idle, p = place(), new_ = ctx.assets?.pending > 0 || gate?.stats.waiting > 0 || (sent && performance.now() - sent.t < 250) /* something was drawn for the first time just now */; cam.updateMatrixWorld(); if (dt > 0) motion.look(cam, far);
       if (motion.fast && !moving) patience.begin(); else if (!was && dt > 0 && (moving || motion.rest < 580)) patience.take(p, motion.dt, js, new_, governor.half); moving = motion.fast; // the last picture had all its pixels: of a slow movement, or of the first .6 s of rest, when they still follow each other without a gap (main.js)
       hold = moving && (hold || !patience.has(p)); if (moving && todo.length) { todo.length = 0; again = 0; } // the full programs of what is in the view after this movement come first
       const quick = !off && dt > 0 && (T.kind ? T.kind !== 'full' : part ? part === 'quick' : moving && (motion.sudden || (was && !motion.eased) || hold)); // once it is quick it stays so until the view rests, or, where the phone can do it, glides on slowly after a sudden movement. No going back because some seconds are over: the first full picture is a late one
-      if (begins) { if (quick || (moving && !last && (asking || gate.stats.waiting > 0)) /* something new comes into the view of a slow movement: it shows as soon as its short program is there */) short = true; else if (short && !lacking && !stays && globalThis.__READY && (!last || !(dt > 0) || motion.rest > LINGER || patience.has(p))) { short = false; S.sharp ||= +(performance.now() / 1000).toFixed(1); } asking = 0; }
+      if (begins) { if (quick || (moving && !last && (asking || gate.stats.waiting > 0)) /* something new comes into the view of a slow movement: it shows as soon as its short program is there */) short = true; else if (short && !lacking && !stays && (globalThis.__READY || self.early) && (!last || !(dt > 0) || motion.rest > LINGER || patience.has(p))) { short = false; S.sharp ||= +(performance.now() / 1000).toFixed(1); } asking = 0; }
       fast = quick || (short && !T.kind); idle = fast && !quick;
-      if (quick) { if (!was || p !== governor.place) governor.begin(p); const s = T.scale || (was ? governor.take(motion.dt, js, new_) : governor.scale); w = Math.min(even(W * largest()), even(W * s)); h = Math.min(even(H * largest()), even(H * s)); motion.thrift = T.thrift ?? (governor.step < 2 ? 1 : 2); return [w, h]; }
+      if (quick) { if (!was || p !== governor.place) governor.begin(p); const s = T.scale || (part ? STEPS.at(-1) /* nobody sees it: what counts is that everything was drawn */ : was ? governor.take(motion.dt, js, new_) : governor.scale); w = Math.min(even(W * largest()), even(W * s)); h = Math.min(even(H * largest()), even(H * s)); motion.thrift = T.thrift ?? (s > .7 ? 1 : s > .45 ? 2 : 3); return [w, h]; }
       motion.thrift = 0; w = W; h = H; if (fast) return [w, h]; if (last) { back = performance.now(); patience.begin(); if (motion.speed > .002) have = false; /* no fading while it glides: two pictures of different moments would be a double one */ } if (!(dt > 0)) have = false; return [w, h];
     },
     /** after the camera and before the first draw: the target is bound and empty afterwards. lists: what may be in the view → true: with the short shaders */
     open(lists) {
       kind = fast ? 'quick' : 'full'; if (T.kind) { kind = T.kind; if (fast) small(); } else if (short) { small(); lacking = 0; for (const l of lists) for (const it of l) if (it.seen) { if (it.mesh.userData.fine !== true) meet(it); if (!has(it)) lacking++; } S.left = lacking; } else if (fast) { small(); search: for (const l of lists) for (const it of l) if (it.seen && it.mesh.userData.fine !== true && !knows(it, true)) { kind = 'small'; break search; } }
-      const o = kind === 'quick' ? C || B : full(); G.uCutAt.value = o === B ? .5 : .05; use(o, w, h); renderer.setClearColor(0x000000, 1); renderer.clear(true, true, false); S.kind = kind; S[kind]++; S.w = w; S.h = h; return kind === 'quick';
+      const o = full(), bias = ctx.materials?.uniforms?.uMipBias; if (bias) bias.value = kind === 'full' ? -.4 : -.1 + .35 * Math.log2(w / W); /* textures a little finer than the pixels ask for: nothing flickers in a picture that rests, and the eye follows a slow one */ use(o, w, h); renderer.setClearColor(0x000000, 1); renderer.clear(true, true, false); S.kind = kind; S[kind]++; S.w = w; S.h = h; return kind === 'quick';
     },
     /** everything is drawn: to the canvas with it */
     close() {
-      if (kind === 'full') settle(A, A.to, W, H); else if (kind === 'small') settle(A, B, w, h); else if (C) settle(C, B, w, h); else gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT]); if (fast) have = true; if (part) return;
-      const mix = fast ? 0 : self.mix; if (!fast && mix >= 1) have = false; U.uFull.value.sourceTexture = A?.tex || null; U.uQuick.value.sourceTexture = B?.tex || A?.tex || null; U.uMix.value = mix * mix * (3 - 2 * mix); if (fast) { U.uPart.value.set(w / B.w, h / B.h, 1 / B.w, 1 / B.h); U.uEdges.value = kind === 'quick' && !C; }
+      if (kind === 'full') settle(A, A.to, W, H); else settle(A, B, w, h); if (fast) have = true; if (part) return;
+      const mix = fast ? 0 : self.mix; if (!fast && mix >= 1) have = false; U.uFull.value.sourceTexture = A.tex; U.uMix.value = mix * mix * (3 - 2 * mix); if (fast) { U.uQuick.value.sourceTexture = B.tex; U.uPart.value.set(w / B.w, h / B.h, 1 / B.w, 1 / B.h); U.uLess.value = w < W || h < H; } else U.uQuick.value.sourceTexture ||= A.tex;
       pass.uniformsNeedUpdate = true; gfx.draw(pass, null);
     },
     /** before the picture, may draw one thing for the first time */
     ahead(items, draw) {
       if (!begins) { if (fast) { if (S.kind === 'small' && !T.kind && governor.spent) warm(items, draw, true) /* a first draw takes 60 to 100 ms: only when the pictures are too slow without it */; } else if ((motion.rest > 150 || !globalThis.__READY) && self.mix >= 1) warm(items, draw); return; }
-      if (part || (fast && !idle) || !globalThis.__READY /* behind the loading screen the gate does it */ || motion.rest < 150 || self.mix < 1 /* the fading comes first */) return; warm(items, draw); const t = performance.now(); since ||= t; if (motion.rest > 700 && t - since > 2000 /* each of these first draws takes 0.1 to 0.2 s: later than a finger that flicks again and again comes back, and than the first one after the loading screen */ && !queue.length && !stays) fill(items, draw);
+      if (self.early && !globalThis.__READY) { fill(items, draw, 6); return; } if (part || (fast && !idle) || !globalThis.__READY /* behind the loading screen the gate does it */ || motion.rest < 150 || self.mix < 1 /* the fading comes first */) return; warm(items, draw); const t = performance.now(); since ||= t; if (motion.rest > 700 && t - since > 2000 /* each of these first draws takes 0.1 to 0.2 s: later than a finger that flicks again and again comes back, and than the first one after the loading screen */ && !queue.length && !stays) fill(items, draw);
     },
-    lost() { life++; short = begins; idle = false; lacking = 1; asking = again = 0; todo.length = 0; tried = new WeakMap(); A = B = C = null; have = busy = false; sent = null; known = new WeakMap(); done.clear(); programs.clear(); queue.length = 0; changed = true; S.ready = 0; }, dispose() { self.resize(0, 0); pass.dispose(); },
+    lost() { life++; short = begins; idle = false; lacking = 1; asking = again = 0; todo.length = 0; tried = new WeakMap(); A = B = null; have = busy = false; sent = null; known = new WeakMap(); done.clear(); programs.clear(); queue.length = 0; changed = true; S.ready = 0; }, dispose() { self.resize(0, 0); pass.dispose(); },
   };
   return self;
 }
