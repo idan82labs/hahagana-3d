@@ -16,7 +16,7 @@ import { G } from './globals.js'; import { GLOW, LEAF, createGlare, glow } from 
  *  canvas of release 43.) A phone that is new here begins in the middle and climbs quickly, a step in a fifth of a second; the next visit begins where this one has ended */
 export const STEPS = [1, .85, .72, .6, .5, .42, .36], FIRST = { in: 4, out: 3, floor: 4 };
 /** from this step on the short programs look less often, too: one filtered tap for the shadow of the sun instead of four, no relief, and the mean of gloss and shade instead of their maps (uEase): what release 43 drew all moving pictures with, and .6 is the most pixels that it had */ const EASY = .6, /** up to this one a picture with four samples has buffers of exactly its own size, like all those with one: the chip empties, keeps and reads whole buffers, however small the picture in their corner is. .5 to 2 ms per picture */ OWN = .72;
-const SLOW = 18.4 /* ms per picture from which on there are too many pixels: 60 a second are wanted, and more than three late ones in twelve are seen */, FIRM = 20 /* … for a step that has been fine for a while: a file or a new program makes some pictures late, whatever their size is */, VERY = 30, FINE = 17.7 /* … up to which there may be more of them */, GOOD = 24 /* pictures in a row that have to be fine before */, NEW = 7 /* … as long as nobody knows what this phone can do */, SHUT = 6e3 /* ms of movement for which a step that failed stays closed, twice as long every time */; export const BUSY = { in: 5, out: 4, floor: 4 } /* the last step while files arrive and programs are made: late pictures come from that then, whatever their size is, and the first movements of a visit would be the most blurred ones */;
+const SLOW = 18.4 /* ms per picture from which on there are too many pixels: 60 a second are wanted, and more than three late ones in twelve are seen */, FIRM = 20 /* … for a step that has been fine for a while: a file or a new program makes some pictures late, whatever their size is */, VERY = 30, FINE = 17.7 /* … up to which there may be more of them */, GOOD = 24 /* pictures in a row that have to be fine before */, NEW = 7 /* … as long as nobody knows what this phone can do */, SHUT = 6e3 /* ms of movement for which a step that failed stays closed, twice as long every time */;
 
 /** ms per picture without the two longest of them: a file, the garbage collector or another window make single long ones, the pixels make all of them longer */
 const usual = win => { const s = [...win].sort((a, b) => a - b).slice(0, -2); return s.reduce((a, b) => a + b, 0) / s.length; };
@@ -34,13 +34,13 @@ export function createGovernor({ first = FIRST, steps = STEPS, known = null, sur
     take(dt, js = 0, busy = false) {
       clock += dt; if (skip > 0) { skip--; return g.scale; } if (!(dt < 250) || js > dt * .7) return g.scale; // the page was asleep, or it is not the pixels that it waits for
       if (was && !busy && Math.max(...win) > pace[0]) win = []; /* what was late because of files says nothing about the pixels */ was = busy; even = dt > 31 && dt < 36 ? even + 1 : 0; win.push(dt); if (win.length > 12) win.shift(); if (win.length < 5) return g.scale;
-      const i = at[place], end = busy && !half ? Math.max(i, Math.min(last, BUSY[place])) : last, v = vain[place], m = usual(win), firm = !half && held[place + i], [slow, very, fine] = half ? [37, 48, 34.6] : [Math.max(firm ? pace[0] * FIRM / SLOW : pace[0], v?.until > clock ? v.m * 1.15 : 0), pace[1], pace[2]];
+      const i = at[place], v = vain[place], m = usual(win), firm = !half && held[place + i], [slow, very, fine] = half ? [37, 48, 34.6] : [Math.max(firm ? pace[0] * FIRM / SLOW : pace[0], v?.until > clock ? v.m * 1.15 : 0), pace[1], pace[2]];
       if (half && m < 25) { half = false; down = null; go(i); }
       else if (m > slow && (!firm || win.length > 11 || m > very)) {
-        good = 0; if (i < end) {
+        good = 0; if (i < last) {
           if (!busy) { close(shut, place + i, firm ? SHUT / 4 : SHUT); sure[place] = true; held[place + i] = false; }
           if (from > i && !half) go(from, 5); // it had only just climbed: back to where all was well, and no further. What it has asked too much for is still under way for some pictures
-          else { down ||= { i, m }; go(Math.min(end, i + (m > very ? 2 : 1)), 3); }
+          else { down ||= { i, m }; go(i + (m > very ? 2 : 1), 3); }
         }
         else if (!half && even > 12) { half = true; for (const k in shut) if (k.startsWith(place)) delete shut[k]; go(down ? down.i : last - 1); down = null; }
         else if (down && last - down.i > 1 && win.length > 9) { if (m > down.m * .9 && !busy) { close(vain, place).m = Math.max(m, down.m); delete shut[place + down.i]; go(down.i); } down = null; } // hardly faster than with several times as many pixels: they were not to blame, and come back
