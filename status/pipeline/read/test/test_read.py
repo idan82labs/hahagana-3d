@@ -81,7 +81,7 @@ def test_words():
                  "8\"": (8 / 12, "ft", 0), "A-12": None, "1:100": None}.items():
         g = words.length(s)
         assert g == w or g and w and abs(g[0] - w[0]) < 1e-9 and g[1:] == w[1:], (s, g)
-    for s, w in {"+3.60": 3.6, "±0.00": 0, "FFL +10.70": 10.7, "-2.80": -2.8, "מפלס +4.80": 4.8, "3.60": None, "1:100": None}.items():
+    for s, w in {"+3.60": 3.6, "±0.00": 0, "FFL +10.70": 10.7, "-2.80": -2.8, "מפלס +4.80": 4.8, "3.60": None, "1:100": None, "= +61.80": None, "±0.00 = +61.80": 0}.items():
         assert words.level_mark(s) == w, (s, words.level_mark(s))
     for s in ("תכנית קומה 2", 'קנ"מ 1:100', "מפלס +3.60", "חדר ישיבות (12)"):
         assert words.logical(make.visual(s)) == s, (s, words.logical(make.visual(s)))
@@ -146,6 +146,12 @@ def test_heights():
     M = [{"z": z, "s": f"{z:+.2f}", "at": (10, 100 + 28.35 * z)} for z in (0, 4.8, 8.4, 12)] + [{"z": 100.0, "s": "+100.00", "at": (10, 130)}]
     k, c, on = heights.fit(M)
     assert abs(k - 28.35) < .01 and abs(c - 100) < .1 and on == [0, 1, 2, 3], (k, c, on)
+    # heights above the sea beside those of the house: the roof does not become a tower
+    mark = lambda *Z: [{"z": z, "s": f"{z:+.2f}", "at": (10, 28.35 * z)} for z in Z]
+    plan = lambda i, *Z: {"kind": "plan", "role": "roof" if i == "L02" else "office", "applies_to": [i], "sheet": i, "marks": mark(*Z)}
+    for more in ([{"kind": "section", "sheet": "s", "marks": mark(0, 4.1, 7.5, 9.1, 61.8, 69.3)}], []):
+        q = {v["id"]: v for v in heights.settle([plan("L00", 0), plan("L01", 4.1), plan("L02", 7.5), *more], {}, {})["levels"]}
+        assert [q[i]["z"] for i in ("L00", "L01", "L02")] == [0, 4.1, 7.5] and q["L02"]["h"] == (1.6 if more else None), q
 
 
 # ------------------------------------------------------------------------------------------------ whole files

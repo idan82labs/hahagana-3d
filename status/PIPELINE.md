@@ -54,6 +54,7 @@ buildings/<id>/               one building
             "interior": "white|warm", "roof": {"plant": true, "terrace": false, "pv": true}, "ground": "glazed|solid"},
   "site": {"kind": "plot|osm|none", "street": ["S"], "parking": ["E"], "trees": 14,                          // sides of the PLAN: S = bottom (-y), E = right (+x), N = top (+y), W = left (-x), whatever the compass says
            "streets": {"S": {"en": "…", "he": "…"}}, "corner": "SE", "entrance": [x, y]},                    // optional: names of streets (the main one is taken from "address"); corner of the house that the opening view shows; main door, if the wrong one was taken
+                                                                                                             // "street": null = the side with the main door; "parking": null = beside the house, where its façade shows less, [] = none. The stage `site` asks about both
                                                                                                              // kind "osm": streets, houses, heights, trees around place.lat/lon (= middle of the building) from OpenStreetMap; no network or no place: "plot" and a question
   "assumed": ["levels.L01.h", "place.lat", …] }        // paths of values nobody has confirmed: they become questions in the report
 ```

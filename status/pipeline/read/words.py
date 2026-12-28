@@ -206,6 +206,8 @@ def length(s):
 def level_mark(s):
     """'+3.60', '±0.00', 'FFL +10.70', 'מפלס 3.60+' -> metres above zero, or None. Only what is clearly a level"""
     t = s.replace("−", "-").replace("–", "-").replace(",", ".")
+    if re.match(r"\s*=", t):                              # '= +61.80' below '±0.00': the same floor, counted from the sea
+        return None
     m = re.search(r"([+\-±])\s*(\d{1,3}(?:\.\d{1,3})?)(?![\d.])|(?<![\d.])(\d{1,3}\.\d{1,3})\s*([+\-±])(?!\d)", t)
     word = re.search(r"\b(?:FFL|SSL|FL|EL|LVL|LEVEL|T\.?O\.?[SPW]\.?|B\.?O\.?[SB]\.?)\b|מפלס|רום|גובה", t, re.I)
     if m:

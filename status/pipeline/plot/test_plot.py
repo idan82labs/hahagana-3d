@@ -67,13 +67,22 @@ def guard():
     with tempfile.TemporaryDirectory() as t: r = subprocess.run([sys.executable, "-c", code, str(HERE)], env={**os.environ, "SHOWCASE_ROOT": t}, capture_output=True, text=True); return r.returncode == 0 and not list(Path(t).iterdir())
 
 
+def unsaid(run):
+    """nobody has said where street and parking lot are: they follow the main door"""
+    code = "import sys, json; sys.path.insert(0, %r); from base import House, building; B = building()\nfor site in json.loads(sys.argv[1]): H = House({**B, 'site': site}); print(H.main['side'], *H.street, *H.parking or '-')" % str(HERE)
+    with tempfile.TemporaryDirectory() as t:
+        from sample import sample; root = sample(Path(t) / "box", "box"); back = next(d["c"] for f in json.loads((root / "data/plan/L00.json").read_text())["facade"] for d in f["doors"] if d["kind"] == "single")
+        r = run(root, "-c", code, json.dumps([dict(street=["S"], parking=["E"]), dict(street=None, parking=None), dict(street=None, parking=None, entrance=back), dict(), dict(street=["N", "E"], parking=None), dict(street=["S"], parking=[])]))
+    good = "S S E|S S E|N N E|S S -|S N E W|S S -"; have = "|".join(r.stdout.split("\n")[:-1]); print("  street and parking follow the main door:", "ok" if have == good else f"FAIL {have} instead of {good} {r.stderr[-300:]}"); return have == good
+
+
 def files(root): return {str(f.relative_to(root)): f.read_bytes() for d in ("data/instances", "data/site", "assets/geo", "work/site") for f in sorted((root / d).glob("*")) if f.is_file()}
 
 
 def main():
     a = sys.argv[1:]; run = lambda root, *q: subprocess.run([sys.executable, *map(str, q)], env={**os.environ, "SHOWCASE_ROOT": str(root)}, capture_output=True, text=True)
     if "--here" in a: raise SystemExit(1 if check() else 0)
-    fails = 0 if guard() else 1; print("  writes only into a building's folder:", "ok" if not fails else "FAIL")
+    fails = 0 if guard() else 1; print("  writes only into a building's folder:", "ok" if not fails else "FAIL"); sys.path.insert(0, str(HERE)); fails += not unsaid(run)
     for shape in [q for q in a if q[0] != "-"] or ("box", "ell", "slant", "low", "tower", "map"):
         with tempfile.TemporaryDirectory() as t:
             root = Path(t) / shape; sys.path.insert(0, str(HERE)); from sample import as_map, sample

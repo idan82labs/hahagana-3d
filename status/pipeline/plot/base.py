@@ -70,7 +70,19 @@ class House:
         s.plan = s.plans[s.ground["plan"]]; s.foot = shapely.set_precision(poly(s.plan["outline"]), G); up = [l for l in s.levels if l["ffl"] > s.ground["ffl"] + .1]
         s.over = merge([s.slab(l) for l in up if s.plans[l["plan"]]]); s.all = merge([s.foot, s.over]); s.box = s.all.bounds
         L = read("data/levels.json"); top = s.levels[-1]; s.top = float(L.get("tower_top") or (top["ffl"] + (1.2 if top["role"] == "roof" else top["h"]))); s.first = min((l["ffl"] for l in up), default=s.top) - float(L.get("slab", .35))
-        F = read("data/frames.json", {}); s.bearing = float((F.get("building_frame") or {}).get("x_bearing_deg", (s.B.get("place") or {}).get("bearing", 90.0))); s.doors = s.entrances(); s.main = next((d for d in s.doors if d["main"]), None)
+        F = read("data/frames.json", {}); s.bearing = float((F.get("building_frame") or {}).get("x_bearing_deg", (s.B.get("place") or {}).get("bearing", 90.0))); s.doors = s.entrances(); s.main = next((d for d in s.doors if d["main"]), None); s.sides()
+
+    def said(s, k):
+        """sides of the plan that somebody has written into building.json ("site"), else none"""
+        return [q for q in (s.B.get("site") or {}).get(k) or [] if q in SIDES]
+
+    def sides(s):
+        """street, parking: sides of the plan. Not said: the street runs where the main door is; the cars stand beside the house, where its façade shows less ("parking": null; without the word there is no lot)"""
+        s.show = dict.fromkeys(SIDES, 0.0); s.street = s.said("street") or [s.main["side"] if s.main else "S"]; s.parking = s.said("parking")
+        for l in s.levels:
+            for f in s.plans[l["plan"]].get("facade", []):
+                if l["role"] in ("office", "ground"): a, b = f["a"], f["b"]; s.show[s.side((b[1] - a[1], a[0] - b[0]))] += math.dist(a, b) * dict(curtain=1.0, recessed=.8, punched=.6).get(f.get("kind"), .6)
+        if not s.parking and (s.B.get("site") or {}).get("parking", 0) is None: free = [k for k in SIDES if k not in s.street]; s.parking = sorted([k for k in free if k != OPPOSITE[s.street[0]]] or free, key=lambda k: (round(s.show[k], 1), k))[:1]
 
     def slab(s, l):
         p = s.plans[l["plan"]]; o = (p.get("slab") or {}).get("outer") or p.get("outline") or []; return merge([poly(r) for r in ([o] if o and not isinstance(o[0][0], (list, tuple)) else o)] + ([poly(p["outline"])] if p.get("outline") else []))
@@ -85,7 +97,7 @@ class House:
 
     def entrances(s):
         """doors of the ground floor that lead outside: {c, n (outwards), w, room, main, cafe}; the main one leads to the lobby and lies, if possible, on a street"""
-        P = s.plan; E = LineString(list(s.foot.exterior.coords)); D = [q for f in P.get("facade", []) for q in f.get("doors", [])] + P.get("doors", []); rooms = [(r, poly(r["poly"])) for r in P.get("rooms", []) if r.get("poly") and len(r["poly"]) > 2]; street = (s.B.get("site") or {}).get("street") or ["S"]; out = []
+        P = s.plan; E = LineString(list(s.foot.exterior.coords)); D = [q for f in P.get("facade", []) for q in f.get("doors", [])] + P.get("doors", []); rooms = [(r, poly(r["poly"])) for r in P.get("rooms", []) if r.get("poly") and len(r["poly"]) > 2]; street = s.said("street"); out = []
         for d in D:
             c = d.get("c")
             if not c or d.get("kind") in ("elevator", "wc") or E.distance(Point(c)) > .75 or any(math.dist(c, o["c"]) < .5 for o in out): continue

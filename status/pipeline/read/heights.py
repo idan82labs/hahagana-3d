@@ -7,6 +7,7 @@ import numpy as np
 import titles
 
 SCHEMA = "heights/1"
+TALL = 9.                                                  # metres above the last floor that a roof with its stairs, lifts and machines can reach
 
 
 def fit(marks):
@@ -127,7 +128,6 @@ def settle(sheets, building, drawings):
             if r:
                 m, share, n = r
                 L.setdefault(s["applies_to"][0], []).append({"z": m["z"], "sheet": s["sheet"], "s": m["s"], "at": m["at"], "why": "level written in the plan", "w": .8 * share ** .5})
-    top = max((m["z"] for m in marks), default=None)
     out = []
     for i, c in L.items():
         by = {}
@@ -159,6 +159,8 @@ def settle(sheets, building, drawings):
                     out.append({"id": i, "z": round(a["z"] + d * j / steps, 3), "h": round(d / steps, 3), "sure": .6, "from": [], "why": f"evenly between {a['id']} and {b['id']}"})
             ask.append({"what": f"no level is written for the floors between {a['id']} and {b['id']}", "assumed": f"storeys of {d / steps:.2f} m", "sure": .6})
     out.sort(key=lambda v: v["z"])
+    fronts = {s["sheet"] for s in sheets if s["kind"] in ("section", "elevation")}
+    top = max((m["z"] for m in marks if (m["sheet"] in fronts or not fronts) and (not out or m["z"] <= out[-1]["z"] + TALL)), default=None)      # what stands higher is no part of the house: a height above the sea, a neighbour, a mast
     if out and top is not None and top > out[-1]["z"] + .3:
         out[-1]["h"] = round(top - out[-1]["z"], 3)
         out[-1]["top"] = top

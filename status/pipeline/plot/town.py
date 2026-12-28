@@ -42,7 +42,7 @@ class Street:
 
 class Town:
     def __init__(s, H):
-        s.H, s.B = H, H.B; o = s.B.get("site") or {}; s.kind = o.get("kind", "plot"); s.street = [k for k in o.get("street") or ["S"] if k in SIDES] or ["S"]; s.parking = [k for k in o.get("parking") or [] if k in SIDES]; s.trees = int(o.get("trees", 14)); s.canvas, s.notes, s.asked, s.walls = [], [], [], True
+        s.H, s.B = H, H.B; o = s.B.get("site") or {}; s.kind = o.get("kind", "plot"); s.street, s.parking = list(H.street), list(H.parking); s.trees = int(o.get("trees", 14)); s.canvas, s.notes, s.asked, s.walls = [], [], [], True
         s.beds, s.lawns, s.pits, s.bays, s.houses, s.places, s.seats, s.free, s.drives, s.quiet, s.yards = ([] for _ in range(11)); s.x0, s.y0, s.x1, s.y1 = H.box; s.c = ((s.x0 + s.x1) / 2, (s.y0 + s.y1) / 2)
         s.corner(); s.margins(); s.net(); s.own_plot(); s.lots(); s.neighbours(); s.quarter(); s.markings()
 
@@ -55,10 +55,7 @@ class Town:
     # ------------------------------------------------------------------ which corner is shown
     def corner(s):
         """A = street side with the main door, B = the side next to it that shows more: streets first, then sides without parking, then the longer and more glazed façade"""
-        m = s.H.main; s.A = m["side"] if m and m["side"] in s.street else s.street[0]; show = dict.fromkeys(SIDES, 0.0)
-        for l in s.H.levels:
-            for f in s.H.plans[l["plan"]].get("facade", []):
-                if l["role"] in ("office", "ground"): a, b = f["a"], f["b"]; L = math.dist(a, b); n = (b[1] - a[1], a[0] - b[0]); show[s.H.side(n)] += L * dict(curtain=1.0, recessed=.8, punched=.6).get(f.get("kind"), .6)
+        m = s.H.main; s.A = m["side"] if m and m["side"] in s.street else s.street[0]; show = s.H.show
         nxt = [k for k in SIDES if k not in (s.A, OPPOSITE[s.A])]; glow = lambda k: math.cos(math.radians(s.H.compass(ang((-SIDES[k][0] - SIDES[s.A][0], -SIDES[k][1] - SIDES[s.A][1]))) - 290))      # the sky behind the house is brightest in the west-northwest after sunset
         s.show = {k: round((3 if k in s.street else 0) + (2 if k not in s.parking else 0) + show[k] / (max(show.values()) or 1) + .5 * glow(k), 3) for k in nxt}; s.Bs = max(nxt, key=lambda k: (s.show[k], k)); said = [k for k in str((s.B.get("site") or {}).get("corner") or "").upper() if k in SIDES]
         if len(said) == 2 and OPPOSITE[said[0]] != said[1] and said[0] != said[1]: s.A, s.Bs = said if said[0] in s.street or said[1] not in s.street else said[::-1]

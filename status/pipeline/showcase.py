@@ -59,7 +59,7 @@ def first(a, root):
          "sheets": [], "storeys": {"ground": take("storeys.ground", a.ground_h, 4.8), "office": take("storeys.office", a.office_h, 3.6), "count": a.storeys}, "slab": .35, "ceiling": 2.8,
          "style": {"facade": {"main": take("style.facade.main", a.facade, "curtain"), "cladding": "stone_beige_slabs", "frame": "metal_coated", "module": None, "spandrel": True, "fins": False, "window": {"sill": .9, "head": 2.7}},
                    "interior": "white", "roof": {"plant": True, "terrace": False, "pv": True}, "ground": take("style.ground", None, "glazed")},
-         "site": {"kind": "plot", "street": take("site.street", None, ["S"]), "parking": take("site.parking", None, ["E"]), "trees": 14}}
+         "site": {"kind": "plot", "street": None, "parking": None, "trees": 14}}
     if a.storeys is None: A.append("storeys.count"); del b["storeys"]["count"]
     return {**b, "assumed": A + ["slab", "ceiling"]}
 
