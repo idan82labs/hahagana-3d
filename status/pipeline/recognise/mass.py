@@ -1,4 +1,6 @@
 """mass - what is wall material in a drawing: dark fills and hatches that run in strips, or the space between two parallel wall lines."""
+import math
+
 import numpy as np
 from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import unary_union
@@ -238,6 +240,31 @@ def columns(sheet, rows, M):
                 out.append(p)
     out += [p for p in mixed(sheet, use) if not any(q.intersection(p).area > .5 * p.area for q in out)]
     return out if len(out) < 400 else []
+
+
+def disc(p):
+    """round (or a polygon that stands for it), not the quarter of a disc, which fills its box just as much"""
+    return 4 * math.pi * p.area > .88 * p.length ** 2
+
+
+def sign(p, most=.5):
+    """a filled triangle or a slice of a disc that touches nothing: an arrowhead, a black quarter of a level mark, half of a section mark; no part of a building looks like that"""
+    if p.area > most or p.interiors:
+        return False
+    c = np.asarray(p.simplify(.004).exterior.coords)[:-1, :2]
+    if len(c) == 3:
+        return True
+    if p.area > .9 * p.minimum_rotated_rectangle.area or disc(p):
+        return False
+    v = np.asarray(p.exterior.coords)[:-1, :2]
+    d = np.hypot(*(v[:, None] - v[None]).transpose(2, 0, 1))
+    i, j = np.unravel_index(d.argmax(), d.shape)
+    for q in (*v, (v[i] + v[j]) / 2):                              # the tip of the slice, or the middle of the straight side of a half
+        r = np.hypot(*(v - q).T)
+        rim, tip = r > .97 * r.max(), r < .04 * r.max()
+        if (rim | tip).all() and rim.sum() > 3:
+            return True
+    return False
 
 
 def sides(p):

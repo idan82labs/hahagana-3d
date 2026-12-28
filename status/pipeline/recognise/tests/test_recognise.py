@@ -356,6 +356,19 @@ def test_columns_and_signs():
     assert len(mass.pillars(sh(row, [[0, 0, 1, 0]]), [], pen=.6)) == 6 and not mass.pillars(sh(row, [[0, 0, 1, 0]], (.3,)), [], pen=.6)
 
 
+def test_signs_in_the_ink_of_the_walls(tmp):
+    """level marks of two sizes, arrowheads and half of a section mark in the middle of rooms: no hole in the floor, no column; a slender column stays one"""
+    D = synth.draw(house())
+    ink = next(f["style"] for f in D["fills"])
+    slice_ = lambda x, y, r, a0, a1: [(x, y)] * (a1 - a0 < 180) + [(x + r * np.cos(a), y + r * np.sin(a)) for a in np.radians(np.linspace(a0, a1, 9 if a1 - a0 < 180 else 15))]
+    S = [slice_(x, y, r, a, a + 90) for x, y, r in ((9, 6, .16), (15.5, 2, .3), (4.5, 9.8, .1)) for a in (0, 180)] + [slice_(16, 9, .3, 90, 270), [(4, 2), (4.2, 1.95), (4.2, 2.05)], [(6, 3), (6.4, 2.8), (6.4, 3.2)]]
+    post = [(20, 9), (20.15, 9), (20.15, 9.3), (20, 9.3)]
+    D["fills"] += [dict(rings=[((np.array(q) + D["shift"]) * D["per_m"]).tolist()], style=ink) for q in (*S, post)]
+    P, Q, code, _ = stage(tmp, D)
+    got = sorted([round(float(v), 1) for v in np.mean(o["poly"], 0)] if o.get("poly") else [round(v, 1) for v in o["c"]] for o in P["solids"])
+    assert not [r["id"] for r in P["rooms"] if r.get("holes")] and got == [[18.2, 2.2], [20.1, 9.2]] and code == 0, ([(r["id"], r.get("holes")) for r in P["rooms"] if r.get("holes")], got, Q[:2])
+
+
 def test_panes():
     """three close lines are one thin partition; between the ends of two walls they are a window"""
     import mass

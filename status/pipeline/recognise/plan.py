@@ -496,6 +496,8 @@ class Plan:
             g = max(polys(opened(closed(g, .03), .05)), key=lambda p: p.area)
             r["rooms"], r["whole"] = [q for q in Q if q is not r], Polygon(g.exterior, [h for h in g.interiors if Polygon(h).area > .05])
             r["whole_gross"] = sum(q["gross"] for q in Q)
+        solid = s.G(unary_union([Polygon(rect(w["a"], w["b"], w["t"])) for w in f.walls] + [p for p in (*f.free_columns, *f.rest, *(l["car"] for l in f.lifts)) if p.area > .012]))
+        areas = [(r, s.G(r["poly"])) for r in R]                     # a floor has a hole only where something stands in it or another room lies in it
         for r in sorted(R, key=lambda r: r.get("id", "")):
             if r["kind"] == "lift" or r.get("part_of") is not None:
                 continue
@@ -509,7 +511,7 @@ class Plan:
             g = s.G(r.get("whole", r["poly"]))
             c = ccw(g)
             o = {"id": r["id"], "kind": r["kind"], "name_he": he, "name_en": en, "area_printed": t["area"] if t else None, "poly": c}
-            H = [ccw(Polygon(i)) for i in g.interiors if Polygon(i).area > .01]
+            H = [ccw(q) for q in map(Polygon, g.interiors) if q.area > .01 and solid.intersection(q).area + sum(o.intersection(q).area for x, o in areas if x is not r) > .3 * q.area]
             if H:
                 o["holes"] = H
             o.update(area_poly=round(Polygon(c, H).area, 2), label=s.P(t["at"] if t else r["poly"].representative_point().coords[0]), area_gross=round(r.get("whole_gross", r["gross"]), 1), sure=r["sure"])

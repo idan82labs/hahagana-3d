@@ -91,8 +91,12 @@ def check():
     for h in st:
         x0, y0, x1, y1 = h.bounds; far = {**P, "slab": {**P["slab"], "holes": [[[x0 - .08, y0], [x1, y0], [x1, y1], [x0 - .08, y1]]]}}
         for q, name in ((P, "by rule"), (far, "8 cm under a wall")): lies = lid(q, h); ok(not lies, f"roof, opening {name}: something lies above the stairs:", lies)
+    # ---- inside the stair houses: a lamp above the last landing, and no plaster above their own ceiling (one strip of the light map for both sides of the roof would let the daylight in)
+    import facade; R = roof.Roof(); R.inside(); dark = [r["id"] for h in R.H for r in h["rooms"] if r["kind"] == "stairs" and any(Polygon(r["poly"]).distance(Point(d["c"])) < .5 for d in P["doors"]) and not any(Polygon(r["poly"]).contains(Point(i["c"][:2])) for i in R.lamps)]
+    ok(R.H and not dark, "roof: stair houses without a lamp:", dark); low = min(h["h"] for h in R.H); top = max(q[:, 2].max() for p in facade.heads("roof", facade.Look())[1].parts.items() if "proxy" not in p[0] for k, b in p[1].b.items() if "plaster_white" in str(k) for q in b["p"]); ok(top < low - .25, "roof: plaster above the ceiling of the stair houses, up to", top)
+    two = unary_union([Polygon([(0, 0), (4, 0), (4, 4), (0, 4)]), Polygon([(5, 0), (7, 0), (7, 2), (5, 2)])]); ok(abs(Polygon(rooftop.ring(two)).area - 16) < 1e-9, "roof: a house with a narrow neck, whose inner line falls apart")
     # ---- a wall on the roof that closes no room (a drawing not read to the end) stands there as a plain block
-    import facade, rooftop; keep = rooftop.roof; P, l, rest = keep(); free = Polygon(P["outline"]).buffer(-1.5).difference(unary_union([h["poly"].buffer(1) for h in rooftop.houses(P, 2.9)])); x, y = free.representative_point().coords[0]
+    keep = rooftop.roof; P, l, rest = keep(); free = Polygon(P["outline"]).buffer(-1.5).difference(unary_union([h["poly"].buffer(1) for h in rooftop.houses(P, 2.9)])); x, y = free.representative_point().coords[0]
     rooftop.roof = lambda: ({**P, "walls": [*P["walls"], dict(id="alone", kind="ext_solid", a=[x - 3, y], b=[x + 3, y], t=.2, h=2.7)]}, l, rest); K = facade.heads("roof", facade.Look())[1]; rooftop.roof = keep
     V = np.concatenate([q for p in K.parts.values() for b in p.b.values() for q in b["p"]]); V = V[(abs(V[:, 0] - x) < 3.01) & (abs(V[:, 1] - y) < .11)]; ok(len(V) and abs(np.ptp(V[:, 0]) - 6) < .02 and abs(V[:, 2].max() - 2.7) < .02, "a wall that stands alone on the roof is not built")
     for q in ("lobby_desk", "lobby_desk_dark", "laptop"): ok(not (root / f"assets/furniture/{q}.glb").is_symlink(), q, "still carries the mark of STATUS")

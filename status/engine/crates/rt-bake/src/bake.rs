@@ -1296,9 +1296,13 @@ pub fn volume(a: &Atlas, st: &Stage, sun: &Map, cache: &Map, outside: &Outside, 
         // a second try a little to the side: the first may meet a lamp or a pipe
         [Vec3::ZERO, vec3(0.17, 0.0, 0.11)].iter().any(|o| { let q = |d: Vec3| { let h = s.closest(&Ray::new(p + *o, d)); h.is_hit() && h.t < 6.5 && s.lightmap_uv(h.inst, h.prim, s.surface(&h).bary).is_some() }; within(&wells, p) || own(Vec3::NEG_Y) && q(Vec3::Y) }) && around.iter().filter(|d| solid(d.normalize())).count() < 2 && !box_like(p)
     };
+    // On a roof the places under the open sky count too: what stands on its terrace takes the light of the lamps from here, and as the mean of the neighbours it
+    // would be that of the stair houses
+    let roof = house().role(&a.level) == "roof";
+    let open = |p: Vec3| roof && !s.closest(&Ray::new(p, Vec3::Y)).is_hit() && { let h = s.closest(&Ray::new(p, Vec3::NEG_Y)); h.is_hit() && h.t < 6.5 };
     let probes: Vec<Option<Vec<f32>>> = par::map(n, |i| {
         let p = at(i);
-        if !inside(p) {
+        if !inside(p) && !open(p) {
             return None;
         }
         if let Some((whole, places)) = &part {
@@ -1311,7 +1315,7 @@ pub fn volume(a: &Atlas, st: &Stage, sun: &Map, cache: &Map, outside: &Outside, 
         Some((0..CHANNELS).filter(|&c| c != AO).flat_map(|c| { let (sum, ax) = ((0..6).map(|k| e[k][c]).sum::<f32>() / 6.0, |k: usize| 0.5 * (e[2 * k][c] - e[2 * k + 1][c])); [sum, ax(0), -ax(2), ax(1)] }).collect())
     });
     let known = probes.iter().filter(|p| p.is_some()).count();
-    eprintln!("  {known} of {n} probes are inside");
+    eprintln!("  {known} of {n} probes are inside{}", if roof { " or under the open sky" } else { "" });
     if known == 0 {
         return Err("no probe inside the storey".into());
     }

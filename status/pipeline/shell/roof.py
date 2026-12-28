@@ -148,6 +148,11 @@ class Roof:
             P["slab"] = {"outer": h["outline"], "holes": [q for q in s.P["slab"].get("holes") or [] if mine(q)]}; ip.pt.load_level = lambda id, P=P: P
             try: L, B, F = interior.build(s.id)
             finally: ip.pt.load_level = old
+            hole = unary_union([Polygon(q) for q in P["slab"]["holes"]])
+            for r in h["rooms"]:                                  # a batten above the last landing: its stairs belong to the storey below, which lights only its own ceilings
+                if r["kind"] != "stairs" or not any(poly(r).distance(Point(d["c"])) < .5 for d in s.P["doors"]): continue
+                q = max(polys(mit(poly(r).difference(hole), -.2)) or [poly(r)], key=lambda q: q.area); x0, y0, x1, y1 = q.bounds; c = q.centroid if q.contains(q.centroid) else q.representative_point()
+                F.lamp("lamp_linear_120", c.coords[0], 0 if x1 - x0 > y1 - y0 else 90, h["h"] - .35, 0, ref=r["id"])
             for d in F.lamps: s.lamps.append(d)
             for i in F.items: s.items.append(i)
             for p in L.problems:

@@ -47,7 +47,8 @@ impl Learn {
         // an error matters in relation to the light of its kind; a kind that hardly contributes to the daylight matters less
         let (day, night) = self.sum.split_at(KINDS - 1);
         let little = 0.1 * day.iter().sum::<f32>();
-        let w: Vec<f32> = day.iter().map(|m| (m + little) / n).chain(night.iter().map(|m| m / n)).map(|m| if m > 0.0 { 1.0 / sq(m) } else { 0.0 }).collect();
+        // next to nothing (a lamp round many corners) counts as nothing: one over its square is no number any more
+        let w: Vec<f32> = day.iter().map(|m| (m + little) / n).chain(night.iter().map(|m| m / n)).map(|m| if m > 1e-12 { 1.0 / sq(m) } else { 0.0 }).collect();
         let raw: Vec<f32> = (0..CELLS).map(|i| if self.count[i] > 0.0 { self.square[i].iter().zip(&w).map(|(q, w)| q * w).sum::<f32>() / self.count[i] } else { -1.0 }).collect();
         // the points of a tile see the same thing in slightly different directions: a cell also counts for its neighbours
         let look: Vec<f32> = (0..CELLS).map(|i| {
@@ -170,6 +171,17 @@ mod tests {
         let ((a, sa), (b, sb)) = (run(false, 16), run(true, 16));
         println!("{want}: evenly {a:.3} noise {sa:.3}, guided {b:.3} noise {sb:.3}");
         assert!((a / want as f64 - 1.0).abs() < 0.02 && (b / want as f64 - 1.0).abs() < 0.01 && sb < 0.45 * sa);
+    }
+    #[test]
+    fn next_to_no_light_is_no_light() {
+        let mut l = Learn::default();
+        for i in 0..512 {
+            let u = Sampler::sequence(1, i, 1).next_2d();
+            let mut e = [0.0; KINDS];
+            (e[2], e[12]) = (light(u), if u.x < 0.1 { 1e-21 } else { 0.0 });
+            l.note(u, 1.0, &e);
+        }
+        assert!(l.guide().unwrap().density.iter().all(|d| d.is_finite() && *d > 0.0));
     }
     #[test]
     fn bytes_return_the_same_guides() {

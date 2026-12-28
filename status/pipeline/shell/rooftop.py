@@ -12,7 +12,7 @@ from plans import pt
 
 mit = lambda g, d: g.buffer(d, join_style=2, mitre_limit=4)
 def polys(g, least=1e-3): return [q for q in (g.geoms if hasattr(g, "geoms") else [g]) if q.geom_type == "Polygon" and q.area > least]
-def ring(g): r = [tuple(map(float, q)) for q in list(g.exterior.coords)[:-1]]; a = sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(r, r[1:] + r[:1])); return r if a > 0 else r[::-1]
+def ring(g): g = max(g.geoms, key=lambda q: q.area) if hasattr(g, "geoms") else g; r = [tuple(map(float, q)) for q in list(g.exterior.coords)[:-1]]; a = sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(r, r[1:] + r[:1])); return r if a > 0 else r[::-1]
 def poly(r): return Polygon(r["poly"], r.get("holes") or []).buffer(0)
 def solid(w): return pt.wall_poly(w)
 

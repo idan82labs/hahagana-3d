@@ -33,7 +33,7 @@ def section(f, D, look):
 
 class Storey:
     def __init__(s, P, h, ceil, name, look, above=None, ground=False, K=None, under=None):
-        s.P, s.h, s.ceil, s.look, s.name, s.ground = P, h, ceil, look, name, ground; s.K = K or Kit(); s.N = {k: f"facade_{name}/{k}" for k in PARTS}
+        s.P, s.h, s.ceil, s.look, s.name, s.ground, s.head = P, h, ceil, look, name, ground, False; s.K = K or Kit(); s.N = {k: f"facade_{name}/{k}" for k in PARTS}
         s.out = ccw(P["outline"]); s.poly = Polygon(s.out).buffer(0); s.inner = Polygon(ccw(P["inner"])).buffer(0); s.ring = LineString([*s.inner.exterior.coords]); s.E = [O(R=Run((a, b), f"e{i}"), i=i, parts=[]) for i, (a, b) in enumerate(zip(s.out, s.out[1:] + s.out[:1])) if math.dist(a, b) > .02]
         s.bal = [r for r in P["rooms"] if r["kind"].startswith("balcony") and not (under and lying(r, under))]; deep = [r for r in s.bal if under and not Polygon(r["poly"]).buffer(-2).is_empty]
         if deep: s.bal = [r for r in s.bal if r not in deep]; problem(f"{name}: {', '.join(r.get('id', '?') for r in deep)}: more than 4 m deep and nothing below it: a terrace of the storey below on a sheet that stands for both, not built here")
@@ -228,8 +228,8 @@ class Storey:
         return out
 
     def rooms(s):
-        """plaster on the room side of solid walls, up to the next slab"""
-        for E, x0, x1, holes in s.inside(): face(s.K.part(s.N["walls"]), E, x0, x1, 0.0, s.h, 0.0, "plaster_white", holes)
+        """plaster on the room side of solid walls, up to the next slab. In a head house up to its own: what is above lies in the open, and one strip of the light map for both would let the daylight in under the ceiling"""
+        for E, x0, x1, holes in s.inside(): face(s.K.part(s.N["walls"]), E, x0, x1, 0.0, s.h - (.30 if s.head else 0), 0.0, "plaster_white", holes)
 
     def solids(s):
         """plan area of the solid walls: ring between outline and rooms without the glazed pieces"""
@@ -350,7 +350,7 @@ def heads(name, look):
     for h in houses(P, height(l)):
         if len(h["inner"]) < 3:                                          # a wall that stands alone: the drawing was not read to the end there
             m = Polygon(h["outline"]).centroid; problem(f"{name}: the wall on the roof at [{m.x:.1f}, {m.y:.1f}] closes no room: a plain block"); K.part(f"facade_{name}/walls").prism(h["outline"], -.02, h["h"], look.clad, look.clad); continue
-        s = storey(h, h["h"], h["h"] - .35, name, look, None, False, K); s.build(); coping(K.part(s.N["trim"]), Trail(s.out, True), h["h"], .20, look.fm)
+        s = storey(h, h["h"], h["h"] - .35, name, look, None, False, K); s.head = True; s.build(); coping(K.part(s.N["trim"]), Trail(s.out, True), h["h"], .20, look.fm)
     return s, K
 
 

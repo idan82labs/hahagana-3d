@@ -221,6 +221,7 @@ class Floor:
             tips = STRtree(tips) if tips else None                # a short bit counts beside a door
             s.white = multi([p for p in polys(white) if width(p) < .085 and (p.length > 1.2 or p.length > .3 and tips is not None and len(tips.query(p.buffer(.2), "intersects")))])
             M = closed(unary_union([M, s.white, *(body(t) for t in s.thin)]), .002)
+        M = multi([p for p in polys(M) if not mass.sign(p)])      # arrowheads and the black quarters of a level mark
         s.all = M
         s.M = mass.cluster(M) if s.within is None else multi([p for p in polys(M) if p.intersection(s.within).area > .5 * p.area])       # a roof can carry several head houses far apart
         s.drawn_columns = mass.columns(s.sh, s.rows, s.M)
@@ -247,7 +248,7 @@ class Floor:
             full = p.area / max(1e-9, L * w)
             if L <= DOT[1] and w <= DOT[0]:
                 s.dots.append(p)
-            elif L < SOLID_COLUMN * w and L < 2.6 and w > .14 and (full > .93 or full > .74 and abs(L - w) < .04 * L):
+            elif L < SOLID_COLUMN * w and L < 2.6 and w > .14 and (full > .93 or full > .74 and abs(L - w) < .04 * L and mass.disc(p)):
                 s.columns.append(p)
             else:
                 keep.append(p)
@@ -1421,6 +1422,12 @@ class Floor:
     def wall_poly(s, w):
         return rect(w["a"], w["b"], w["t"])
 
+    def stands_free(s, p):
+        """a small filled rectangle or disc in the middle of a room: a slender column"""
+        L, w, _, _ = oriented(p)
+        full = p.area / max(1e-9, L * w)
+        return w > .14 and (full > .93 or mass.disc(p)) and p.distance(s.closing) > .3 and s.outline.contains(p) and p.distance(s.outline.exterior) > .3
+
     def rooms(s):
         """closed areas between the walls; words, areas and contents say what they are"""
         W = unary_union([s.wall_poly(w) for w in s.walls])
@@ -1429,7 +1436,9 @@ class Floor:
         s.piers = piers
         close = [s.gap_box(d) for d in s.D if not d.get("cubicle")] + [s.gap_box(l["gap"]) for l in s.lifts] + [s.gap_box(w, whole=True) for w in s.windows]
         bands = [s.band_box(b) for b in s.used]
-        s.closing = unary_union([W, s.W, *close, *bands, *(p for p in s.dots)])
+        s.closing = unary_union([W, s.W, *close, *bands])
+        s.free_columns += [p for p in s.dots if s.stands_free(p)]
+        s.closing = unary_union([s.closing, *(p for p in s.dots if p.distance(s.closing) < .05)])      # (a small shape in the middle of a room would be a hole in its floor)
         s.closing = closed(s.closing, .02)
         inner = s.outline
         shafts_ = [l["car"].buffer(.02) for l in s.lifts]
