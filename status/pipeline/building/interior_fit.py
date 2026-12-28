@@ -1,5 +1,5 @@
 """Doors, sanitary ware, lamps and signs of one storey as instances of the furniture catalogue, and the lamp list for the ray tracer."""
-import json, math, re, subprocess, sys, time
+import json, math, os, re, subprocess, sys, time
 import numpy as np
 from shapely.geometry import LineString, MultiPolygon, Point, Polygon, box
 from shapely.ops import unary_union
@@ -13,6 +13,7 @@ rot_of = lambda n: round(math.degrees(math.atan2(n[1], n[0])) - 90, 3) % 360    
 OUT, CUSTOM = ROOT, set()             # root of the generated files, names of the doors made here
 STRIPS = {"line": "lamp_common", "lift": "lamp_lift", "joint": "lobby_led"}         # lamps modelled in the shell: material of the glowing face
 FIRE = re.compile("stair|shelter|util|liftlobby")
+number = lambda level: int(re.sub(r"\D", "", level) or 0)            # numeral of a storey, as on the sign at the lifts
 
 
 def colour(kind):
@@ -25,11 +26,13 @@ class Fit(Light):
 
     def __init__(s, B):
         s.B, s.L, s.items, s.lamps = B, B.L, [], []
+        s.missing = set()
         s.layout = B.layout
-        if not any(B.drawn(r) for r in s.L.rooms if r.kind == "office"): s.L.notes.append(f"no partitions in data/layouts/{s.L.src}.json: office lamps follow the facade grid alone")
+        if not any(B.drawn(r) for r in s.L.rooms if r.kind == "office") and (OWN or any(r.kind == "office" for r in s.L.rooms)): s.L.notes.append(f"no partitions in data/layouts/{s.L.src}.json: office lamps follow the facade grid alone")
         s.common = unary_union([r.poly for r in s.L.rooms if r.kind in COMMON])
 
     def add(s, id, p, n=None, rot=None, z=0.0, wd=None, office=0, part="fittings", ref=None, **k):
+        if not OWN and "/" not in id and not (ROOT / f"assets/furniture/{id}.glb").exists(): s.missing.add(id); return None        # belongs to STATUS alone, or not yet made
         if id not in CAT and "/" not in id and not (ROOT / f"assets/furniture/{id}.glb").exists(): s.L.problems.append(f"asset {id} ({ref or ''}) is not in the catalogue"); return None
         it = {"id": id, "p": [round(float(p[0]), 4), round(float(p[1]), 4)], "z": round(float(z), 4), "rot": round(float(rot if rot is not None else rot_of(n)), 2) % 360, "office": int(office), "part": part}
         if wd: it["wd"] = [round(float(q), 4) for q in wd]
@@ -54,10 +57,12 @@ class Fit(Light):
     def custom_door(s, base, o, hand):
         """exact-fit door from the generator of the furniture catalogue for sizes the catalogue lacks -> path of the asset"""
         w, h, t = round(o.w, 2), round(o.h, 2), round(o.t, 2)                    # whole centimetres: few different files, the rest disappears under the frame
-        name = f"assets/geo/bld_int_{base}_w{w * 1000:.0f}_h{h * 1000:.0f}_t{t * 1000:.0f}{'_r' if hand == 'r' else ''}.glb"; f = OUT / name; gen = ROOT / "pipeline/furniture/furniture_service_build.py"; CUSTOM.add(f.name)
+        name = f"assets/geo/bld_int_{base}_w{w * 1000:.0f}_h{h * 1000:.0f}_t{t * 1000:.0f}{'_r' if hand == 'r' else ''}.glb"; f = OUT / name; gen = HOME / "pipeline/furniture/furniture_service_build.py"; CUSTOM.add(f.name)
         if not f.exists() or f.stat().st_mtime < (gen.parent / "furniture_service_doors.py").stat().st_mtime:
             for go in range(3):                                                 # the generator belongs to another team and may be saved right now: try again
-                r = subprocess.run([sys.executable, str(gen), "--custom", base, f"w={w:.3f}", f"h={h:.3f}", f"t={t:.3f}", f"hand={hand}", f"out={f}"], capture_output=True, text=True, cwd=gen.parent)
+                tmp = f if OWN else f.with_name(f".{os.getpid()}.{f.name}")        # storeys of other buildings are built side by side and may want the same door
+                r = subprocess.run([sys.executable, str(gen), "--custom", base, f"w={w:.3f}", f"h={h:.3f}", f"t={t:.3f}", f"hand={hand}", f"out={tmp}"], capture_output=True, text=True, cwd=gen.parent)
+                if not r.returncode and tmp is not f and tmp.exists(): tmp.replace(f)
                 if not r.returncode and f.exists(): break
                 time.sleep(2)
             else: s.L.problems.append(f"door {o.id}: {o.w:.3f}x{o.h:.2f} t{o.t:.3f} has no matching asset and the generator failed ({r.returncode}): {(r.stderr or r.stdout).strip()[-160:]}"); return None
@@ -210,7 +215,7 @@ class Fit(Light):
                     w, h = x1 - x0, y1 - y0; k = max(1, round(w * h / 8))
                     if w * h < 3: continue
                     for i in range(k): t = (i + .5) / k; s.lamp("lamp_linear_120", (x0 + w * t, (y0 + y1) / 2) if w > h else ((x0 + x1) / 2, y0 + h * t), 90 if w > h else 0, L.top - .006, 0, ref=r.id)
-        U = unary_union([mitre(r.poly, .004) for r in L.rooms if r.kind in COMMON and r.role != "lift"]); U = mitre(mitre(U, .006), -.01).difference(L.mass)
+        U = unary_union([mitre(r.poly, .004) for r in L.rooms if r.kind in COMMON and r.role not in ("lift", "hall")]); U = mitre(mitre(U, .006), -.01).difference(L.mass)
         for p in polys(U):                                                     # parts of the common area without a light line
             rest = mitre(p.difference(unary_union([mitre(b, 1.15) for b in B.lines] or [Polygon()])), -.35)
             for q in polys(rest):
@@ -226,6 +231,8 @@ class Fit(Light):
             if a.area > .5: q = max(polys(mitre(a, -.2)) or [a], key=lambda q: q.area); c = q.centroid.coords[0]; x0, y0, x1, y1 = q.bounds; s.lamp("lamp_linear_120", c, 0 if x1 - x0 > y1 - y0 else 90, L.top, 0, ref=d["id"])
             if land is not None: rh = L.h / sum(f["risers"] for f in F); z = F[0]["risers"] * rh - .20; c = land.centroid.coords[0]; x0, y0, x1, y1 = land.bounds; s.lamp("lamp_linear_120", c, 0 if x1 - x0 > y1 - y0 else 90, z, 0, ref=d["id"] + ":landing")
 
+        if B.public: B.public.lamps(s)
+
     def downlights(s, g, k, edge):
         """k downlights spread evenly over a region"""
         for p in polys(g):
@@ -239,7 +246,7 @@ class Fit(Light):
 
     # ------------------------------------------------------------------------------------------------ signs, call panels, safety
     def signs(s):
-        B, L = s.B, s.L; lv = int(L.level[1:]); num = lambda r: r.id.split("-")[-1].lstrip("0")
+        B, L = s.B, s.L; lv = number(L.level); num = lambda r: r.id.split("-")[-1].lstrip("0")
         for o in L.open:
             rs = [(o.rm, -o.n), (o.rp, o.n)]; com = next(((r, n) for r, n in rs if r and r.kind in COMMON), None); oth = next((r for r, _ in rs if r and (com is None or r is not com[0])), None)
             if not com or not oth: continue
@@ -309,9 +316,14 @@ class Fit(Light):
             if (i["id"], round(i["p"][0], 1), round(i["p"][1], 1)) in have or i["id"].startswith("lamp_"): continue
             k = {q: i[q] for q in ("v", "s") if q in i}; s.add(i["id"], i["p"], rot=i.get("rot", 0), z=i.get("z", 0), wd=i.get("wd"), part="furniture", ref="common", **k)
         if C.get("walls"): L.notes.append(f"layout common has {len(C['walls'])} walls that are not built here")
+        for r in L.rooms if not OWN else ():                                     # other buildings: every room that is no office has its furniture under its own name
+            q = (s.layout.get(r.id) or {}).get("plan") or {} if r.kind != "office" else {}
+            for i in q.get("items", []) + q.get("extras", []):
+                if not i["id"].startswith("lamp_"): s.add(i["id"], i["p"], rot=i.get("rot", 0), z=i.get("z", 0), wd=i.get("wd"), part="furniture", ref=r.id, **{k: i[k] for k in ("v", "s") if k in i})
 
     def build(s):
-        s.doors(); s.sanitary(); s.lights(); s.signs(); s.furniture()
+        for f in (s.doors, s.sanitary, s.lights, s.signs, s.furniture): s.B.public.safely(s.L, f.__name__, f) if s.B.public else f()
+        if s.missing: s.L.notes.append(f"left out, not in the library of this building: {', '.join(sorted(s.missing))}")
         for l in s.B.lamps: s.lamps.append({**l, "c": [round(float(q), 3) for q in l["c"]], "size": [round(float(q), 3) for q in l["size"]], "rot": round(float(l["rot"]) % 360, 2), "klm": round(float(l["klm"]), 3), "color": colour(l["kind"])})
 
 

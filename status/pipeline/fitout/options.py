@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""options - the layouts of the option picker (open, exec, clinic, studio, shell) for every office of L01-L06, and the medical centre of L01.
+"""options - the layouts of the option picker (open, exec, clinic, studio, shell) for every office of every drawn storey, and the medical centre on floor 1 of STATUS.
 
     python3 options.py [L04 ...] [--office 01,07] [--layout open,exec] [--tries 8] [--jobs 3] [--seed 0]
 
@@ -7,8 +7,6 @@ Reads data/plan/Lxx.json (walls, facades, offices, doors, water) and the drawn l
 Every office x layout is composed several times (options_plan.py, seeded), judged (score), checked for collisions with the real models (options_check.py),
 narrow ways are widened (options_ways.py) and the best one without a hard collision is written to data/layouts.d/Lxx_<layout>.json; options_merge.py puts it into data/layouts/Lxx.json."""
 import json, sys, time, traceback
-from multiprocessing import get_context
-
 import numpy as np
 from shapely.geometry import Polygon
 
@@ -21,7 +19,7 @@ import options_rooms as R
 import options_ways as Y
 from options_dress import desks
 
-LEVELS = ["L04", "L02", "L03", "L05", "L06", "L01"]
+LEVELS = ["L04", "L02", "L03", "L05", "L06", "L01"] if L.OWN else L.floors()
 KINDS = ["open", "exec", "clinic", "studio", "shell"]
 
 
@@ -150,8 +148,8 @@ def run(levels=("L04",), offices=None, kinds=KINDS, tries=8, jobs=3, seed=0, wri
         O, LV = L.load(v)
         _cache[v] = ({o.id: o for o in O}, LV, C.shell_of(LV))
         R.Layout.level = LV
-        J = [(v, o.id, k, tries, seed) for k in kinds for o in sorted(O, key=lambda o: -o.area) if not offices or o.id.split("-")[1] in offices]
-        ctx = get_context("fork")
+        some = lambda o: tries if L.OWN else max(2, round(tries * min(1., 300 / o.area)))      # large floors of other buildings: fewer tries, they take minutes each
+        J = [(v, o.id, k, some(o), seed) for k in kinds for o in sorted(O, key=lambda o: -o.area) if not offices or o.id.split("-")[1] in offices]
 
         def save():
             for (v2, kind), Q in out.items():
@@ -162,18 +160,17 @@ def run(levels=("L04",), offices=None, kinds=KINDS, tries=8, jobs=3, seed=0, wri
                     ids = [o.id for o in O]
                     M.write(f, M.dumps({k: old[k] for k in ids if k in old}))
             M.merge(v)
-        with ctx.Pool(min(jobs, len(J))) as pool:
-            for n, (job, q, (s, rep, fails, k, sec)) in enumerate(pool.imap_unordered(one, J)):
-                _, no, kind, _, _ = job
-                hard = [r for r in rep if r[0] in C.HARD + ("fail",)]
-                st = (q or {}).get("stats", {})
-                say(f"{no} {kind:7s} score {s:6.1f} try {k} fails {fails} desks {st.get('desks')} rooms {st.get('rooms')} seats {st.get('seats')} treat {st.get('treat')} {st.get('density', '')} hard {len(hard)} soft {len(rep) - len(hard)} {sec:.1f}s", flush=True)
-                for r in rep:
-                    say("     ", *r, flush=True)
-                if q and not hard:                      # nothing with a collision gets into the files
-                    out.setdefault((v, kind), {})[no] = q
-                if write and n % 4 == 3:
-                    save()
+        for n, (job, q, (s, rep, fails, k, sec)) in enumerate(L.many(one, J, jobs)):
+            _, no, kind, _, _ = job
+            hard = [r for r in rep if r[0] in C.HARD + ("fail",)]
+            st = (q or {}).get("stats", {})
+            say(f"{no} {kind:7s} score {s:6.1f} try {k} fails {fails} desks {st.get('desks')} rooms {st.get('rooms')} seats {st.get('seats')} treat {st.get('treat')} {st.get('density', '')} hard {len(hard)} soft {len(rep) - len(hard)} {sec:.1f}s", flush=True)
+            for r in rep:
+                say("     ", *r, flush=True)
+            if q and not hard:                      # nothing with a collision gets into the files
+                out.setdefault((v, kind), {})[no] = q
+            if write and n % 4 == 3:
+                save()
         if write:
             save()
     return out

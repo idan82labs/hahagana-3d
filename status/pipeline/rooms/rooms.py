@@ -8,14 +8,27 @@
 Shown by src/world/rooms.js.
 
 Walls: every wall, partition and column face that can be seen through the glazing (rays in plan, all angles), floor and ceiling: one plane each, furniture: crossed cards at its real place, table tops and seats as
-horizontal cards, glass partitions: a card that keeps their frames. Frame B: x along the south-west front, y inwards, z up from the floor of the storey."""
+horizontal cards, glass partitions: a card that keeps their frames. Frame B: x along the front, y inwards, z up from the floor of the storey.
+Another building than STATUS: SHOWCASE_ROOT; bake/light.py calls all three."""
 import argparse, json, math, pathlib, struct, sys
 import numpy as np
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'lib'))
+from root import ROOT, levels, plans, read
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
-H = 2.95  # ceiling of the offices
-PLANS = ['L01', 'L02', 'L03', 'L04', 'L05', 'L06']
+PLANS = plans('office')
+FRONT = {l['plan']: l['facade'] for l in levels() if l['plan'] == l['id']}
 load = lambda p: json.loads((ROOT / p).read_text())  # ROOT / an absolute path = that path
+
+
+def clear(level):
+    """height of the ceiling above the floor of a storey"""
+    return next(l for l in levels() if l['id'] == level).get('ceiling') or read('data/levels.json').get('ceiling') or 2.95
+
+
+def span():
+    """x0, y0, x1, y1 of floor and ceiling: over the outlines of all office storeys, in tenths of a metre"""
+    P = np.array([q for l in PLANS for q in load(f'data/plan/{l}.json')['outline']], float); lo, hi = P.min(0), P.max(0)
+    return [0.0 if v > -.5 else math.floor(v * 10) / 10 for v in lo] + [math.floor(v * 10 + 1e-6) / 10 for v in hi]
 
 
 def polygon_of(w):
@@ -39,12 +52,12 @@ def inside(poly, p):
 
 def glazing(plan):
     """points just behind the glass, the direction inwards and the number of the wall; the walls as point and direction outwards"""
-    c = load('data/plan/common.json'); out = []; sides = []
-    own = {f['id']: f for f in plan.get('facade', [])}; walls = list(own.values()) or c['facade']
+    out = []; sides = []
+    own = {f['id']: f for f in plan.get('facade', [])}; walls = list(own.values()) or load('data/plan/common.json')['facade']
     for f in walls:
-        if f['id'] == 'N_screen': continue
+        if f.get('screen'): continue  # a wall with holes in the open air
         a, b = np.array(f['a'], float), np.array(f['b'], float); l = np.hypot(*(b - a)); d = (b - a) / l; n = np.array([-d[1], d[0]])
-        pieces = [(w['s0'], w['s1']) for w in f['windows']] if f['kind'] == 'punched' else [(.1, l - .1)]
+        pieces = [(w['s0'], w['s1']) for w in f.get('windows') or []] if f['kind'] == 'punched' else [(.1, l - .1)]
         if f['kind'] == 'punched' and not pieces: continue
         sides.append([round(float(v), 4) for v in (*a, *-n)])
         for s0, s1 in pieces:
@@ -118,7 +131,7 @@ def furniture(level, src):
 
 
 def plan(level, out):
-    P = load(f'data/plan/{level}.json'); C = load('data/plan/common.json'); offices = load('data/offices.json')
+    P = load(f'data/plan/{level}.json'); C = read('data/plan/common.json', {}); offices = load('data/offices.json'); H = clear(level)
     lay = load(f'data/layouts/{level}.json'); index = {}
     for k, o in enumerate(offices): o.setdefault('index', k + 1); index[o['id']] = o['index']
     src, sides = glazing(P); polys = []
@@ -138,10 +151,10 @@ def plan(level, out):
     def add(kind, o, u, v, step, front, back, cut, room, mask=0, **k):
         o, u, v = (np.array(q, float) for q in (o, u, v)); n = [max(2, round(float(np.linalg.norm(q)) / t)) for q, t in zip((u, v), step if isinstance(step, tuple) else (step, step))]
         planes.append(dict(o=[round(float(q), 4) for q in o], u=[round(float(q), 4) for q in u], v=[round(float(q), 4) for q in v], n=n, **{'from': front, 'to': back}, cut=cut)); pick.append(dict(kind=kind, room=int(room), mask=mask or (1 << len(sides)) - 1, **k))
-    x1, y1 = 71.2, 38.4  # floor and ceiling: the whole storey
-    inner = P.get('inner') or C['inner']
-    add('ceiling', [0, y1, H], [x1, 0, 0], [0, -y1, 0], .05, .62, 0, False, -1, poly=inner)  # seen from below: u x v points down
-    add('floor', [0, 0, 0], [x1, 0, 0], [0, y1, 0], .1, .06, 0, False, -1, poly=inner)
+    x0, y0, x1, y1 = span()  # floor and ceiling: the whole storey
+    inner = P.get('inner') or C.get('inner') or P['outline']
+    add('ceiling', [x0, y1, H], [x1 - x0, 0, 0], [0, y0 - y1, 0], .05, .62, 0, False, -1, poly=inner)  # seen from below: u x v points down
+    add('floor', [x0, y0, 0], [x1 - x0, 0, 0], [0, y1 - y0, 0], .1, .06, 0, False, -1, poly=inner)
     seen = faces_seen(polys, None, src); done = set()
     for f in seen:
         m, h = polys[f['poly']][1], polys[f['poly']][2]; a, b, n = f['a'], f['b'], f['n']; far = f['far']; l = float(np.hypot(*(b - a)))
@@ -265,8 +278,8 @@ def pack(raw, out, basisu):
                 for t in triangles(k['poly']):
                     t = t if k['kind'] == 'floor' else t[::-1]; new += [corner((x, y, o[2]), i, (np.array([x, y, o[2]]) - o) @ u / (u @ u), (np.array([x, y, o[2]]) - o) @ v / (v @ v)) for x, y in t]
             else:
-                bare = not p['cut'] and outdoors(ring, o, u, v)  # the outer side of a wall: the facade has it already, and here it would stand in front of the panes. On the first floor the columns of the terrace: no pane in front of them
-                if bare and level != 'L01': continue
+                bare = not p['cut'] and outdoors(ring, o, u, v)  # the outer side of a wall: the facade has it already, and here it would stand in front of the panes. A storey with a front of its own (first floor of STATUS: a terrace): columns without a pane in front of them
+                if bare and FRONT.get(level) != level: continue
                 c = [corner(o + u * a + v * b, i, a, b, int(bare)) for a, b in ((0, 0), (1, 0), (1, 1), (0, 1))]; new = [c[0], c[1], c[2], c[0], c[2], c[3]]
             groups.setdefault((p['cut'], k['mask']), []).extend(new)
         for key in sorted(groups): index.append([int(key[0]), key[1], sum(q[3] for q in index), len(groups[key])])

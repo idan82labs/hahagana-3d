@@ -4,6 +4,7 @@ pub mod atlas;
 pub mod bake;
 pub mod finish;
 pub mod guide;
+pub mod house;
 pub mod lightmap;
 pub mod bench;
 pub mod images;

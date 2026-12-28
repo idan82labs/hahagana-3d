@@ -412,6 +412,8 @@ def run(level, offices=None, seed=0, write=True, keep=False):
         q = o.drawn
         if not q or offices and o.id.split("-")[1] not in offices or keep and o.id not in old:
             continue
+        if not L.OWN and (q.get("by") == "rules" or not q.get("items")):      # furnished and dressed by drawn.py
+            continue
         t = time.process_time()
         ex, gone = clean(o, q, old[o.id]["extras"] if keep else dress(o, q, seed))
         ex = passages(o, q, ex, lambda *a: print(*a, flush=True))
@@ -430,5 +432,5 @@ def run(level, offices=None, seed=0, write=True, keep=False):
 if __name__ == "__main__":
     a = sys.argv[1:]
     of = a[a.index("--office") + 1].split(",") if "--office" in a else None
-    for v in [x for x in a if len(x) == 3 and x[0] == "L"] or ["L04", "L02", "L03", "L05", "L06"]:
+    for v in L.asked(a, ["L04", "L02", "L03", "L05", "L06"]):
         run(v, of, int(a[a.index("--seed") + 1]) if "--seed" in a else 0, keep="--ways" in a)

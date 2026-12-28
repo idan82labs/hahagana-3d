@@ -16,17 +16,30 @@ import numpy as np
 from shapely.geometry import Point, Polygon
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "plan"))
-import plantools as pt  # noqa: E402
+sys.path[:0] = [str(HERE.parent / "shell"), str(HERE.parent / "plan")]
+import plans  # noqa: E402  (which building, its storeys)
+from plans import OWN, floors, pt  # noqa: E402
 
 cv2.setNumThreads(1)
-DATA, WORK = pt.DATA, pt.SCRATCH / "building/options"
+DATA, WORK = pt.DATA, (pt.SCRATCH / "building" if OWN else plans.WORK) / "options"
 WORK.mkdir(parents=True, exist_ok=True)
 CAT = json.loads((DATA / "furniture.json").read_text())
 WALL, BODY, CLEAR, FLAT, DOOR = 1, 2, 4, 8, 16
 M_BODY, M_CLEAR, M_FLAT, M_WALLITEM = WALL | BODY | CLEAR | DOOR, WALL | BODY, WALL | FLAT | DOOR, WALL | BODY | DOOR
 EPS, CEIL = .003, 2.95
 RES = .05                                       # raster for the walking distances
+
+
+
+def asked(a, own):
+    """storeys named on the command line, otherwise all that have offices (STATUS: in the order `own`)"""
+    return [x for x in a if x in floors()] or (list(own) if OWN else floors())
+
+
+def made_here(level):
+    """STATUS draws no furniture on its floor 1: there the layout "plan" comes from options.py as well"""
+    return OWN and level == "L01"
+
 
 # ------------------------------------------------------------------ kernel
 _C = r"""
@@ -574,12 +587,28 @@ def _swing_boxes(d):
     return [[c[0], c[1], L / 2, L / 2, u[0], u[1], 0, 2.1] for c, L, u in out]
 
 
+def holes(f):
+    """doors in a solid outer wall: no partition ends there (STATUS keeps its layouts, they were made without this)"""
+    return [d for d in f.get("doors") or [] if not OWN and d.get("s0") is not None and d.get("s1") is not None]
+
+
+def tidy(P, w=.07):
+    """outline of an office without slits: ends of partitions run on into the outer wall where a plan was read from a drawing"""
+    Q = [q for q in parts(P.buffer(-w, join_style=2).buffer(w, join_style=2).intersection(P).simplify(.004)) if q.area > .5 * P.area]
+    if not Q:
+        return P
+    q = Q[0]
+    return q if q.exterior.is_ccw else Polygon(np.array(q.exterior.coords)[::-1], [h.coords for h in q.interiors])
+
+
 class Office:
     def __init__(s, o, L):
         s.id, s.level, s.area, s.raw = o["id"], o["level"], float(o.get("area") or 0), o
         s.P = Polygon(o["poly"], o.get("holes") or []).buffer(0)
         s.P = Polygon(np.array(s.P.exterior.coords)[::-1], [h.coords for h in s.P.interiors]) if not s.P.exterior.is_ccw else s.P
-        s.area = s.P.area if s.level == "L01" else s.area or s.P.area
+        if not OWN:
+            s.P = tidy(s.P)
+        s.area = s.P.area if made_here(s.level) else s.area or s.P.area
         s.edges = [e for r in (s.P.exterior, *s.P.interiors) for e in s._edges(r, L)]
         s.solids, s.columns = [], []
         for q in L["solids"] + [w for w in L["walls"] if pt.full_height(w)]:
@@ -616,7 +645,7 @@ class Office:
                     continue
                 e.side = e.side or f["id"]
                 if f["kind"] == "punched":
-                    e.kind, w = "punched", sorted((q["s0"] - o, q["s1"] - o) for q in f["windows"])
+                    e.kind, w = "punched", sorted((q["s0"] - o, q["s1"] - o) for q in f["windows"] + holes(f))
                     e.win = [q for q in w if q[1] > .05 and q[0] < e.L - .05]
                     lim = [-9] + [v for q in w for v in q] + [e.L + 9]
                     e.at = [(max(p + .09, 0), min(q - .09, e.L)) for p, q in zip(lim[::2], lim[1::2]) if min(q - .09, e.L) > max(p + .09, 0)]
@@ -665,6 +694,18 @@ class Office:
         return S
 
 
+def many(fn, todo, n):
+    """results as they come in; a helper that is killed (memory) ends the run with an error instead of letting it wait for ever"""
+    if n < 2 or len(todo) < 2:
+        yield from map(fn, todo)
+        return
+    from concurrent.futures import ProcessPoolExecutor, as_completed
+    from multiprocessing import get_context
+    with ProcessPoolExecutor(min(n, len(todo)), get_context("fork")) as pool:
+        for f in as_completed([pool.submit(fn, j) for j in todo]):
+            yield f.result()
+
+
 def load(level):
     """all offices of a floor with doors, columns, allowed partition positions and water connections"""
     L = pt.load_level(level)
@@ -674,7 +715,7 @@ def load(level):
     sinks = [(k, i["sink"]) for k, v in Y.items() if isinstance(v, dict) for i in (v.get("plan") or {}).get("items", []) if "sink" in i]
     wet = [i["p"] for i in L.get("fixtures", []) if i["id"].startswith(("wc_pan", "basin", "kitchen_counter", "urinal"))]
     for o in out:
-        o.water = [(tuple(p), 2.6) for k, p in sinks if k == o.id] if level != "L01" else []
+        o.water = [(tuple(p), 2.6) for k, p in sinks if k == o.id] if not made_here(level) else []
         o.water += [(tuple(p), 1.6) for k, p in sinks if k != o.id and o.P.distance(Point(p)) < 1.2]
         o.water += [(tuple(p), 1.7) for p in wet if o.P.distance(Point(p)) < 1.3]
         o.drawn = (Y.get(o.id) or {}).get("plan")

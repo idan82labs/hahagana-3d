@@ -3,23 +3,23 @@
 Everything comes from data/plan (merged by plantools.load_level), data/offices.json and data/levels.json; nothing is copied into code.
 Rings are oriented with the solid on the left, so the room is on the right of every face (same rule as meshkit.Part.sides).
 """
-import json, math, struct, sys
+import json, math, os, struct, sys
 from pathlib import Path
 import numpy as np
 from shapely.geometry import LineString, MultiPolygon, Point, Polygon, box
 from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
 
-ROOT = Path(__file__).resolve().parents[2]
-for q in ("pipeline/lib", "pipeline/plan", "pipeline/building"):
-    if str(ROOT / q) not in sys.path: sys.path.insert(0, str(ROOT / q))
-import plantools as pt  # noqa: E402
+for q in ("lib", "plan", "building", "shell"):
+    if str(Path(__file__).resolve().parents[1] / q) not in sys.path: sys.path.insert(0, str(Path(__file__).resolve().parents[1] / q))
+from plain import plain  # noqa: E402
+from plans import HOME, OWN, ROOT, ceiling, levels, plans, pt  # noqa: E402        ROOT = the building (SHOWCASE_ROOT), HOME = status/: code and library
 from meshkit import triangulate  # noqa: E402
 
 LEVELS = json.loads((ROOT / "data/levels.json").read_text())
-LV = {l["id"]: l for l in LEVELS["levels"]}
+LV = {l["id"]: l for l in levels()}
 ORDER = [l["id"] for l in LEVELS["levels"]]
-SLAB, CEIL = LEVELS["slab"], LEVELS["ceiling"]
+SLAB, CEIL = LEVELS["slab"], LEVELS["ceiling"] if OWN or not os.environ.get("SHOWCASE_LEVEL") else ceiling(os.environ["SHOWCASE_LEVEL"])      # other buildings: every storey has a process and a ceiling of its own (interior.py)
 LAP = .002          # everything ends at the polygon P["inner"], the room side of the envelope; 2 mm more keep faces of both sides from being coplanar
 FIN = .012          # floor finish on top of the concrete (concrete top lies 12 mm lower)
 OUT = ("balcony_shared", "balcony_assigned", "terrace")
@@ -80,7 +80,7 @@ def asset_tris(id, lod, root=ROOT):
     """[(material, corners [n, 3, 3] in glTF axes)] of a door or furniture model (catalogue id or path below the root) in one level of detail"""
     f = next((p for p in (Path(root) / id, ROOT / id, ROOT / f"assets/furniture/{id}.glb") if p.is_file()), None); out = []
     if f is None: return out
-    b = f.read_bytes(); n = struct.unpack("<I", b[12:16])[0]; g = json.loads(b[20:20 + n]); bin = b[28 + n:]; A = g["accessors"]
+    b = plain(f).read_bytes(); n = struct.unpack("<I", b[12:16])[0]; g = json.loads(b[20:20 + n]); bin = b[28 + n:]; A = g["accessors"]
     get = lambda i, t, k: np.frombuffer(bin, t, A[i]["count"] * k, g["bufferViews"][A[i]["bufferView"]].get("byteOffset", 0) + A[i].get("byteOffset", 0)).reshape(-1, k)
     for nd in g["nodes"]:
         if "mesh" not in nd or lod not in (nd.get("name") or lod): continue
@@ -99,7 +99,7 @@ def offices():
     ix, k = {}, 0
     for lv in ORDER:
         src = LV[lv]["plan"]
-        if src not in ("L01", "L02", "L03", "L04", "L05", "L06"): continue
+        if LV[lv]["role"] not in ("office", "ground"): continue
         try: P = pt.load_level(src)
         except Exception: continue
         for r in sorted((r for r in P["rooms"] if r["kind"] == "office"), key=lambda r: r["id"]):
@@ -134,7 +134,7 @@ class Level:
     def __init__(s, level):
         s.level, s.src = level, LV[level]["plan"]
         s.P = P = pt.load_level(s.src)
-        s.ffl, s.h = LV[s.src]["ffl"], LV[s.src]["h"]
+        s.role = LV[level]["role"]; s.ffl, s.h = LV.get(s.src, LV[level])["ffl"], LV.get(s.src, LV[level])["h"]
         s.top = s.h - SLAB                              # underside of the slab above
         s.problems, s.notes = [], []
         s.shell = not (ROOT / f"data/plan/{s.src}.json").exists()
@@ -147,7 +147,7 @@ class Level:
     def office_of(s, r):
         o = r["id"] if r["kind"] == "office" else r.get("office")
         if not o: return 0
-        o = o.replace("L06", s.level, 1) if s.level not in ("L01", "L02", "L03", "L04", "L05") else o
+        o = o.replace(s.src, s.level, 1)                      # a storey that shares the plan of another one has offices of its own
         if o not in s.ix: s.problems.append(f"office {o} has no index in data/offices.json"); return 0
         return s.ix[o]
 
@@ -287,7 +287,7 @@ class Level:
                     m2 = Point((f.p + f.q) / 2 - f.n * .001); f.skip = own.covers(m2) or rnd.covers(m2)
                     f.room, f.ring, f.i = rm, k, i; f.corner0, f.corner1 = s0 < 1e-6, s1 > L - 1e-6
                     f.notch = [(max(lo, s0) - s0, min(hi, s1) - s0, z0, z1, o) for lo, hi, z0, z1, o in cuts if min(hi, s1) - max(lo, s0) > .005]
-                    if rm is None and f.L > .08 and inside.contains(Point((f.p + f.q) / 2 + f.n * .03)): miss += 1; s.problems.append(f"wall face {np.round(f.p, 2).tolist()} -> {np.round(f.q, 2).tolist()} looks at no room")
+                    if rm is None and f.L > .08 and inside.contains(m3 := Point((f.p + f.q) / 2 + f.n * .03)) and (OWN or not any(pt.wall_poly(w).distance(m3) < .03 for w in s.glass)): miss += 1; s.problems.append(f"wall face {np.round(f.p, 2).tolist()} -> {np.round(f.q, 2).tolist()} looks at no room")
                     s.faces.append(f)
 
     # ------------------------------------------------------------------ helpers for the generators

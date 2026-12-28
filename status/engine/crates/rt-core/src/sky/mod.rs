@@ -176,13 +176,13 @@ impl Env {
     }
     /// Clear sky of CONTRACT section 6 for a sun bearing / elevation in degrees
     pub fn clear(azimuth: f64, elevation: f64, o: EnvOptions) -> Env {
-        let dir = solar::dir_world(azimuth, elevation, &solar::SITE);
+        let dir = solar::dir_world(azimuth, elevation, solar::site());
         let e = Atmosphere::sun_illuminance(elevation);
         Env::new(&Atmosphere::new(dir).tabulated(), if max3(e) > 1e-7 { vec![Sun::new(dir, e)] } else { vec![] }, o)
     }
-    /// Clear sky at a local clock time (21 April, Tirat Carmel)
+    /// Clear sky at a local clock time (STATUS: 21 April)
     pub fn at_time(hours: f64, o: EnvOptions) -> Env {
-        let p = solar::sun(hours, &solar::SITE);
+        let p = solar::sun(hours, solar::site());
         Env::clear(p.azimuth, p.elevation, o)
     }
 

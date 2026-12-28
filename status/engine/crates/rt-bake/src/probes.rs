@@ -11,6 +11,7 @@
 use crate::args::Args;
 use crate::atlas;
 use crate::bake::{self, Stage, LAMPS};
+use crate::house::house;
 use crate::images::*;
 use crate::project::*;
 use crate::view::{Baked, Lit, Moment, Volume};
@@ -94,6 +95,10 @@ fn rooms(level: &str, most: usize) -> Result<Vec<Room>, String> {
     let poly = |v: &Value| -> Vec<Vec2> { v.as_array().into_iter().flatten().map(|p| { let q = nums(p); vec2(q[0], q[1]) }).collect() };
     let area = |q: &[Vec2]| 0.5 * (0..q.len()).map(|i| q[i].perp_dot(q[(i + 1) % q.len()])).sum::<f32>().abs();
     let mut out = vec![];
+    // the entrance hall gets large pictures: the room of that name, else the largest lobby of the ground floor
+    let ground = house().role(level) == "ground";
+    let halls = v["rooms"].as_array().into_iter().flatten().filter(|r| ground && r["kind"] == "lobby");
+    let main = halls.max_by(|a, b| (a["id"] == "lobby").cmp(&(b["id"] == "lobby")).then(area(&poly(&a["poly"])).total_cmp(&area(&poly(&b["poly"]))))).and_then(|r| r["id"].as_str());
     for r in v["rooms"].as_array().into_iter().flatten() {
         let (id, kind, q) = (r["id"].as_str().unwrap_or("?"), r["kind"].as_str().unwrap_or(""), poly(&r["poly"]));
         let a = area(&q);
@@ -101,8 +106,8 @@ fn rooms(level: &str, most: usize) -> Result<Vec<Room>, String> {
         if q.len() < 3 || a < 4.0 || kind.starts_with("balcony") || kind == "shaft" {
             continue;
         }
-        let big = id == "lobby";
-        out.push(Room { id: id.into(), office: None, kind: kind.into(), poly: q, area: a, size: if big { SIDE } else if kind == "corridor" && level == "L00" && a > 10.0 { 128 } else { 64 }, count: if !seen { 0 } else if big { 6 } else { 1 } });
+        let big = main == Some(id);
+        out.push(Room { id: id.into(), office: None, kind: kind.into(), poly: q, area: a, size: if big { SIDE } else if kind == "corridor" && ground && a > 10.0 { 128 } else { 64 }, count: if !seen { 0 } else if big { 6 } else { 1 } });
     }
     // the viewer finds a room by its box: rooms without pictures only matter where they stand in the box of another one
     let boxes: Vec<(Vec2, Vec2)> = out.iter().filter(|r| r.count > 0 && r.office.is_none()).map(|r| r.bounds()).collect();
@@ -295,8 +300,8 @@ pub fn probes(args: &Args) -> Result<(), String> {
     st.scene.lamps = Lamps([0.0; 8]);
     LAMPS.iter().for_each(|n| st.scene.lamps.0[Lamps::index(n.0).unwrap()] = 1.0);
     // daylight of a whole day
-    let mut m = Moment::new(12.65);
-    let hours = [8.0, 10.5, 12.65, 15.0, 17.0].map(Moment::new);
+    let hours = [8.0, 10.5, 12.65, 15.0, 17.0].map(|h| Moment::new(house().hour(h)));
+    let mut m = Moment::new(house().hour(12.65));
     let mean = |f: &dyn Fn(&Moment) -> Vec3| hours.iter().map(f).sum::<Vec3>() / hours.len() as f32;
     m.low = std::array::from_fn(|i| mean(&|h| h.low[i]));
     m.zenith = mean(&|h| h.zenith);
@@ -307,7 +312,7 @@ pub fn probes(args: &Args) -> Result<(), String> {
     let outline: Vec<Vec2> = json_file(&status_dir().join(format!("data/plan/{}.json", a.level)))?["outline"].as_array().into_iter().flatten().map(|p| { let q = nums(p); vec2(q[0], q[1]) }).collect();
     let shell = Room { id: String::new(), office: None, kind: String::new(), area: 0.0, poly: outline, size: 0, count: 0 };
     let inside = |p: Vec3| { let q = vec2(p.x, -p.z); shell.inside(q) || shell.edge(q) < 0.15 };
-    let rooms = rooms(&a.level, args.or("most", if a.level == "L00" { 28usize } else { 104 })?)?;
+    let rooms = rooms(&a.level, args.or("most", if house().role(&a.level) == "ground" { 28usize } else { 104 })?)?;
     // where the light can spread: not inside of a cupboard
     let free = |p: Vec3| (0..96).map(|i| { let y = 1.0 - (i as f32 + 0.5) / 48.0; let (s, c) = (i as f32 * 2.399_963).sin_cos(); let r = (1.0 - y * y).sqrt(); let h = st.scene.closest(&Ray::new(p, vec3(r * c, y, r * s))); if h.is_hit() { h.t } else { FAR } }).fold(FAR, f32::min);
     struct Probe {

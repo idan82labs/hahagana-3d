@@ -15,6 +15,7 @@
 //!   "ground": "asphalt",                    // optional: big plane at z = 0
 //!   "camera": { "eye": [x, y, z], "look": [x, y, z], "fov": 50, "pp": [0.5, 0.5], "roll": 0, "size": [16, 9] } }   // as in data/shots.json
 //! ```
+use crate::house::house;
 use crate::images::{read_hdr, Folders};
 use rt_core::camera::Camera;
 use rt_core::glb::{self, RtTag};
@@ -376,14 +377,16 @@ impl Project {
         let list = levels["levels"].as_array().ok_or("data/levels.json: no levels")?;
         let only = strings(&v["levels"]);
         let fittings = v["fittings"].as_bool().unwrap_or(true);
-        self.add_storey("assets/geo/bld_exterior.glb", 0.0)?;
+        if self.file("assets/geo/bld_exterior.glb").is_file() {
+            self.add_storey("assets/geo/bld_exterior.glb", 0.0)?;
+        }
         for (i, l) in list.iter().enumerate() {
             let (id, plan, ffl) = (l["id"].as_str().unwrap_or(""), l["plan"].as_str().unwrap_or(""), l["ffl"].as_f64().unwrap_or(0.0) as f32);
             if !only.is_empty() && !only.iter().any(|o| o == id) {
                 continue;
             }
-            if i > 0 && i + 1 < list.len() {
-                self.add_storey(if i == 1 { "assets/geo/bld_facade_L01.glb" } else { "assets/geo/bld_facade_typ.glb" }, ffl)?;
+            if let Some(f) = &house().storeys[i].facade {
+                self.add_storey(&format!("assets/geo/bld_facade_{f}.glb"), ffl)?;
             }
             self.add_storey(&format!("assets/geo/bld_{plan}.glb"), ffl)?;
             if v["interiors"].as_bool() == Some(true) {
@@ -398,7 +401,7 @@ impl Project {
             if fittings && self.exists(&file) {
                 let q = json(&self.root.join(file))?;
                 let low = q["items"].as_array().into_iter().flatten().map(|i| i["z"].as_f64().unwrap_or(0.0) as f32).fold(f32::MAX, f32::min);
-                self.add_instances(&q, if ffl > 3.0 && low > 0.7 * ffl { 0.0 } else { ffl })?;
+                self.add_instances(&q, if ffl > 3.0 && low > 0.7 * ffl && !house().from_floor(ffl) { 0.0 } else { ffl })?;
             }
         }
         if fittings && self.exists("data/instances/bld_exterior.json") {
@@ -417,7 +420,7 @@ impl Project {
         }
         let ids = self.asset(path, "LOD0", include, exclude)?;
         let top = ids.iter().map(|&i| self.builder.mesh(i).bounds().hi.y).fold(f32::MIN, f32::max);
-        let xf = placement(vec3(0.0, 0.0, if ffl > 3.0 && top > ffl { 0.0 } else { ffl }), 0.0, 1.0);
+        let xf = placement(vec3(0.0, 0.0, if ffl > 3.0 && top > ffl && !house().from_floor(ffl) { 0.0 } else { ffl }), 0.0, 1.0);
         for mesh in ids {
             self.builder.add_instance(mesh, xf);
         }
@@ -443,7 +446,7 @@ impl Project {
         }
     }
     pub fn sun_elevation(&self) -> f64 {
-        solar::sun(self.time, &solar::SITE).elevation
+        solar::sun(self.time, solar::site()).elevation
     }
     pub fn env(&self, o: EnvOptions) -> Result<Env, String> {
         Ok(match &self.sky {

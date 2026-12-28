@@ -27,6 +27,7 @@ from shapely.prepared import prep  # noqa: E402
 from partitions_plan import CEIL, ROOT, Door, Site, Wall, mitre, polys, right  # noqa: E402
 from partitions_view import Glb, catalogue  # noqa: E402
 import partitions as P  # noqa: E402
+from plans import floors  # noqa: E402
 
 TOL, HEIGHTS = .005, (.012, .06, .5, 1.2, 2.2, 2.362, 2.6, 2.93, 3.0, 3.1)
 ACCENT = {"acoustic_felt", "felt_graphite", "whiteboard", "skirting", "fitout_edge_joint"}
@@ -188,7 +189,7 @@ class Check:
 
 def main():
     a = argparse.ArgumentParser(); a.add_argument("levels", nargs="*"); a.add_argument("--geo"); a.add_argument("--layout"); a.add_argument("--hung", action="store_true", help="only the test of the things on the walls"); a.add_argument("-v", action="store_true"); a = a.parse_args(); geo = Path(a.geo) if a.geo else ROOT / "assets/geo"; worst = 0; want = set(a.layout.split(",")) if a.layout else None
-    for lv in a.levels or [f"L0{i}" for i in range(1, 7) if (geo / f"fitout_L0{i}.glb").exists()]:
+    for lv in a.levels or [v for v in floors() if (geo / f"fitout_{v}.glb").exists()]:
         note = P.head(geo / f"fitout_{lv}.glb")["asset"].get("extras", {}).get("fitout", {}); K, H, kept = P.keys(lv), note.get("keys") or {}, note.get("kept") or []; late = [q for q in K if H.get(q) != K[q]]
         if late: print(f"{lv}: {len(late)} layouts are older than data or scripts, run partitions.py first: {' '.join(late[:8])}")
         c = Check(lv, geo); n = 0; have = {tuple(q["name"].split("/")[:2]) for q in c.G.j["nodes"]}

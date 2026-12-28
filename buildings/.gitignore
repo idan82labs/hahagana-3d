@@ -1,0 +1,12 @@
+# made by status/pipeline/showcase.py from input/, building.json and corrections.json (status/PIPELINE.md, section 2)
+/vendor
+/*/data
+/*/assets
+/*/work
+/*/report
+# links to the viewer
+/*/src
+/*/index.html
+/*/style.css
+# Python packages of status/pipeline/setup.sh
+/.venv

@@ -27,10 +27,10 @@ def chamfer_ring(r, c):
 
 
 class G:
-    def __init__(s, z0, seed=11):
-        s.K, s.z0, s.rnd = Kit(), z0, random.Random(seed)
+    def __init__(s, z0, seed=11, level="L11"):
+        s.K, s.z0, s.rnd, s.level = Kit(), z0, random.Random(seed), level
 
-    def part(s, n, **k): return s.K.part(f"L11/{n}", **k)
+    def part(s, n, **k): return s.K.part(f"{s.level}/{n}", **k)
 
     # ------------------------------------------------------------------ helpers
     def tone(s, lo=.88, hi=1.0, warm=.02, ao=1.0):

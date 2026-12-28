@@ -302,10 +302,10 @@ def widen(o, q, kind, rep, shell, say=None):
 def main(argv):
     opt = {a: argv[i + 1].split(",") for i, a in enumerate(argv[:-1]) if a in ("--office", "--layout")}
     fix, n = "--fix" in argv, 0
-    for v in [a for a in argv if len(a) == 3 and a[0] == "L"] or ["L01", "L02", "L03", "L04", "L05", "L06"]:
+    for v in L.asked(argv, ["L01", "L02", "L03", "L04", "L05", "L06"]):
         O, LV = L.load(v)
         sh = C.shell_of(LV)
-        for k in (["plan"] if v == "L01" else []) + ["open", "exec", "clinic", "studio"]:
+        for k in (["plan"] if L.made_here(v) else []) + ["open", "exec", "clinic", "studio"]:
             f = M.SRC / f"{v}_{k}.json"
             S, new = json.loads(f.read_text()), {}
             for o in O:
@@ -330,7 +330,7 @@ def main(argv):
                 n += 1
             if new:                                            # read again: somebody may have written meanwhile
                 M.write(f, M.dumps({**json.loads(f.read_text()), **new}))
-        if v != "L01" and (not opt.get("--layout") or "plan" in opt["--layout"]):       # the drawing stays, but the extras must not narrow it
+        if not L.made_here(v) and (not opt.get("--layout") or "plan" in opt["--layout"]):       # the drawing stays, but the extras must not narrow it
             D = json.loads((M.DATA / f"layouts/{v}.json").read_text())
             for o in O:
                 q = D[o.id]["plan"]

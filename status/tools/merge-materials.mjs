@@ -1,6 +1,6 @@
 // Merge data/materials.d/*.json -> data/materials.json (later files may add ids, never redefine: first definition wins, conflicts are listed).
-import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
-const D = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../data'), out = {}, from = {}, clash = [];
+import fs from 'node:fs'; import { ROOT } from './root.mjs';
+const D = ROOT + '/data', out = {}, from = {}, clash = [];
 const files = fs.readdirSync(D + '/materials.d').filter(f => f.endsWith('.json')).sort((a, b) => b.startsWith('textures') - a.startsWith('textures') || a.localeCompare(b)); // the Materials team wins
 for (const f of files) for (const [k, v] of Object.entries(JSON.parse(fs.readFileSync(`${D}/materials.d/${f}`)))) { if (k.startsWith('_')) continue; if (out[k]) { clash.push(`${k}: ${from[k]} > ${f}`); continue; } out[k] = v; from[k] = f; }
 // mean colour of rows with a texture set that do not state one (rays and coarse models see it): colour x mean of the set, which pipeline/textures/small.py measures

@@ -2,7 +2,8 @@
 //! `--sheet` shows every room of the storey by day and at night. With `--truth N` the light of the same picture is also path traced with N samples per pixel, and the two are compared.
 use crate::args::Args;
 use crate::atlas;
-use crate::bake::{self, lobes, Stage, LAMPS, SUN_KEYS};
+use crate::bake::{self, lobes, Stage, LAMPS};
+use crate::house::house;
 use crate::images::*;
 use crate::project::*;
 use rt_core::bsdf::Bsdf;
@@ -128,6 +129,7 @@ pub struct Moment {
 }
 impl Moment {
     pub fn new(hours: f64) -> Moment {
+        house(); // sets the place
         let env = Env::at_time(hours, EnvOptions::default());
         // mean radiance of the four lobes and of the upper part of the sky
         let (mut low, mut zenith) = ([(Vec3::ZERO, 0f32); 4], (Vec3::ZERO, 0f32));
@@ -145,7 +147,7 @@ impl Moment {
             }
         }
         let e = env.suns.iter().map(|s| s.illuminance).sum::<Vec3>();
-        let k = &SUN_KEYS;
+        let k = &house().keys;
         let i = (0..6).rev().find(|&i| hours >= k[i]).unwrap_or(0);
         let f = ((hours - k[i]) / (k[i + 1] - k[i])).clamp(0.0, 1.0) as f32;
         let sun = std::array::from_fn(|j| e * if j == i { 1.0 - f } else if j == i + 1 { f } else { 0.0 });
@@ -286,7 +288,7 @@ pub fn view(args: &Args) -> Result<(), String> {
     let dimmers = |hours: f64| match args.text("lamps") {
         Some("on") => [1.0; 3],
         Some("off") => [0.0; 3],
-        _ => { let l = Lamps::auto(solar::sun(hours, &solar::SITE).elevation.to_degrees() as f32); LAMPS.map(|n| l.0[Lamps::index(n.0).unwrap()]) }
+        _ => { let l = Lamps::auto(solar::sun(hours, solar::site()).elevation.to_degrees() as f32); LAMPS.map(|n| l.0[Lamps::index(n.0).unwrap()]) }
     };
     let set = |st: &mut Stage, lamps: [f32; 3]| LAMPS.iter().zip(lamps).for_each(|(n, v)| st.scene.lamps.0[Lamps::index(n.0).unwrap()] = v);
     let out = PathBuf::from(args.text("o").unwrap_or("view.png"));
@@ -298,7 +300,7 @@ pub fn view(args: &Args) -> Result<(), String> {
         let (w, h) = (args.or("w", 640)?, args.or("w", 640)? * 9 / 16);
         let across = args.or("across", 3usize)?;
         let mut sheet = vec![0u8; across * w * list.len().div_ceil(across) * h * 3];
-        for (hours, name) in [(args.or("time", 10.5)?, "day"), (21.0, "night")] {
+        for (hours, name) in [(args.or("time", house().hour(10.5))?, "day"), (house().hour(21.0), "night")] {
             let lamps = if name == "day" { [0.34, 0.75, 0.55] } else { [1.0; 3] };
             set(&mut st, lamps);
             let l = Lit { st: &st, maps: &maps, vol: vol.as_ref(), m: Moment::new(hours), lamps, white };
@@ -314,7 +316,7 @@ pub fn view(args: &Args) -> Result<(), String> {
         }
         return Ok(());
     }
-    let hours: f64 = args.or("time", 10.5)?;
+    let hours: f64 = args.or("time", house().hour(10.5))?;
     let lamps = dimmers(hours);
     set(&mut st, lamps);
     let mut s = Shot::new(args.vec3("cam")?.ok_or("--cam x,y,z")?, args.vec3("look")?.ok_or("--look x,y,z")?, args.or("fov", 60.0)?);

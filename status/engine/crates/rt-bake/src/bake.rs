@@ -8,6 +8,7 @@ use crate::args::Args;
 use crate::atlas::{self, Atlas};
 use crate::bench::process_cpu;
 use crate::guide::{Guide, Guides, Learn, KINDS};
+use crate::house::house;
 use crate::lightmap;
 use crate::project::*;
 use crate::shine::{self, Near};
@@ -42,8 +43,6 @@ const SKY_PART: f32 = 5.0;
 const SUN_PART: f32 = 25.0;
 /// plane of the band file with the covered share of every texel
 pub const COVER: usize = 2 * CHANNELS;
-/// local times of the sun keys, as in src/render/sky.js
-pub const SUN_KEYS: [f64; 7] = [6.0 + 40.0 / 60.0, 8.0, 10.0, 12.0 + 40.0 / 60.0, 15.0, 17.0, 18.0 + 40.0 / 60.0];
 /// sine of the elevation where "low sky" ends (35 degrees)
 pub const LOW: f32 = 0.573_576_4;
 /// rays start this far above a surface, metres
@@ -106,8 +105,8 @@ impl Stage {
     /// `geo`: folder with drafts, see `Project`. `furniture`: also that of the offices, where the storey is not bare: it shades floors and walls, but takes its own light
     /// from the volume
     pub fn new(atlas: &Atlas, variant: &str, geo: Option<&Path>, furniture: bool) -> Result<Stage, String> {
-        let levels = json(&status_dir().join("data/levels.json"))?;
-        let list: Vec<(String, String, f32)> = levels["levels"].as_array().ok_or("data/levels.json: no levels")?.iter().map(|l| (l["id"].as_str().unwrap_or("").into(), l["plan"].as_str().unwrap_or("").into(), l["ffl"].as_f64().unwrap_or(0.0) as f32)).collect();
+        let home = house();
+        let list: Vec<(&str, &str, f32)> = home.storeys.iter().map(|l| (&l.id[..], &l.plan[..], l.ffl)).collect();
         let me = list.iter().position(|l| l.0 == atlas.level).ok_or("unknown level")?;
         let mut p = Project::new(status_dir(), "data/materials.json")?;
         p.use_drafts(geo)?;
@@ -143,16 +142,17 @@ impl Stage {
         p.lightmaps = false;
         // storeys without a second variant are never bare, their furniture is among the instances
         let single = atlas.files.iter().all(|f| f.variant.is_none());
-        let placed = if furniture && variant == "A" { p.add_furniture(&list[me].1, list[me].2, "LOD1")? } else { String::new() };
+        let placed = if furniture && variant == "A" { p.add_furniture(list[me].1, list[me].2, "LOD1")? } else { String::new() };
         // everything else. A file of the atlas can hold nodes of several storeys or serve several storeys
         let mine = |path: &str| atlas.files.iter().filter(|f| f.path == path).flat_map(|f| f.nodes.clone()).collect::<Vec<_>>();
         let ext = "assets/geo/bld_exterior.glb";
-        p.add_storey_parts(ext, 0.0, &[], &mine(ext))?;
+        if p.file(ext).is_file() {
+            p.add_storey_parts(ext, 0.0, &[], &mine(ext))?;
+        }
         for (i, (_, plan, ffl)) in list.iter().enumerate() {
-            let last = i + 1 == list.len();
-            if i > 0 && !last {
-                let f = if i == 1 { "assets/geo/bld_facade_L01.glb" } else { "assets/geo/bld_facade_typ.glb" };
-                p.add_storey_parts(f, *ffl, &[], &if i == me { mine(f) } else { vec![] })?;
+            if let Some(f) = &home.storeys[i].facade {
+                let f = format!("assets/geo/bld_facade_{f}.glb");
+                p.add_storey_parts(&f, *ffl, &[], &if i == me { mine(&f) } else { vec![] })?;
             }
             if i.abs_diff(me) <= 1 {
                 let f = format!("assets/geo/bld_{plan}.glb");
@@ -162,18 +162,21 @@ impl Stage {
         }
         // a stairwell goes on above and below: the lamps of the next storeys shine into it, their doors and partitions keep the daylight out, and where the scene ends it is closed. Open, it
         // would let the sky in
-        let wells = boxes(atlas, |r| r.ends_with("-stairs"));
+        let wells = boxes(atlas, |r| atlas.is_stairs(r));
         let next = || [me.wrapping_sub(1), me + 1].into_iter().filter(|i| *i < list.len());
         if !wells.is_empty() {
             // on some storeys a partition is the wall of the landing
             for i in next() {
-                let layout = p.layout_of_level(&list[i].0).to_string();
+                let layout = p.layout_of_level(list[i].0).to_string();
                 p.add_storey_parts(&format!("assets/geo/fitout_{}.glb", list[i].1), list[i].2, &[format!("*/{layout}")], &[])?;
             }
         }
         for w in wells {
             for i in next() {
                 let file = status_dir().join(format!("data/instances/bld_{}.json", list[i].0));
+                if !file.is_file() {
+                    continue;
+                }
                 let mut q = json(&file)?;
                 if let Some(v) = q["items"].as_array_mut() {
                     v.retain(|i| {
@@ -197,33 +200,33 @@ impl Stage {
                 p.builder.add_instance(i, Affine3A::IDENTITY);
             };
             if me + 2 < list.len() {
-                lid(list[me + 2].2 - 0.37, true);
+                lid(list[me + 2].2 - (home.slab + 0.02) as f32, true);
             }
             if me > 1 {
-                lid(list[me - 1].2 - 0.34, false);
+                lid(list[me - 1].2 - (home.slab - 0.01) as f32, false);
             }
         }
         let file = status_dir().join(format!("data/instances/bld_{}.json", atlas.level));
         if file.is_file() {
             let mut q = json(&file)?;
             let low = q["items"].as_array().into_iter().flatten().map(|i| i["z"].as_f64().unwrap_or(0.0) as f32).fold(f32::MAX, f32::min);
-            let ffl = if list[me].2 > 3.0 && low > 0.7 * list[me].2 { 0.0 } else { list[me].2 }; // heights above the site or above the floor
+            let ffl = if list[me].2 > 3.0 && low > 0.7 * list[me].2 && !home.from_floor(list[me].2) { 0.0 } else { list[me].2 }; // heights above the site or above the floor
             if !furniture && single {
                 q["bare"] = (0.3 + list[me].2 - ffl).into();
             }
             p.add_instances(&q, ffl)?;
         }
-        for f in ["ground", "plaza", "near_civic", "near_yard", "mid"] {
+        for f in &home.site {
             p.add_storey(&format!("assets/geo/site_{f}.glb"), 0.0)?;
         }
         // trees, tables and parasols of the plaza stand in front of the two lower storeys
-        for f in ["plaza_trees", "plaza_furniture"].into_iter().filter(|_| me <= 1) {
+        for f in home.front.iter().filter(|_| me <= 1) {
             let mut q = json(&status_dir().join(format!("data/instances/{f}.json")))?;
             q["lod"] = "LOD1".into();
             p.add_instances(&q, 0.0)?;
         }
         // the land beyond the modelled site
-        p.add_ground("asphalt", -6.0, 3000.0);
+        p.add_ground("asphalt", home.land, 3000.0);
         let white = main_lamps(&mut p.builder.materials).map(|e| Vec3::ONE / e.max(Vec3::splat(1e-6)));
         let mut group = [None; 8];
         LAMPS.iter().enumerate().for_each(|(i, l)| group[Lamps::index(l.0).unwrap()] = Some(i));
@@ -238,7 +241,7 @@ impl Stage {
         scene.mirrors.clear(); // sunlight mirrored by façades is sharp and moves: left to the app
         let lights = Lights::new(&scene);
         // sky of radiance 1, suns of 1 kilolux
-        let suns = SUN_KEYS.iter().map(|&t| { let s = solar::sun(t, &solar::SITE); Sun::new(solar::dir_world(s.azimuth, s.elevation, &solar::SITE), Vec3::ONE) }).collect();
+        let suns = home.keys.iter().map(|&t| { let s = solar::sun(t, solar::site()); Sun::new(solar::dir_world(s.azimuth, s.elevation, solar::site()), Vec3::ONE) }).collect();
         let mut env = Env::new(&(|d: Vec3| if d.y > 0.0 { Vec3::ONE } else { Vec3::ZERO }), suns, EnvOptions { height: 64, ..Default::default() });
         env.sampled = false;
         let g = rt_core::glass::Glass::from_id("glass_facade").unwrap().t;
@@ -398,7 +401,7 @@ pub fn hide_buried(a: &mut Atlas, s: &Scene) -> usize {
 /// Illuminance by the sun of every key (perpendicular illuminance 1), at half resolution
 pub fn direct_sun(a: &Atlas, st: &Stage, spp: u32) -> Map {
     let k = 1;
-    let mut m = Map::new(a.size >> k, SUN_KEYS.len());
+    let mut m = Map::new(a.size >> k, house().keys.len());
     let (n, ch) = (m.size, m.ch);
     let rows: Vec<Vec<(usize, [f32; 7])>> = par::map(n, |y| {
         let mut out = vec![];
@@ -996,7 +999,7 @@ pub fn bake(args: &Args) -> Result<(), String> {
     let (cache_spp, probe_spp): (u32, u32) = (args.or("cache-spp", 128)?, args.or("probes", 256)?);
     let own = own_print(&a, &st);
     let base = format!("version {VERSION}, coarse {cache_spp}, storey {own:016x}{}", if st.furnished { FURNISHED } else { "" });
-    let high = if heights(level) == HEIGHTS { String::new() } else { format!(" at {:?} m", heights(level)) };
+    let high = if house().heights(level) == house().usual { String::new() } else { format!(" at {:?} m", house().heights(level)) } + &house().mark;
     let part = if rooms.is_empty() { String::new() } else { format!(", only {}", rooms.join(" ")) };
     let (key, rest) = (format!("{base}, {size} px, {spp} samples, {probe_spp} per probe{high}{part}"), format!(", around {:016x}", st.print[1]));
     let note = dir.join(format!("{level}{variant}.{size}.key"));
@@ -1158,15 +1161,6 @@ fn stored(path: &Path, key: &str, size: usize, outside: &mut Outside) -> Option<
     Some((Map { size, ch: CHANNELS, px, ok: b[..n].iter().map(|&v| v != 0).collect() }, guides))
 }
 
-/// Heights of the probes above the finished floor, evenly spaced
-pub const HEIGHTS: [f32; 3] = [0.4, 1.5, 2.6];
-/// The ground floor is 6 m high: ducts, beams and pendants hang above what would do for an office
-pub fn heights(level: &str) -> [f32; 3] {
-    if level == "L00" { [0.4, 2.9, 5.4] } else { HEIGHTS }
-}
-/// B coordinates of the first probe, spacing, number along x and y: covers the whole building
-pub const GRID: ([f32; 2], f32, [usize; 2]) = ([-0.5, -0.5], 1.0, [78, 41]);
-
 /// Irradiance on the six sides of a small cube at `p`: +x -x +y -y +z -z of the world
 fn six(st: &Stage, sun: &Map, cache: &Map, outside: &Outside, p: Vec3, i: usize, spp: u32) -> [[f32; CHANNELS]; 6] {
     let (w, o) = (st.world(), options(6));
@@ -1255,15 +1249,15 @@ pub const PROBE: usize = CHANNELS - 1;
 pub fn volume(a: &Atlas, st: &Stage, sun: &Map, cache: &Map, outside: &Outside, spp: u32, part: Option<(&[f32], Vec<[f32; 4]>)>) -> Result<Vec<f32>, String> {
     const L: usize = PROBE * 4;
     let ffl = atlas::storey(&a.level)?.1;
-    let (org, step, [nx, ny]) = GRID;
-    let heights = heights(&a.level);
+    let (org, step, [nx, ny]) = house().grid;
+    let heights = house().heights(&a.level);
     let n = nx * ny * heights.len();
     if part.as_ref().is_some_and(|p| p.0.len() != n * L) {
         return Err("the finished volume has another size".into());
     }
     let within = |b: &[[f32; 4]], p: Vec3| { let q = world_to_b(p); b.iter().any(|b| q.x > b[0] && q.y > b[1] && q.x < b[2] && q.y < b[3]) };
     // stairs go on above and below
-    let wells = boxes(a, |r| r.ends_with("-stairs"));
+    let wells = boxes(a, |r| a.is_stairs(r));
     let at = |i: usize| -> Vec3 {
         let (x, y, h) = (i % nx, i / nx % ny, i / (nx * ny));
         vec3(org[0] + x as f32 * step, ffl + heights[h], -(org[1] + y as f32 * step))
@@ -1408,7 +1402,7 @@ pub fn check(args: &Args) -> Result<(), String> {
         println!("  {:10} {:.3}   {:4.1} % ({:.1} %)", name[c], m / r.max(1e-12), 100.0 * d / r.max(1e-12), 100.0 * n / r.max(1e-12));
     }
     // the light of three moments per room
-    let moments = [(10.5, 0.0), (17.0, 0.0), (21.0, 1.0)].map(|(h, on)| (Moment::new(h), on));
+    let moments = [(10.5, 0.0), (17.0, 0.0), (21.0, 1.0)].map(|(h, on)| (Moment::new(house().hour(h)), on));
     if let Some((nx, ny)) = grid {
         let lux = |c: &[f32]| moments.each_ref().map(|m| 1000.0 * (luminance(m.0.day(c)) + m.1 * luminance(vec3(c[12], c[13], c[14]))));
         let mut v = vec![nx as f32, ny as f32];

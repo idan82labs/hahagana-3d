@@ -15,9 +15,8 @@ import numpy as np
 from shapely.geometry import LineString, MultiPolygon, Point, Polygon, box
 from shapely.ops import unary_union
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "pipeline/building"))
-from interior_plan import CEIL, LAP, Level, left, mitre, polys, rect, right, ring, rings, tri, unit  # noqa: E402,F401
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "building"))
+from interior_plan import CEIL, HOME, LAP, OWN, ROOT, Level, left, mitre, polys, rect, right, ring, rings, tri, unit  # noqa: E402,F401
 
 TOP = CEIL + .17                      # upper end of the shell's walls = section of the cutaway
 SINK = .005                           # how far walls reach into the shell

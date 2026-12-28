@@ -22,11 +22,11 @@ def leaf(id, root):
 def build(B, F, root):
     L = B.L; X = B.k.part(f"{L.level}/proxy", rt="proxy")
     for r in L.rooms:
-        if r.kind not in SEEN: continue
+        if r.kind not in SEEN and not getattr(r, "use", None): continue
         B.on(r); g = clean(r.poly.simplify(.012)); h = B.holes_of(r); g = g if h is None else g.difference(h); x0, y0, x1, y1 = r.poly.bounds
-        B.flat(X, FLOOR.get("wet" if style(r) == "wet" else r.kind, "concrete_polished"), g, .003); B.flat(X, "ceiling_acoustic" if r.kind == "office" else "ceiling_gypsum", g, CEIL, up=False)
+        B.flat(X, FLOOR.get(style(r) if style(r) == "wet" or getattr(r, "use", None) else r.kind, "concrete_polished"), g, .003); B.flat(X, "ceiling_acoustic" if r.kind == "office" else "ceiling_gypsum", g, CEIL, up=False)
     for f in L.faces:
-        if f.room is None or f.room.kind not in SEEN or f.L < .03: continue
+        if f.room is None or f.room.kind not in SEEN and not getattr(f.room, "use", None) or f.L < .03: continue
         st = style(f.room); mat, tint, _ = WALL[st]; g = box(0, 0, f.L, CEIL); B.on(f.room)
         for lo, hi, z0, z1, o in f.notch: g = g.difference(box(lo - (1 if lo < .001 else 0), z0 - 1 if z0 <= 0 else z0, hi + (1 if hi > f.L - .001 else 0), z1))
         B.plane(X, STONE if st == "lift_lobby" else mat, f.p, f.d, g, (float(f.p @ f.d), 0), color=None if st == "lift_lobby" else tint)

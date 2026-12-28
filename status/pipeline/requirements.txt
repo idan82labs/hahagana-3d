@@ -1,0 +1,17 @@
+# Python packages of the stages of status/pipeline/showcase.py, with the versions they were tried with (Python 3.13; there are ready-made ones for 3.12 to 3.14 on Linux and on macOS 15 or newer with Apple silicon). `showcase.py doctor` compares them with what is installed, setup.sh installs them.
+# Which scripts are started and what they import: python3 status/pipeline/lib/test_driver.py checks that this list is complete.
+numpy==2.5.3
+scipy==1.18.1
+shapely==2.2.0
+opencv-python-headless==5.1.0.95
+mapbox_earcut==2.1.0
+# site: ground meshes with fixed edges; compass and map coordinates
+pythoncdt==2.1.1
+pyproj==3.8.0
+# read: PDF, DXF, pictures
+pymupdf==2.3
+ezdxf==1.4.5
+pillow==13.0.0
+scikit-image==0.26.0
+# shell: letters of the building's name
+fonttools==4.69.1

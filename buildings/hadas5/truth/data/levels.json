@@ -1,0 +1,17 @@
+{
+ "_doc": "Heights in metres above the finished ground floor. Written by pipeline/plantest/hadas.py.",
+ "slab": 0.35,
+ "ceiling": 2.8,
+ "storey": 3.6,
+ "sidewalk": -0.15,
+ "roof_balustrade_h": 1.1,
+ "facade": {"floor_transom_rel": 0.0, "spandrel_rel": [2.8, 3.6], "window_rel": [0.9, 2.7], "window_rel_L00": [0.9, 3.2], "door_transom": 2.5, "parapet_top": 20.3, "overrun_top": 22.1},
+ "levels": [
+  {"id": "L00", "ffl": 0.0, "h": 4.8, "role": "ground", "plan": "L00", "facade": "ground", "name_he": "קומת קרקע", "name_en": "Ground floor"},
+  {"id": "L01", "ffl": 4.8, "h": 3.6, "role": "office", "plan": "L01", "facade": "typ", "name_he": "קומה 1", "name_en": "Floor 1"},
+  {"id": "L02", "ffl": 8.4, "h": 3.6, "role": "office", "plan": "L02", "facade": "typ", "name_he": "קומה 2", "name_en": "Floor 2"},
+  {"id": "L03", "ffl": 12.0, "h": 3.6, "role": "office", "plan": "L02", "facade": "typ", "name_he": "קומה 3", "name_en": "Floor 3"},
+  {"id": "L04", "ffl": 15.6, "h": 3.6, "role": "office", "plan": "L04", "facade": "typ", "name_he": "קומה 4", "name_en": "Floor 4"},
+  {"id": "L05", "ffl": 19.2, "h": 2.9, "role": "roof", "plan": "L05", "facade": "roof", "name_he": "גג", "name_en": "Roof"}
+ ]
+}

@@ -1,0 +1,21 @@
+{
+ "_doc": "What every building sees of status/: `showcase.py link` makes a link for each of these files, and for nothing else. code = whole things; files = patterns (* anything but a slash, ** anything, {a,b} one of these), one link per file; not = files that match, but belong to STATUS alone. A building's own file at such a place wins and stays. materials.d and furniture.d take fragments of the building beside those of the library; the link step joins them.",
+ "code": ["src", "index.html", "style.css"],
+ "files": [
+  "assets/{core,rt,wg}/**",
+  "assets/bake/*.wasm",
+  "assets/ui/fonts/*",
+  "assets/{furniture,plants,people,vehicles,street}/**",
+  "assets/{tex,tex_lo}/**",
+  "data/{materials,furniture,palettes,vehicles,street,people,lod}.json",
+  "data/furniture_catalog.json",
+  "data/{materials,furniture,plants}.d/*.json",
+  "data/credits/{furniture_lobby,people,plants_low,street,textures_ext,textures_int,tools,trees,ui}.json"
+ ],
+ "not": [
+  "assets/furniture/{lobby_directory,lobby_screen_logo}.glb",
+  "assets/street/{hoarding_panel,sign_street_name,sign_street_name_hashalom}.glb",
+  "assets/tex/hoarding/**",
+  "data/furniture.d/{balcony,site_civic,site_mid,site_yard}.json"
+ ]
+}

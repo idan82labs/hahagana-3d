@@ -29,6 +29,8 @@ from shapely.ops import unary_union
 import options_lib as L
 from options_lib import DATA, RES, V2, WORK, corners, extent, left, place_boxes, pose, pt, seg_box, unit
 import L05_check as X  # noqa: E402  (slices of the real models)
+from plain import slicer  # noqa: E402
+slicer(X)
 
 TOL = .006
 _F = WORK / "pairs.pkl"
@@ -50,6 +52,7 @@ def load():
 
 _mem = load()
 NOPAIR = {"rug_rect", "rug_round"}
+SEAT = .014                                           # the splash back stands on the upstand of the counter: both share one slice, not one place
 
 
 def save():
@@ -240,7 +243,7 @@ def check(o, q, kind, deep=True, shell=None, ways=False):
         if c < first or (A["id"] in NOPAIR) != (C["id"] in NOPAIR) and True:
             continue
         d = real(A, C) if deep else 1.
-        if d > TOL:
+        if d > TOL and not (not L.OWN and d < SEAT and "kitchen_splash" in (A["id"], C["id"])):
             out.append(("pair", f"{tag(A)} / {tag(C)}", d))
     # door leaves and a step in front of every door
     stand = [k for k in range(first, len(I)) if b[k][6] < .3 and b[k][7] > .02]
@@ -373,7 +376,7 @@ def shell_of(LV):
 
 def main(a):
     opt = {k: a[a.index(k) + 1].split(",") for k in ("--office", "--layout") if k in a}
-    lv = [x for x in a if x.startswith("L") and len(x) == 3] or ["L04", "L02", "L03", "L05", "L06", "L01"]
+    lv = L.asked(a, ["L04", "L02", "L03", "L05", "L06", "L01"])
     hard, seen = 0, Counter()
     for v in lv:
         O, LV = L.load(v)
@@ -390,7 +393,7 @@ def main(a):
                 q = (Y.get(o.id) or {}).get(k)
                 if not q or ("--layout" in opt and k not in opt["--layout"]):
                     continue
-                R = check(o, q, k if not (v == "L01" and k == "plan") else "own", shell=sh, ways=k != "shell")
+                R = check(o, q, k if not (L.made_here(v) and k == "plan") else "own", shell=sh, ways=k != "shell")
                 seen["layouts"] += 1
                 seen["items"] += len(q.get("items", [])) + len(q.get("extras", []))
                 for w, t, s in R:

@@ -225,12 +225,12 @@ def finish(front, flank, mat):
     return [(flank, "alu_fin_side"), (front, "alu_fin")] if mat == "alu_white" else None
 
 
-def curtain(K, R, sys_, rows, ends=("wall", "wall"), doors=(), blocked=(), z_top_panel=None, nodes=None, lo=0.0, hi=None, key="", frame_mat="alu_white", in_mat="alu_white", no_fin=(), lids=True, seal_mat="fac_joint", cell_mat=None, room=(None, None), free=None):
+def curtain(K, R, sys_, rows, ends=("wall", "wall"), doors=(), blocked=(), z_top_panel=None, nodes=None, lo=0.0, hi=None, key="", frame_mat="alu_white", in_mat="alu_white", no_fin=(), lids=True, seal_mat="fac_joint", cell_mat=None, room=(None, None), free=None, neck_mat=None, door_fn=None):
     """unitised curtain wall.
     rows = [(z0, z1, what, joint_below, joint_above)], what: vision | spandrel | retail | screen
-    joints: stack (unit joint at a storey line: half cap + dark sleeve) | cap (full transom) | seal (flush silicone joint) | base | head | none
+    joints: stack (unit joint at a storey line: half cap + dark sleeve) | cap (full transom) | seal (flush silicone joint) | base | foot (room for a kerb of the caller's own) | head | none
     """
-    G, F = K.part(nodes["glass"]), K.part(nodes["frames"]); hi = R.L if hi is None else hi; W = sys_.wf / 2; N = sys_.neck / 2; I = sys_.wi / 2
+    G, F = K.part(nodes["glass"]), K.part(nodes["frames"]); hi = R.L if hi is None else hi; W = sys_.wf / 2; N = sys_.neck / 2; I = sys_.wi / 2; neck_mat = neck_mat or NECK
     P, fills = posts(R, ends, lo=lo, hi=hi); zb, zt = rows[0][0], rows[-1][1]
     zj0 = zb + (JOINT if rows[0][3] == "stack" else 0); zj1 = zt - (JOINT if rows[-1][4] == "stack" else 0)
     cap0, cap1 = sys_.cap; e = .004 if cap1 - cap0 > .05 else .003; f0, f1 = sys_.frame; gl = sys_.glass
@@ -244,13 +244,13 @@ def curtain(K, R, sys_, rows, ends=("wall", "wall"), doors=(), blocked=(), z_top
             vbar(F, R, [(a, cap1), (a, cap0 + e), (a + e, cap0), (b - e, cap0), (b, cap0 + e), (b, cap1)], zj0, zj1, frame_mat, skip=[lambda q0, q1: neck and q0[1] == cap1 == q1[1]],
                  mats=finish(lambda q0, q1: max(q0[1], q1[1]) < cap0 + e + 1e-6, lambda q0, q1: abs(q0[0] - q1[0]) < 1e-9, frame_mat))
             if neck:                      # neck between the outer cap and the room-side profile
-                for q, plus in ((na, False), (nb, True)): cross(F, R, q, cap1, f0, zj0, zj1, NECK, plus, ao(.55))
+                for q, plus in ((na, False), (nb, True)): cross(F, R, q, cap1, f0, zj0, zj1, neck_mat, plus, ao(.55))
                 for q0, q1 in ((a, na), (nb, b)): 
-                    if q1 - q0 > .001: rect(F, R, q0, q1, zj0, zj1, cap1, NECK, False)
+                    if q1 - q0 > .001: rect(F, R, q0, q1, zj0, zj1, cap1, neck_mat, False)
     # ---- cells
     Q = [q for q, _ in P]; zones = []
     for z0, z1, what, jb, ja in rows: zones.append((z0, z1, what, jb, ja))
-    clr = {"stack": .026, "cap": .024, "seal": .009, "base": .110, "head": .030, "none": 0.0}
+    clr = {"stack": .026, "cap": .024, "seal": .009, "base": .110, "foot": .110, "head": .030, "none": 0.0}
     for i, (sa, sb) in enumerate(zip(Q[:-1], Q[1:])):
         ka, kb = P[i][1], P[i + 1][1]; ga = sa + (N - .004 if ka == "fin" else N); gb = sb - (N - .004 if kb == "fin" else N)
         ia, ib = max(lo, sa + (I if ka == "fin" else sys_.wi * .7)), min(hi, sb - (I if kb == "fin" else sys_.wi * .7)); mid = (sa + sb) / 2
@@ -258,7 +258,7 @@ def curtain(K, R, sys_, rows, ends=("wall", "wall"), doors=(), blocked=(), z_top
         for j, (z0, z1, what, jb, ja) in enumerate(zones):
             g0, g1 = z0 + clr[jb], z1 - clr[ja]; k = (key, i, j)
             if dr and j == dr.get("row", 0):
-                door(K, R, sa, sb, z0, z1, g1, dr, sys_, nodes, k, frame_mat, in_mat); continue
+                (door_fn or door)(K, R, sa, sb, z0, z1, g1, dr, sys_, nodes, k, frame_mat, in_mat); continue
             if what == "blank" and free and free(sa, sb): what = "spandrel"
             if blk or what == "blank":
                 panel(F, R, sa + N + .001, sb - N - .001, g0, g1, gl - .004, "fac_panel", e=.004, back=.03)

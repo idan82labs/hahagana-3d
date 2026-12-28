@@ -20,10 +20,12 @@ import cv2
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
-sys.path[:0] = [str(HERE), str(HERE.parent / "plan")]
+sys.path[:0] = [str(HERE), str(HERE.parent / "shell"), str(HERE.parent / "plan")]
+from plans import OWN, ROOT, floors  # noqa: E402
+from plain import plain, slicer  # noqa: E402
 import L05_check as X  # noqa: E402  (triangles() of the furniture models)
 
-ROOT, CAT, FAR = HERE.parents[1], X.CAT, .030
+CAT, FAR = slicer(X).CAT, .030
 WALLS = ("acoustic_slats", "acoustic_panel", "basin_acc", "gallery_painting", "gallery_painting_b", "gallery_painting_c", "grab_bar", "grab_bars", "hand_dryer", "kitchen_splash", "kitchen_wall_units", "kitchen_wall_units_s",
          "mirror_wall", "shower_seat", "shower_set", "changing_table", "towel_dispenser", "tv_wall", "whiteboard", "menu_board", "menu_board_wide", "thermostat", "wall_socket", "wall_switch", "fire_cabinet")
 _tri, _foot, _wall = {}, {}, {}
@@ -120,7 +122,7 @@ def shell(level):
             p = ROOT / f"assets/geo/{f}.glb"
             if not p.exists():
                 continue
-            b = p.read_bytes()
+            b = plain(p).read_bytes()
             n = struct.unpack("<I", b[12:16])[0]
             j, B = json.loads(b[20:20 + n]), b[28 + n:]
 
@@ -142,7 +144,7 @@ def shell(level):
                     T.append(t)
                     O += [a[0] if f.startswith("fit") else ""] * len(t)
                     K += [a[1] if f.startswith("fit") else ""] * len(t)
-        T = np.concatenate(T)
+        T = np.concatenate(T or [np.zeros((0, 3, 3))])                 # nothing: the storey has not been built yet
         _wall[level] = T, T.min(1), T.max(1), np.array(O), np.array(K)
     return _wall[level]
 
@@ -219,5 +221,5 @@ def settle(level, D, fresh=(), say=None):
 
 
 if __name__ == "__main__":
-    for lv in sys.argv[1:] or ["L01", "L02", "L03", "L04", "L05", "L06"]:
+    for lv in sys.argv[1:] or floors():
         print(lv, settle(lv, json.loads((ROOT / f"data/layouts/{lv}.json").read_text(encoding="utf-8")), say=lambda *a: print("  ", *a)), flush=True)

@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""Checks the stage `shell` on invented houses, about 15 s each: python3 status/pipeline/shell/test_shell.py [box ell slant low tower]      (default: box slant)
+or a finished building by its files:                          SHOWCASE_ROOT=buildings/ID python3 status/pipeline/shell/test_shell.py --here
+
+The houses come from plot/sample.py (ground floor set back below the storeys, corners at any angle, no roof drawn); one storey gets rooms without furniture, without windows and without an entrance: what the
+rules add there is measured, then every file is checked: materials that exist, no faces of two materials in one plane, no gap between storeys, nothing outside the plan, triangles, instances that stand in rooms."""
+import json, math, os, shutil, subprocess, sys, tempfile, time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent; PIPE = HERE.parent
+
+
+def rooms(root):
+    """a storey as a first sketch would show it: rooms and doors, no windows, no furniture; one pan is turned the wrong way"""
+    f = root / "data/plan/L01.json"; P = json.loads(f.read_text()); O = P["outline"]; x0, y0 = min(p[0] for p in O), min(p[1] for p in O); q = lambda a, b, c, d: [[round(x0 + a, 3), round(y0 + b, 3)], [round(x0 + c, 3), round(y0 + b, 3)], [round(x0 + c, 3), round(y0 + d, 3)], [round(x0 + a, 3), round(y0 + d, 3)]]
+    P["inner"] = None; P["facade"] = []; r = lambda i, k, n, *a: dict(id=i, kind=k, name_en=n, name_he=n, poly=q(*a)); w = lambda i, k, a, b, c, d, t=.15: dict(id=i, kind=k, a=[x0 + a, y0 + b], b=[x0 + c, y0 + d], t=t)
+    d = lambda i, wall, x, y, n, k="single", wide=.9: dict(id=i, kind=k, wall=wall, c=[x0 + x, y0 + y], w=wide, h=2.1, hinge=[x0 + x - wide / 2, y0 + y], open_to=[x0 + x - wide / 2, y0 + y + n * wide])
+    from shapely.geometry import Polygon
+    P["inner"] = [[round(v, 3) for v in p] for p in list(Polygon(O).buffer(-.3, join_style=2).exterior.coords)[:-1]]
+    P["rooms"] = [r("L01-01", "office", "Office 1", .3, .3, 10.9, 6.7), r("cor", "corridor", "Corridor", .3, 6.85, 14, 8.6), r("m", "wc_m", "WC men", .3, 8.75, 3.3, 13), r("f", "wc_f", "WC women", 3.45, 8.75, 7.2, 13), r("a", "wc_acc", "WC accessible", 7.35, 8.75, 9.4, 10.9), r("st", "stairs", "Stairs", 11.05, .3, 14, 6.7)]
+    P["walls"] = [w("w1", "demising", 0.3, 6.775, 14.1, 6.775), w("w2", "demising", 10.975, .3, 10.975, 6.7), w("w3", "core", 14.1, .3, 14.1, 8.7, .2), w("w4", "wc", .3, 8.675, 14, 8.675), w("w5", "wc", 3.375, 8.75, 3.375, 13), w("w6", "wc", 7.275, 8.75, 7.275, 13), w("w7", "wc", 9.475, 8.75, 9.475, 11), w("w8", "wc", .3, 13.075, 9.5, 13.075), w("w9", "wc", 7.35, 10.975, 9.4, 10.975)]
+    P["doors"] = [d("d1", "w1", 5, 6.775, -1, wide=1.0), d("d2", "w4", 1.8, 8.675, 1), d("d3", "w4", 5.2, 8.675, 1), d("d4", "w4", 8.4, 8.675, 1), d("d5", "w1", 12.5, 6.775, -1, wide=1.0)]; f.write_text(json.dumps(P))
+    f = root / "data/offices.json"; f.write_text(json.dumps([dict(id="L01-01", level="L01", index=1, name_en="Office 1", name_he="משרד 1", area=67.8, poly=P["rooms"][0]["poly"], entry=P["doors"][0]["c"], layout_default="open")]))
+    f = root / "data/levels.json"; J = json.loads(f.read_text()); J["levels"] = [l for l in J["levels"] if l["role"] != "roof"]
+    for l in J["levels"]: l.setdefault("facade", "ground" if l["role"] == "ground" else "typ")
+    f.write_text(json.dumps(J)); g = root / "data/plan/L00.json"; P = json.loads(g.read_text())
+    for e in P["facade"]: e["doors"] = []
+    g.write_text(json.dumps(P))
+
+
+def check():
+    """runs with SHOWCASE_ROOT set"""
+    sys.path[:0] = [str(HERE), str(PIPE / "lib"), str(PIPE / "building")]; import numpy as np, planes, plans; from shapely.geometry import LineString, Point, Polygon; from shapely.ops import unary_union
+    root = plans.ROOT; bad, n = [], [0]; L = plans.levels(); LIB = json.loads((root / "data/materials.json").read_text()); LIB = LIB.get("materials", LIB); CAT = json.loads((root / "data/furniture.json").read_text()); CAT = CAT.get("items", CAT)
+    def ok(c, *text):
+        n[0] += 1
+        if not c: bad.append(" ".join(str(t) for t in text))
+    # ---- what the rules add to a plan
+    for p in plans.plans("ground", "office"):
+        P = plans.load_level(p); role = plans.level(p)["role"]; rule = [f for f in P["facade"] if f.get("src") == "rule"]
+        for f in P["facade"]:
+            W = sorted((w["s0"], w["s1"]) for w in f["windows"]); l = math.dist(f["a"], f["b"]); ok(all(a >= -.01 and b <= l + .01 for a, b in W) and all(b[0] > a[1] for a, b in zip(W, W[1:])), p, f["id"], "windows overlap or stand beside the wall", W); ok(all(w["sill"] < w["head"] for w in f["windows"]), p, f["id"], "sill above head")
+        if role == "ground": ok(any(f["doors"] for f in P["facade"]) or P["doors"], p, "nobody can enter")
+        if rule: ok(any(f["windows"] or f["kind"] == "curtain" for f in rule), p, "no windows by rule")
+        for r in P["rooms"]:
+            if not r["kind"].startswith("wc") or plans.area(r["poly"]) < 1.2: continue
+            g = Polygon(r["poly"]).buffer(.03); F = [f for f in P["fixtures"] if g.contains(Point(f["p"]))]; K = [f["id"] for f in F]; ok(any(k.startswith("wc_pan") for k in K) and any(k.startswith("basin") for k in K), p, r["id"], "WC without pan or basin", K)
+            H = [f for f in F if f["id"] in ("wc_pan", "wc_pan_acc", "urinal", "basin_counter", "basin_acc")]; ok(all(math.dist(a["p"], b["p"]) > .45 for i, a in enumerate(H) for b in H[:i]), p, r["id"], "pieces stand in each other")
+            for f in H: t = math.radians(f["rot"]); q = LineString([f["p"], (f["p"][0] + math.sin(t) * .6, f["p"][1] - math.cos(t) * .6)]); ok(not g.buffer(-.06).contains(q), p, r["id"], f["id"], "does not hang on a wall", f["p"])
+    # ---- the files
+    G = root / "assets/geo"; files = sorted(f for f in G.glob("bld_*.glb") if "_int_" not in f.name); names = {l["facade"] for l in L if l.get("facade")}; want = {f"bld_facade_{q}.glb" for q in names} | {f"bld_{p}.glb" for p in plans.plans()} | {"bld_exterior.glb"}; ok(want <= {f.name for f in files}, "files missing:", sorted(want - {f.name for f in files}))
+    out = {p: Polygon(plans.load_level(p)["outline"]).buffer(0) for p in plans.plans("ground", "office")}; wide = unary_union(list(out.values()))
+    for f in files:
+        if f.name not in want: continue
+        m = planes.Model(str(f)); mats = {q["name"] for q in m.js["materials"]}; ok(not mats - set(LIB), f.name, "materials unknown:", sorted(mats - set(LIB))); ok(len(m.P) < 120000, f.name, len(m.P), "triangles"); V = m.P.reshape(-1, 3); ok(np.isfinite(V).all(), f.name, "numbers")
+        twin = [r for r in planes.apart(str(f), .0025, 12, dry=True) if r[2] > 25]; ok(len(twin) < 4, f.name, len(twin), "pairs of faces in one plane", twin[:3])
+        x0, x1, y0, y1 = V[:, 0].min(), V[:, 0].max(), -V[:, 2].max(), -V[:, 2].min(); b = wide.bounds; ok(x0 > b[0] - 3.2 and y0 > b[1] - 3.2 and x1 < b[2] + 3.2 and y1 < b[3] + 3.2, f.name, "stands far outside the plan", (round(x0, 2), round(y0, 2), round(x1, 2), round(y1, 2)))
+        if f.name.startswith("bld_facade_") and not f.name.endswith("_roof.glb"): l = next(l for l in L if f"bld_facade_{l['facade']}.glb" == f.name); ok(abs(V[:, 1].max() - l["h"]) < .02 and V[:, 1].min() < .005, f.name, "does not fill its storey:", round(float(V[:, 1].min()), 3), round(float(V[:, 1].max()), 3), "of", l["h"])
+    for f in sorted((root / "data/instances").glob("bld_*.json")):
+        I = json.loads(f.read_text())["items"]; odd = sorted({i["id"] for i in I if not ((root / i["id"]).exists() if "/" in i["id"] else i["id"] in CAT)}); ok(not odd, f.name, "unknown pieces:", odd[:5]); ok(all(wide.buffer(3).contains(Point(i["p"][:2])) for i in I), f.name, "pieces outside the building")
+    for q in ("lobby_desk", "lobby_desk_dark", "laptop"): ok(not (root / f"assets/furniture/{q}.glb").is_symlink(), q, "still carries the mark of STATUS")
+    print(f"{root.name}: {n[0]} checks, {len(bad)} failed, {len(files)} files" + "".join(f"\n  ! {b}" for b in bad)); return 1 if bad else 0
+
+
+def main():
+    a = sys.argv[1:]
+    if "--here" in a or os.environ.get("SHELL_TEST"): return check()
+    sys.path[:0] = [str(PIPE), str(PIPE / "lib"), str(PIPE / "plot")]; os.environ.pop("SHOWCASE_ROOT", None); from sample import sample; import showcase; bad = 0
+    for shape in [q for q in a if q[0] != "-"] or ("box", "slant"):
+        t = time.time(); top = Path(tempfile.mkdtemp(prefix="shell-")); root = top / shape
+        try:
+            sample(root, shape); rooms(root); showcase.link(root, quiet=True); (top / "vendor").unlink(missing_ok=True); env = {**os.environ, "SHOWCASE_ROOT": str(root), "SHELL_TEST": "1"}
+            r = subprocess.run([sys.executable, str(HERE / "run.py"), "--jobs", "2"], env=env, capture_output=True, text=True)
+            if r.returncode: print(f"{shape}: run.py failed\n" + "\n".join(q for q in r.stdout.splitlines() if "FAILED" in q or q.startswith("  ") and "Error" in q)); bad += 1; continue
+            r = subprocess.run([sys.executable, __file__, "--here"], env=env, capture_output=True, text=True); bad += r.returncode != 0; print((r.stdout or r.stderr[-1500:]).strip() + f", {time.time() - t:.0f} s")
+        finally: shutil.rmtree(top, ignore_errors=True)
+    return 1 if bad else 0
+
+
+if __name__ == "__main__": sys.exit(main())

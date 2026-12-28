@@ -3,7 +3,8 @@
 use crate::args::Args;
 use crate::atlas::{self, Atlas};
 use crate::bench::process_cpu;
-use crate::bake::{self, Bands, AO, CHANNELS, COVER, DAY, GRID, HEIGHTS, LAMP, PROBE, SUN};
+use crate::bake::{self, Bands, AO, CHANNELS, COVER, DAY, LAMP, PROBE, SUN};
+use crate::house::house;
 use crate::lightmap::{self, Filter, Halves};
 use crate::project::*;
 use crate::view::{Baked, Moment};
@@ -143,7 +144,9 @@ impl Maps {
 }
 
 /// Height of the wall between the joint of two storeys and the floor of the upper one
-const SLAB: f32 = 0.35;
+fn slab() -> f32 {
+    house().slab as f32
+}
 /// Texel on the wall of a stairwell: axis and direction it looks to, place of the wall and along it, metres above the joint, light of the lamps
 struct Wall {
     side: (usize, bool),
@@ -158,7 +161,7 @@ fn walls(a: &Atlas, k: u32, lift: f32, light: impl Fn(usize, usize) -> Option<f3
     let n = a.size >> k;
     let one = |i: usize| {
         let (x, y) = (i % n, i / n);
-        a.chart_of_block(x, y, k).filter(|c| a.charts[*c as usize].room.ends_with("-stairs"))?;
+        a.chart_of_block(x, y, k).filter(|c| a.is_stairs(&a.charts[*c as usize].room))?;
         let light = light(x, y)?;
         let (u, v, f) = (0..1usize << (2 * k)).find_map(|q| { let (u, v) = ((x << k) + (q & ((1 << k) - 1)), (y << k) + (q >> k)); Some((u, v, a.face_at(u, v)?)) })?;
         let p = f.o + f.u * (u as f32 + 0.5) + f.v * (v as f32 + 0.5);
@@ -186,10 +189,10 @@ fn meet(own: &[Wall], below: &[Wall]) -> Vec<(usize, f32)> {
     let one = |w: &Wall| {
         let near = ratio.iter().filter(|r| r.0 == w.side && (r.1 - w.plane).abs() < 0.4);
         let (sum, n) = near.fold((0.0, 0.0), |s, r| { let e = (-((r.2 - w.along) / 0.3).powi(2)).exp() + 1e-9; (s.0 + e * r.3, s.1 + e) });
-        let t = (w.up / SLAB).clamp(0.0, 1.0);
+        let t = (w.up / slab()).clamp(0.0, 1.0);
         (w.texel, ((1.0 - t * t * (3.0 - 2.0 * t)) * if n > 0.0 { sum / n } else { middle }).exp())
     };
-    own.iter().filter(|w| w.up > -0.05 && w.up < SLAB).map(one).collect()
+    own.iter().filter(|w| w.up > -0.05 && w.up < slab()).map(one).collect()
 }
 /// The app shows floors 7 to 10 with the map of floor 6. The storey above them (the roof house) has other lamps in its stairwells than floor 7, so the light would jump at the joint.
 /// `px`: light of the lamps of this storey, three colours, `known`: texels with samples. Returns the factor at the joint (median)
@@ -204,14 +207,14 @@ fn join_stairs(a: &Atlas, k: u32, px: &mut [Vec<f32>], known: &[bool], args: &Ar
     let dir = |name: &str, d: PathBuf| args.text(name).map_or(d, PathBuf::from);
     let maps = Baked::load(&dir("against", status_dir().join("assets/bake")), plan, "A", "high")?;
     let b = Atlas::load(&dir("against-atlas", atlas::default_dir()), plan)?;
-    let joint = ffl - SLAB;
+    let joint = ffl - slab();
     let lift = atlas::storey(id)?.1 - atlas::storey(plan)?.1 - joint;
     let n = a.size >> k;
     let own = walls(a, k, -joint, |x, y| { let i = y * n + x; known[i].then(|| luminance(vec3(px[0][i], px[1][i], px[2][i]))) });
     let kb = (b.size / maps.size()).trailing_zeros();
     let below = walls(&b, kb, lift, |x, y| { let t = maps.texel(x, y); (b.cells(x, y, kb) > 0).then(|| luminance(vec3(t[LAMP], t[LAMP + 1], t[LAMP + 2]))) });
     let new = meet(&own, &below);
-    let mut at_joint: Vec<f32> = own.iter().filter(|w| w.up > -0.05 && w.up < SLAB).zip(&new).filter(|(w, _)| w.up.abs() < 0.05).map(|(_, f)| f.1).collect();
+    let mut at_joint: Vec<f32> = own.iter().filter(|w| w.up > -0.05 && w.up < slab()).zip(&new).filter(|(w, _)| w.up.abs() < 0.05).map(|(_, f)| f.1).collect();
     at_joint.sort_by(f32::total_cmp);
     px.iter_mut().for_each(|p| new.iter().for_each(|(i, f)| p[*i] *= f));
     Ok(at_joint.get(at_joint.len() / 2).copied())
@@ -321,7 +324,7 @@ pub fn finish(args: &Args) -> Result<(), String> {
     println!("{level}{variant}: {:?} kB, encoded in {:.1} s", parts.iter().map(|p| p.len() / 1024).collect::<Vec<_>>(), t.elapsed().as_secs_f32());
     note["lm"] = json!({ "size": a.size >> k, "low": low, "files": files });
     note["baked"] = json!(size);
-    note["heights"] = json!(bake::heights(level));
+    note["heights"] = json!(house().heights(level));
     // the light in the air belongs to these maps: a later bake that is still running must not take it away from `pack`
     if let Ok(b) = std::fs::read(work.join(format!("{level}{variant}.probes"))) {
         write(&work.join(format!("{level}{variant}.air")), &b)?;
@@ -357,7 +360,7 @@ fn weights(px: &[Vec<f32>], scale: &[f32; 16], tint: &[[f32; 3]; 2], known: &[bo
     let mut sum = [0f64; 16];
     let hours = [7.0, 8.5, 10.5, 12.65, 14.0, 15.5, 17.0, 18.3, 21.0];
     for h in hours {
-        let m = Moment::new(h);
+        let m = Moment::new(house().hour(h));
         let night = h > 20.0;
         let source: [f32; 16] = std::array::from_fn(|c| match c {
             0..=3 => luminance(m.low[c]),
@@ -396,7 +399,7 @@ pub fn squeeze(args: &Args) -> Result<(), String> {
     let map = blocks(&a, k, px);
     let w = weights(&map.planes, &scale, &tint, &known);
     println!("weights {w:.2?}");
-    let moments = [8.0, 10.5, 12.65, 17.0].map(Moment::new);
+    let moments = [8.0, 10.5, 12.65, 17.0].map(|h| Moment::new(house().hour(h)));
     let light = |p: &[f32]| -> [f32; 5] { let e: [f32; 16] = std::array::from_fn(|c| p[c] * p[c] * scale[c]); std::array::from_fn(|m| if m < 4 { luminance(moments[m].day(&e)) } else { luminance(vec3(e[12], e[13], e[14])) }) };
     let steps: Vec<f32> = args.text("step").unwrap_or("0.02,0.04,0.08").split(',').filter_map(|s| s.parse().ok()).collect();
     for step in steps {
@@ -460,7 +463,7 @@ pub fn pack(args: &Args) -> Result<(), String> {
             }
             if air.is_none() {
                 air = std::fs::read(work.join(format!("{id}{v}.air"))).or_else(|_| std::fs::read(work.join(format!("{id}{v}.probes")))).ok();
-                if air.is_some() && n["heights"].is_array() && n["heights"] != json!(HEIGHTS) {
+                if air.is_some() && n["heights"].is_array() && n["heights"] != json!(house().usual) {
                     heights.insert(id.clone(), n["heights"].clone());
                 }
             }
@@ -531,14 +534,14 @@ pub fn pack(args: &Args) -> Result<(), String> {
         let packed = args.flag("packed");
         let (file, other) = if packed { ("volume_packed.bin", "volume.bin") } else { ("volume.bin", "volume_packed.bin") };
         if packed {
-            let shape = lm_codec::volume::Shape { nx: GRID.2[0], ny: GRID.2[1], heights: HEIGHTS.len(), levels: probes.len(), channels: 15 };
+            let shape = lm_codec::volume::Shape { nx: house().grid.2[0], ny: house().grid.2[1], heights: house().usual.len(), levels: probes.len(), channels: 15 };
             write(&out.join(file), &lm_codec::volume::encode(&shape, &bytes))?;
         } else {
             write(&out.join(file), &bytes)?;
         }
         let _ = std::fs::remove_file(out.join(other));
         write(&out.join("volume_tint.bin"), &tints.iter().flat_map(|t| [t.x, t.y, t.z, 0.0].map(|v| (v * TINT).round().clamp(0.0, 255.0) as u8)).collect::<Vec<_>>())?;
-        man["volume"] = json!({ "heightsOf": heights, "file": file, "packed": packed, "tints": "volume_tint.bin", "levels": probes.iter().map(|p| p.0.clone()).collect::<Vec<_>>(), "origin": GRID.0, "step": GRID.1, "size": GRID.2, "heights": HEIGHTS, "scale": scale, "tint": tint });
+        man["volume"] = json!({ "heightsOf": heights, "file": file, "packed": packed, "tints": "volume_tint.bin", "levels": probes.iter().map(|p| p.0.clone()).collect::<Vec<_>>(), "origin": house().grid.0, "step": house().grid.1, "size": house().grid.2, "heights": house().usual, "scale": scale, "tint": tint });
     }
     write(&out.join("manifest.json"), serde_json::to_string(&man).unwrap().as_bytes())?;
     let v: &Value = &man["lightmaps"];
@@ -548,7 +551,7 @@ pub fn pack(args: &Args) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{edge, meet, Wall, SLAB};
+    use super::{edge, meet, slab, Wall};
 
     #[test]
     fn stairs_meet() {
@@ -562,7 +565,7 @@ mod tests {
         let f = meet(&own, &below);
         assert_eq!(f.len(), 8 * 40);
         for (w, (_, f)) in own.iter().zip(&f) {
-            let t = (w.up / SLAB).clamp(0.0, 1.0);
+            let t = (w.up / slab()).clamp(0.0, 1.0);
             let want = 2f32.powf(1.0 - t * t * (3.0 - 2.0 * t));
             assert!((f / want - 1.0).abs() < 0.03, "{} m: {f} instead of {want}", w.up);
         }

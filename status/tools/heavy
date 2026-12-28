@@ -9,7 +9,9 @@
 # usage: tools/heavy <cmd> [args…]      HEAVY_MAX=seconds changes the cap, HEAVY_LANE=quick|render|look|bake|build|batch overrides the guess
 [ -n "$HEAVY_HELD" ] && exec "$@"
 D=${HEAVY_DIR:-/tmp/claude-0/s/725425805060/scratchpad/locks}; mkdir -p "$D"; lane=$HEAVY_LANE; line=$(echo "$*" | tr '\n' ' ' | cut -c1-200); page=
-case " $* " in *" node "*|*.mjs*) page=1;; *) for a in "$@"; do [[ $a == *.sh && -f $a ]] && grep -qE '(^|[^a-z])node |\.mjs' "$a" && page=1; done;; esac
+case " $* " in *"tools/pack.mjs "*|*"tools/merge-"*.mjs*) ;; # no browser
+  *"tools/release.mjs "*) [[ " $* " == *" --check"* || " $* " == *" --shot"* ]] && page=1;; # only for the look at the finished folder
+  *" node "*|*.mjs*) page=1;; *) for a in "$@"; do [[ $a == *.sh && -f $a ]] && grep -qE '(^|[^a-z])node |\.mjs' "$a" && page=1; done;; esac
 if [ -z "$lane" ]; then lane=batch
   case " $* " in *" node "*|*.mjs*) lane=look;; *) for a in "$@"; do [[ $a == *.sh && -f $a ]] && grep -qE '(^|[^a-z])node |\.mjs' "$a" && ! grep -qE 'python3? |cargo |basisu' "$a" && lane=look; done;; esac
   [ $lane = look ] && grep -qE '(src/render|src/rt)/|/(glass|materials|look|rtfx|rtweb|photo|bake|runtime)/|lookdev|render/test' <<<"$* $PWD/" && lane=render
@@ -24,7 +26,7 @@ case $lane in render|look) page=1;; esac; [ -n "$page" ] && m=4000
 slot() { local i; for ((i = 1; i <= $2; i++)); do exec 9>"$D/$1$i"; flock -n 9 && return 0; done; exec 9>&-; return 1; }
 idle() { (exec 7>"$D/render.gate"; flock -n 7); } # nobody of the rendering team waits
 tab() { local i k="3 2 1"; [ -z "$page" ] && return 0; if [ $lane = render ]; then k="1 2 3"; elif ! idle; then k=3; fi; for i in $k; do exec 6>"$D/page$i"; flock -n 6 && return 0; done; exec 6>&-; return 1; }
-g=$lane; [ $lane = quick ] && [ -n "$page" ] && g=quickpage # short jobs without a browser do not stand behind those that wait for one
+g=$lane; [ -n "$page" ] && case $lane in quick|batch|bake|build) g=${lane}page;; esac # jobs without a browser do not stand behind those that wait for one
 s=$SECONDS
 while [ -s "$D/hold.txt" ] && grep -qE -f "$D/hold.txt" <<<"$line $PWD" && [ $(($(date +%s) - $(stat -c %Y "$D/hold.txt"))) -lt 5400 ]; do sleep 3; done # hold.txt: patterns of jobs that stand aside while something urgent runs (void after 90 minutes)
 exec 8>"$D/$g.gate"; flock 8 # wait in line

@@ -1,0 +1,108 @@
+{
+ "schema": "showcase-building/1",
+ "id": "hadas5",
+ "name": {
+  "en": "Hadas 5",
+  "he": "הדס 5"
+ },
+ "tagline": {
+  "en": "Offices around a quiet yard",
+  "he": "משרדים סביב חצר שקטה"
+ },
+ "address": {
+  "en": "5 HaHadas Street",
+  "he": "רחוב ההדס 5"
+ },
+ "links": {
+  "website": null,
+  "phone": null,
+  "maps": null
+ },
+ "brand": {
+  "color": "#c8a06a",
+  "logo": null
+ },
+ "place": {
+  "lat": 32.8,
+  "lon": 34.99,
+  "tz": "Asia/Jerusalem",
+  "date": "04-21",
+  "bearing": 90.0
+ },
+ "sheets": [
+  {
+   "file": "input/hadas5_plans.pdf"
+  }
+ ],
+ "storeys": {
+  "ground": 4.5,
+  "office": 3.5
+ },
+ "slab": 0.35,
+ "ceiling": 2.8,
+ "style": {
+  "facade": {
+   "main": "curtain",
+   "cladding": "stone_beige_slabs",
+   "frame": "metal_coated",
+   "module": null,
+   "spandrel": true,
+   "fins": false,
+   "window": {
+    "sill": 0.9,
+    "head": 2.7
+   }
+  },
+  "interior": "white",
+  "roof": {
+   "plant": true,
+   "terrace": false,
+   "pv": true
+  },
+  "ground": "glazed"
+ },
+ "site": {
+  "kind": "plot",
+  "street": [
+   "S"
+  ],
+  "parking": [
+   "N"
+  ],
+  "trees": 14
+ },
+ "assumed": [
+  "place.bearing",
+  "storeys.ground",
+  "storeys.office",
+  "storeys.count",
+  "slab",
+  "ceiling",
+  "style.facade.main",
+  "style.ground",
+  "site.street",
+  "site.parking"
+ ],
+ "alternatives": [
+  {
+   "file": "input/alternatives/hadas5_floors.dxf",
+   "note": "the five floor plans once more as DXF, side by side, units mm; for tests, not read together with the PDF"
+  },
+  {
+   "file": "input/alternatives/hadas5_floor1_scan.png",
+   "note": "floor 1 once more as an old scan (200 dpi, 1:100, slightly turned); for tests"
+  },
+  {
+   "file": "input/alternatives/hadas5_other_office.pdf",
+   "note": "the five floors once more, drawn by another office (1:200, north up, hollow walls, coloured zones); for tests"
+  },
+  {
+   "file": "input/alternatives/hadas5_permit_sheet.pdf",
+   "note": "the five floors, section and front side by side on one long sheet, drawn by a third office (1:100, solid colours, tags, furniture); for tests"
+  },
+  {
+   "file": "input/alternatives/hadas5_permit_pages.pdf",
+   "note": "the floors of the long sheet, each on a page of its own; for tests"
+  }
+ ]
+}

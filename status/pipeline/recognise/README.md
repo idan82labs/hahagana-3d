@@ -1,0 +1,27 @@
+# Stages `plan` and `check`: from drawings to plans of the storeys
+
+    export SHOWCASE_ROOT=buildings/<id>                               # without it the scripts refuse: the plans of STATUS are hand-made
+    python3 status/pipeline/recognise/run.py [--only L01 L02]         stage plan: 35 to 70 s for the five drawn storeys of the test building (4 busy cores)
+    python3 status/pipeline/recognise/run.py --check                  stage check: report/ and questions.json
+    python3 status/pipeline/recognise/tests/test_recognise.py [NAME]  an invented house through both stages, under a minute
+
+Reads `work/sheets.json`, `work/heights.json`, `work/draw/*.json.gz` (PIPELINE 3.2), `building.json`, `corrections.json`. Writes `data/plan/`, `data/layouts/` (only the layout `plan`), `data/{levels,offices,frames}.json`, `work/recognise.json`, `report/`.
+Exit code 0, or 3: a question marked `STOP` has to be answered first. Both stages end that way when a drawing was not understood (`ask.senseless`, `ask.one_user`, `report.lost`); `{"level": "L00", "op": "accept"}` in `corrections.json` says "it is right all the same".
+
+| file | does |
+|---|---|
+| `sheet.py`, `look.py` | the drawing in metres, a guess what each style is (wall, door, glass, furniture, dimension …); pictures |
+| `mass.py` | wall material: filled areas (`of_fills`); if there are too few, areas between two lines (`of_lines`); columns, thin partitions |
+| `strips.py`, `walls.py` | material -> straight walls with a centre line and a thickness |
+| `openings.py`, `glass.py` | doors from swings, gaps and symbols; windows and glass fronts from thin parallel lines |
+| `floor.py` | one storey step by step: material, doors, glazing, outline, outer wall, cubicles, rooms, fronts |
+| `fixtures.py`, `shafts.py`, `roof.py` | sanitary ware, stairs and lifts, the roof |
+| `words.py` | names, numbers, areas, sizes in the texts, Hebrew and English |
+| `floors.py` | lays the storeys over each other, finds the frame of the building |
+| `plan.py`, `units.py` | writes the plan format; storeys and offices |
+| `correct.py` | the lines of `corrections.json`; what changes the drawing is recognised again |
+| `ask.py`, `report.py` | the questions (few, answerable), the page with the overlays |
+
+**Order of trust.** `corrections.json`, then what is drawn, then what is written, then rules. What rests on a rule has a low `sure` and stands among the questions or in the table "read with doubt".
+
+**Known limits.** Walls drawn as two lines without a fill: 97 to 99 % of the wall area on the test sheets, single doors and rooms are missed or invented. Scanned sheets with hatched or crumbled walls are mostly not understood and stop. An open cubicle door is right as a door, but is written a second time as a board (repair in `Floor.cubicles`). A scale half a per cent wrong moves walls by their own thickness at the far end: one printed dimension per sheet matters. A roof needs the storey below it. Rooms inside an office get no name unless one is printed.

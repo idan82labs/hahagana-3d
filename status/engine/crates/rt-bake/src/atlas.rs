@@ -1,5 +1,5 @@
 //! Lightmap atlas of one storey as written by `pipeline/bake/unwrap.py` (schema status-atlas/1): which surface every texel lies on.
-use crate::project::{json, status_dir};
+use crate::project::{json, status_dir, strings};
 use rt_core::math::*;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -51,6 +51,8 @@ pub struct Atlas {
     pub face: Vec<u16>,
     /// 4 x 4 sub-cells (bit x + 4 y) that lie on visible surface
     pub cover: Vec<u16>,
+    /// rooms that are stairwells although their name does not end in `-stairs`
+    pub stairs: Vec<String>,
 }
 
 /// Id of the light map layout a GLB was given for this storey: asset.extras.lightmap.id.L04
@@ -102,7 +104,11 @@ impl Atlas {
         if bad || !size.is_power_of_two() {
             return Err(format!("{}: numbers do not fit together", dir.display()));
         }
-        Ok(Atlas { level: level.into(), size, faces, charts, seams, joints, files, face, cover })
+        Ok(Atlas { level: level.into(), size, faces, charts, seams, joints, files, face, cover, stairs: strings(&v["stairs"]) })
+    }
+    /// A room that goes on above and below
+    pub fn is_stairs(&self, room: &str) -> bool {
+        room.ends_with("-stairs") || self.stairs.iter().any(|s| s == room)
     }
     #[inline(always)]
     pub fn face_at(&self, x: usize, y: usize) -> Option<&Face> {

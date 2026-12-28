@@ -1,10 +1,12 @@
 // Release packer: compressed copies of GLBs (KHR_meshopt_compression + KHR_mesh_quantization). Same nodes, names, extras, materials, triangles; only smaller.
 // usage: node tools/pack.mjs --out DIR [--quiet] file.glb|folder …     every result is decoded again and compared; exit code 1 if one differs
+//        node tools/pack.mjs --unpack IN OUT [--quiet]                  the way back, file or folder: plain buffers that the light baker and the builders in pipeline/ read. Triangles come in the packer's order, places on its grid
+//        node tools/pack.mjs --building [--quiet]                       SHOWCASE_ROOT: WORK/raw (with the light map coordinates of WORK/light, where there are some) → assets/ of the building; what has not changed stays
 // All positions snap to one power-of-two grid (1/8192 m; coarser only for the far view), so edges shared by two parts or two files stay closed. Texture coordinates: 1/4096 m, atlases 1/16384.
 import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
-import { MeshoptEncoder as E } from './vendor/meshopt_encoder.mjs'; import { MeshoptDecoder as D } from '../../vendor/three/examples/jsm/libs/meshopt_decoder.module.js';
+import { ROOT as HOUSE, WORK, inLibrary } from './root.mjs'; import { MeshoptEncoder as E } from './vendor/meshopt_encoder.mjs'; import { MeshoptDecoder as D } from '../../vendor/three/examples/jsm/libs/meshopt_decoder.module.js';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), CT = { 5120: Int8Array, 5121: Uint8Array, 5122: Int16Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array }, NC = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 }, X = 'KHR_meshopt_compression';
-const main = process.argv[1] === fileURLToPath(import.meta.url), argv = main ? process.argv.slice(2) : [], opt = k => { const i = argv.indexOf(k); return i < 0 ? null : argv.splice(i, 2)[1]; }, flag = k => { const i = argv.indexOf(k); return i >= 0 && !!argv.splice(i, 1); }, out = opt('--out'), quiet = flag('--quiet'); if (main && (!out || !argv.length)) { console.error('usage: pack.mjs --out DIR file.glb|folder …'); process.exit(2); }
+const main = process.argv[1] === fileURLToPath(import.meta.url), argv = main ? process.argv.slice(2) : [], opt = k => { const i = argv.indexOf(k); return i < 0 ? null : argv.splice(i, 2)[1]; }, flag = k => { const i = argv.indexOf(k); return i >= 0 && !!argv.splice(i, 1); }, out = opt('--out'), quiet = flag('--quiet'), back = flag('--unpack'), house = flag('--building'); if (main && (back ? argv.length !== 2 : house ? argv.length : !out || !argv.length)) { console.error('usage: pack.mjs --out DIR file.glb|folder …  |  --unpack IN OUT  |  --building'); process.exit(2); }
 await E.ready; await D.ready;
 
 /** accessor → { a: typed array without stride (floats when normalised), n components, raw component type } */
@@ -38,6 +40,20 @@ function plain(j, bin) {
   const out = []; let len = 0; for (const v of j.bufferViews) { const x = v.extensions?.[X]; let b; if (x) { b = new Uint8Array(x.count * x.byteStride); D.decodeGltfBuffer(b, x.count, x.byteStride, bin.subarray(x.byteOffset || 0, (x.byteOffset || 0) + x.byteLength), x.mode, x.filter || 'NONE'); delete v.extensions; } else b = bin.subarray(v.byteOffset || 0, (v.byteOffset || 0) + v.byteLength); v.buffer = 0; v.byteOffset = len; v.byteLength = b.length; out.push(Buffer.from(b.buffer, b.byteOffset, b.length), Buffer.alloc(-b.length & 3)); len += (b.length + 3) & ~3; }
   j.buffers = [{ byteLength: len }]; for (const k of ['extensionsUsed', 'extensionsRequired']) if (j[k]) j[k] = j[k].filter(e => e !== X); return Buffer.concat(out);
 }
+/** a packed model as an ordinary one: every accessor in a view of its own, normals as floats, no extension; light map coordinates last and noted as pipeline/bake/unwrap.py does it, so that it can take them off again. A model that is not packed stays as it is */
+export function unpack(file) {
+  const src = fs.readFileSync(file); if (src.readUInt32LE(0) !== 0x46546c67) throw new Error('not a GLB'); const jl = src.readUInt32LE(12), j = JSON.parse(src.subarray(20, 20 + jl)); if (!j.extensionsRequired?.includes(X)) return src;
+  const bin = plain(j, src.subarray(28 + jl, 28 + jl + src.readUInt32LE(20 + jl))), views = [], acc = [], parts = [], to = new Map(), P = (j.meshes || []).flatMap(m => m.primitives), late = new Set(P.map(p => p.attributes.TEXCOORD_1).filter(i => i !== undefined)), normals = new Set(P.map(p => p.attributes.NORMAL)), old = j.accessors, note = j.asset.extras?.lightmap; let len = 0;
+  const put = (b, target) => { views.push({ buffer: 0, byteOffset: len, byteLength: b.byteLength, ...(target && { target }) }); parts.push(Buffer.from(b.buffer, b.byteOffset, b.byteLength), Buffer.alloc(-b.byteLength & 3)); len += (b.byteLength + 3) & ~3; return views.length - 1; };
+  const move = i => { const { bufferView, byteOffset, ...c } = old[i], r = read(j, bin, i); let a = r.a; if (normals.has(i) && r.ct !== 5126) { a = toFloat(r); for (let k = 0; k < r.count; k++) { const l = Math.hypot(a[k * 3], a[k * 3 + 1], a[k * 3 + 2]) || 1; for (let m = 0; m < 3; m++) a[k * 3 + m] /= l; } delete c.normalized; c.componentType = 5126; } to.set(i, acc.push({ ...c, bufferView: put(a, j.bufferViews[bufferView].target) }) - 1); };
+  old.forEach((_, i) => { if (!late.has(i)) move(i); }); for (const im of j.images || []) if (im.bufferView !== undefined) { const v = j.bufferViews[im.bufferView]; im.bufferView = put(bin.subarray(v.byteOffset, v.byteOffset + v.byteLength)); }
+  if (note) Object.assign(note, { accessors: acc.length, views: views.length, bytes: len }); [...late].sort((a, b) => a - b).forEach(move);
+  for (const p of P) { for (const k in p.attributes) p.attributes[k] = to.get(p.attributes[k]); if (p.indices !== undefined) p.indices = to.get(p.indices); } Object.assign(j, { bufferViews: views, accessors: acc, buffers: [{ byteLength: len }] });
+  for (const k of ['extensionsUsed', 'extensionsRequired']) { j[k] = (j[k] || []).filter(e => e !== 'KHR_mesh_quantization'); if (!j[k].length) delete j[k]; }
+  let t = Buffer.from(JSON.stringify(j)); t = Buffer.concat([t, Buffer.alloc(-t.length & 3, 32)]); const h = Buffer.alloc(20), g = Buffer.alloc(8), body = Buffer.concat(parts); h.writeUInt32LE(0x46546c67, 0); h.writeUInt32LE(2, 4); h.writeUInt32LE(28 + t.length + body.length, 8); h.writeUInt32LE(t.length, 12); h.writeUInt32LE(0x4e4f534a, 16); g.writeUInt32LE(body.length, 0); g.writeUInt32LE(0x004e4942, 4); return Buffer.concat([h, t, g, body]);
+}
+/** writes next to the place and then renames: nobody ever reads half a file, and a link is replaced, not written through */
+export function put(f, data) { fs.mkdirSync(path.dirname(f), { recursive: true }); const t = `${f}.${process.pid}.new`; fs.writeFileSync(t, data); fs.renameSync(t, f); }
 export function pack(file, edit = null) { // edit(j): changes the parsed model before it is packed
   const src = fs.readFileSync(file); if (src.readUInt32LE(0) !== 0x46546c67) throw new Error('not a GLB'); const jl = src.readUInt32LE(12), j = JSON.parse(src.subarray(20, 20 + jl)); let bin = src.subarray(28 + jl, 28 + jl + src.readUInt32LE(20 + jl));
   if (j.extensionsRequired?.includes(X)) { if (!edit) return { same: src }; bin = plain(j, bin); } edit?.(j); const chunks = [], views = [], acc = []; let len = 0, fall = 0, checks = [];
@@ -73,8 +89,25 @@ function check(j, body, checks, step) {
   if (e.pos > step * .51 || e.nrm > .02 || e.uv > 2 ** -12) throw new Error(`too far off: position ${e.pos}, normal ${(e.nrm * 57.3).toFixed(1)}°, uv ${e.uv}`);
   return e;
 }
+const glbs = d => (fs.existsSync(d) ? fs.readdirSync(d, { recursive: true }).filter(f => f.endsWith('.glb')).sort() : []);
+if (main && back) {
+  const [a, b] = argv, dir = fs.statSync(a).isDirectory(), L = dir ? glbs(a).map(f => [path.join(a, f), path.join(b, f)]) : [[a, b]]; let n = 0; for (const [f, o] of L) { const d = unpack(f); put(o, d); n += d.length; } if (!quiet) console.log(`${L.length} files, ${(n / 1e6).toFixed(1)} MB in plain buffers`); process.exit(0);
+}
+if (main && house) {
+  // WORK/pack.json: [size, time] of what went in and of what came out, so that only what has changed is packed again
+  const raw = path.join(WORK, 'raw'), lit = path.join(WORK, 'light/assets/geo'), note = path.join(WORK, 'pack.json'), stamp = f => { try { const s = fs.statSync(f); return [s.size, Math.round(s.mtimeMs)]; } catch { return null; } }, head = f => { const b = Buffer.alloc(20), h = fs.openSync(f, 'r'); fs.readSync(h, b, 0, 20, 0); const j = Buffer.alloc(b.readUInt32LE(12)); fs.readSync(h, j, 0, j.length, 20); fs.closeSync(h); return JSON.parse(j); };
+  let was = {}; try { was = JSON.parse(fs.readFileSync(note, 'utf8')); } catch { /* the first time */ } const now = {}; let A = 0, B = 0, n = 0, bad = 0;
+  for (const f of glbs(raw)) {
+    const r = 'assets/' + f.replace(/^assets\//, '').split(path.sep).join('/'), o = path.join(HOUSE, r), l = path.join(lit, path.basename(f)), from = r.startsWith('assets/geo/') && fs.existsSync(l) && head(l).asset.extras?.lightmap ? l : path.join(raw, f); if (inLibrary(r) && (!fs.existsSync(o) || fs.lstatSync(o).isSymbolicLink())) continue; // a library model that the baker wanted in plain form
+    const key = stamp(from), old = was[r]; if (old && JSON.stringify([key, stamp(o)]) === JSON.stringify(old)) { now[r] = old; continue; }
+    try { const p = pack(from); put(o, p.data || p.same); now[r] = [key, stamp(o)]; A += key[0]; B += now[r][1][0]; n++; } catch (e) { bad++; console.error('FAILED', r, e.message); }
+  }
+  put(note, JSON.stringify(now)); console.log(`${n} models packed, ${Object.keys(now).length - n} as before, ${(A / 1e6).toFixed(1)} → ${(B / 1e6).toFixed(1)} MB${bad ? `, ${bad} failed` : ''}`); process.exit(bad ? 1 : 0);
+}
+/** where a file goes inside --out: as it lies in this folder; from anywhere else from its assets/ on, else its name alone. Never `../`: that would leave --out and write over other people's files */
+const place = f => { const r = path.relative(ROOT, path.resolve(f)); if (!r.startsWith('..') && !path.isAbsolute(r)) return r; const s = path.resolve(f).split(path.sep), i = s.lastIndexOf('assets'); return i < 0 ? s.at(-1) : path.join(...s.slice(i)); };
 if (main) {
 const list = argv.flatMap(a => fs.statSync(a).isDirectory() ? fs.readdirSync(a, { recursive: true }).filter(f => f.endsWith('.glb')).map(f => path.join(a, f)) : [a]); let A = 0, B = 0, bad = 0; const worst = { pos: 0, nrm: 0, uv: 0 };
-for (const f of list) { try { const r = pack(f), o = path.join(out, path.relative(ROOT, path.resolve(f))); fs.mkdirSync(path.dirname(o), { recursive: true }); fs.writeFileSync(o, r.data || r.same); A += r.src || r.same.length; B += (r.data || r.same).length; if (r.err) for (const k in worst) worst[k] = Math.max(worst[k], r.err[k]); if (!quiet) console.log(path.basename(f), r.same ? 'already packed' : `${(r.src / 1024) | 0} → ${(r.data.length / 1024) | 0} KB, position ±${(r.err.pos * 1000).toFixed(3)} mm, normal ±${(r.err.nrm * 57.3).toFixed(2)}°, uv ±${r.err.uv.toFixed(5)}`); } catch (e) { bad++; console.error('FAILED', f, e.message); } }
+for (const f of list) { try { const r = pack(f), o = path.join(out, place(f)); if (path.resolve(o) === path.resolve(f)) throw new Error('would be written over itself'); fs.mkdirSync(path.dirname(o), { recursive: true }); fs.writeFileSync(o, r.data || r.same); A += r.src || r.same.length; B += (r.data || r.same).length; if (r.err) for (const k in worst) worst[k] = Math.max(worst[k], r.err[k]); if (!quiet) console.log(path.basename(f), r.same ? 'already packed' : `${(r.src / 1024) | 0} → ${(r.data.length / 1024) | 0} KB, position ±${(r.err.pos * 1000).toFixed(3)} mm, normal ±${(r.err.nrm * 57.3).toFixed(2)}°, uv ±${r.err.uv.toFixed(5)}`); } catch (e) { bad++; console.error('FAILED', f, e.message); } }
 console.log(`${list.length} files, ${(A / 1e6).toFixed(1)} → ${(B / 1e6).toFixed(1)} MB, ${bad} failed; largest errors: position ${(worst.pos * 1000).toFixed(3)} mm, normal ${(worst.nrm * 57.3).toFixed(2)}°, uv ${worst.uv.toFixed(5)}`); process.exit(bad ? 1 : 0);
 }

@@ -40,6 +40,7 @@ def tile_of(mod):
 
 def style(room):
     if room.role == "lift": return "lift_lobby"
+    if getattr(room, "use", None): return room.use                       # shops, halls, meeting rooms of other buildings (interior_public.py)
     return "wet" if room.kind in WET else room.kind if room.kind in WALL else "utility"
 
 
@@ -99,12 +100,13 @@ class Build:
         up = [r.poly for r in L.rooms if r.kind in OPEN_UP]
         s.no_lid = unary_union([mitre(p, .001) for p in up]) if up else Polygon()
         s.shelter = unary_union([r.poly for r in L.rooms if r.kind == "mamad"] or [Polygon()])
-        s.common = [r for r in L.rooms if r.kind in COMMON]
+        s.common = [r for r in L.rooms if r.kind in COMMON and r.role != "hall"]; s.public = None
 
     def half_openings(s, room):
         """parts of the door openings whose floor belongs to this room"""
         out = []
         for o in s.L.open:
+            if getattr(o, "glass", False): continue                      # door in a glass wall: the floor goes through under it
             for r, q, y0, y1 in ((o.rm, o.rp, -o.t / 2 - .006, 0), (o.rp, o.rm, 0, o.t / 2 + .006)):
                 if r is room: out.append(rect(o.c, o.u, -o.w / 2, o.w / 2, y0, y1 if (q is not None and q.kind != "lift") else (o.t / 2 if y1 else 0) if y0 else o.t / 2))
                 if r is room and (q is None or q.kind == "lift"): out.append(rect(o.c, o.u, -o.w / 2, o.w / 2, -o.t / 2 - .006 * (r is o.rm), o.t / 2 + .006 * (r is o.rp)))
@@ -165,6 +167,7 @@ class Build:
         s.on(0)
         # jambs and heads of the openings (behind the door frames)
         for o in L.open:
+            if getattr(o, "glass", False): continue
             mat = "concrete_light" if o.kind in ("elevator", "shelter") else "plaster_white"
             for k in (-1, 1):
                 c = o.c + o.u * k * o.w / 2; d = -o.n * k                    # the opening is on the right
@@ -290,11 +293,11 @@ class Build:
             s.flat(s.floor, "gold_brushed", f0.difference(f1), 0)
             s.flat(s.floor, "bld_int_border", p.difference(f0), 0, uv_org=hub)
         for r in L.rooms:
-            if r.kind in COMMON or r.kind in ("shaft", "lift") or r.kind in OUT: continue
+            if r in s.common or r.kind in ("shaft", "lift") or r.kind in OUT: continue
             g = s.area_of(r); s.on(r)
             holes = s.holes_of(r)
             if holes is not None: g = g.difference(holes)
-            st = style(r); mat = FLOOR.get("wet" if st == "wet" else r.kind, "concrete_polished")
+            st = style(r); mat = FLOOR.get(st if st == "wet" or getattr(r, "use", None) else r.kind, "concrete_polished")
             x0, y0, x1, y1 = r.poly.bounds; org = (0, 0) if r.kind == "office" else ((x0 + x1) / 2, (y0 + y1) / 2)
             s.flat(s.floor, mat, g, 0, uv_org=org)
         s.on(0); s.thresholds()
@@ -342,6 +345,7 @@ class Build:
             if r.kind == "mamad": s.flat(s.ceil, "plaster_white", mitre(r.poly, .002), L.top - .004, up=False)
             elif r.kind in WET or (r.kind == "utility" and r.poly.area > 3): s.board(mitre(r.poly.difference(L.mass), -GAP), "ceiling_gypsum")
         s.on(0)
+        if s.public: s.public.ceilings(s)
 
     def board_z(s, p):
         """underside of the ceiling boards at a plan point"""
@@ -555,6 +559,7 @@ class Build:
                     q = q[0]; right_side = q[0] > hi; w = min(.56, q[1] - q[0] - .06)
                     if w < .23: continue
                     a = q[0] if right_side else q[1] - w; t = s.slat_panel(f, a, a + w); s.portal[o.id] = (f, a + w / 2, t)
+        if s.public: s.public.walls(s)
 
 
 def rect_cover(p, minarea=1.0):

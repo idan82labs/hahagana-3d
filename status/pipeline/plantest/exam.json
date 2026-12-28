@@ -1,0 +1,843 @@
+{
+ "main": {
+  "codes": [
+   0,
+   0,
+   0
+  ],
+  "questions": 2,
+  "total": {
+   "floors": 5,
+   "iou": 0.99,
+   "wall_m": 836.6,
+   "missing_m": 0.1,
+   "extra_m": 0.0,
+   "inner_m": [
+    125.1,
+    125.4
+   ],
+   "inner_doors": [
+    19,
+    19
+   ],
+   "doors": [
+    106,
+    106,
+    0
+   ],
+   "windows": [
+    88,
+    88,
+    0
+   ],
+   "rooms": [
+    101,
+    101,
+    0
+   ],
+   "columns": [
+    64,
+    64,
+    0
+   ],
+   "stairs": [
+    10,
+    10,
+    0
+   ],
+   "lifts": [
+    10,
+    10,
+    0
+   ],
+   "fittings": [
+    58,
+    58,
+    0
+   ],
+   "windows_as_curtain": 0,
+   "areas_wrong": 2,
+   "area": [
+    4105.4,
+    4105.8
+   ],
+   "turn": [
+    105.0,
+    105
+   ],
+   "door_heights": [
+    122,
+    125
+   ],
+   "sills": [
+    88,
+    88
+   ],
+   "front_m": [
+    542.4,
+    542.4
+   ],
+   "mullions": [
+    178.0,
+    179,
+    0
+   ],
+   "names": [
+    92,
+    92
+   ],
+   "numbers": [
+    31,
+    36
+   ],
+   "kinds": [
+    101,
+    101
+   ],
+   "risers": [
+    10,
+    10
+   ],
+   "direction": [
+    10,
+    10
+   ],
+   "fittings_turn": [
+    58,
+    58
+   ],
+   "questions": 2,
+   "faults": {}
+  },
+  "offices": [
+   16,
+   16
+  ]
+ },
+ "office": {
+  "codes": [
+   0,
+   0,
+   0
+  ],
+  "questions": 8,
+  "total": {
+   "floors": 5,
+   "iou": 0.979,
+   "wall_m": 837.6,
+   "missing_m": 0.7,
+   "extra_m": 5.6,
+   "inner_m": [
+    124.8,
+    125.4
+   ],
+   "inner_doors": [
+    19,
+    19
+   ],
+   "doors": [
+    105,
+    106,
+    3
+   ],
+   "windows": [
+    88,
+    88,
+    3
+   ],
+   "rooms": [
+    101,
+    101,
+    2
+   ],
+   "columns": [
+    64,
+    64,
+    0
+   ],
+   "stairs": [
+    10,
+    10,
+    0
+   ],
+   "lifts": [
+    10,
+    10,
+    0
+   ],
+   "fittings": [
+    54,
+    58,
+    0
+   ],
+   "windows_as_curtain": 0,
+   "areas_wrong": 3,
+   "area": [
+    4090.3,
+    4105.8
+   ],
+   "turn": [
+    105.0,
+    105
+   ],
+   "door_heights": [
+    98,
+    124
+   ],
+   "sills": [
+    0,
+    88
+   ],
+   "front_m": [
+    538.1,
+    542.4
+   ],
+   "mullions": [
+    175.0,
+    179,
+    0
+   ],
+   "names": [
+    92,
+    92
+   ],
+   "numbers": [
+    32,
+    36
+   ],
+   "kinds": [
+    101,
+    101
+   ],
+   "risers": [
+    10,
+    10
+   ],
+   "direction": [
+    10,
+    10
+   ],
+   "fittings_turn": [
+    54,
+    54
+   ],
+   "questions": 8,
+   "faults": {
+    "doors": [
+     4,
+     3
+    ],
+    "rooms": [
+     2,
+     2
+    ],
+    "walls": [
+     2,
+     0
+    ],
+    "windows": [
+     3,
+     3
+    ]
+   }
+  },
+  "offices": [
+   16,
+   16
+  ]
+ },
+ "permit": {
+  "codes": [
+   0,
+   0,
+   3
+  ],
+  "questions": 3,
+  "total": {
+   "floors": 5,
+   "iou": 0.118,
+   "wall_m": 836.5,
+   "missing_m": 702.4,
+   "extra_m": 71.2,
+   "inner_m": [
+    14.4,
+    124.6
+   ],
+   "inner_doors": [
+    0,
+    19
+   ],
+   "doors": [
+    19,
+    106,
+    81
+   ],
+   "windows": [
+    23,
+    88,
+    0
+   ],
+   "rooms": [
+    15,
+    101,
+    11
+   ],
+   "columns": [
+    5,
+    64,
+    0
+   ],
+   "stairs": [
+    0,
+    10,
+    0
+   ],
+   "lifts": [
+    0,
+    10,
+    0
+   ],
+   "fittings": [
+    11,
+    58,
+    1
+   ],
+   "windows_as_curtain": 0,
+   "areas_wrong": 1,
+   "area": [
+    818.8,
+    4105.8
+   ],
+   "turn": [
+    16.0,
+    16
+   ],
+   "door_heights": [
+    19,
+    19
+   ],
+   "sills": [
+    0,
+    23
+   ],
+   "front_m": [
+    134.7,
+    542.4
+   ],
+   "mullions": [
+    45.0,
+    179,
+    0
+   ],
+   "names": [
+    13,
+    13
+   ],
+   "numbers": [
+    0,
+    0
+   ],
+   "kinds": [
+    15,
+    15
+   ],
+   "risers": [
+    0,
+    0
+   ],
+   "direction": [
+    0,
+    0
+   ],
+   "fittings_turn": [
+    11,
+    11
+   ],
+   "questions": 3,
+   "faults": {
+    "columns": [
+     11,
+     0
+    ],
+    "doors": [
+     88,
+     0
+    ],
+    "lifts": [
+     2,
+     0
+    ],
+    "rooms": [
+     14,
+     0
+    ],
+    "stairs": [
+     2,
+     0
+    ],
+    "storeys": [
+     4,
+     1
+    ],
+    "walls": [
+     18,
+     0
+    ]
+   }
+  },
+  "offices": [
+   0,
+   16
+  ]
+ },
+ "pages": {
+  "codes": [
+   0,
+   0,
+   0
+  ],
+  "questions": 8,
+  "total": {
+   "floors": 5,
+   "iou": 0.989,
+   "wall_m": 837.3,
+   "missing_m": 4.3,
+   "extra_m": 0.0,
+   "inner_m": [
+    124.6,
+    125.4
+   ],
+   "inner_doors": [
+    19,
+    19
+   ],
+   "doors": [
+    105,
+    106,
+    1
+   ],
+   "windows": [
+    88,
+    88,
+    5
+   ],
+   "rooms": [
+    93,
+    101,
+    14
+   ],
+   "columns": [
+    22,
+    64,
+    0
+   ],
+   "stairs": [
+    2,
+    10,
+    0
+   ],
+   "lifts": [
+    0,
+    10,
+    0
+   ],
+   "fittings": [
+    42,
+    58,
+    4
+   ],
+   "windows_as_curtain": 0,
+   "areas_wrong": 2,
+   "area": [
+    3978.5,
+    4105.8
+   ],
+   "turn": [
+    105.0,
+    105
+   ],
+   "door_heights": [
+    116,
+    124
+   ],
+   "sills": [
+    0,
+    88
+   ],
+   "front_m": [
+    531.8,
+    542.4
+   ],
+   "mullions": [
+    169.0,
+    179,
+    0
+   ],
+   "names": [
+    84,
+    84
+   ],
+   "numbers": [
+    12,
+    35
+   ],
+   "kinds": [
+    93,
+    93
+   ],
+   "risers": [
+    2,
+    2
+   ],
+   "direction": [
+    2,
+    2
+   ],
+   "fittings_turn": [
+    42,
+    42
+   ],
+   "questions": 8,
+   "faults": {
+    "columns": [
+     42,
+     42
+    ],
+    "doors": [
+     2,
+     1
+    ],
+    "lifts": [
+     10,
+     8
+    ],
+    "rooms": [
+     22,
+     16
+    ],
+    "stairs": [
+     8,
+     0
+    ],
+    "walls": [
+     2,
+     2
+    ],
+    "windows": [
+     5,
+     1
+    ]
+   }
+  },
+  "offices": [
+   16,
+   16
+  ]
+ },
+ "dxf": {
+  "codes": [
+   0,
+   0,
+   0
+  ],
+  "questions": 3,
+  "total": {
+   "floors": 5,
+   "iou": 0.992,
+   "wall_m": 837.0,
+   "missing_m": 3.6,
+   "extra_m": 0.0,
+   "inner_m": [
+    124.7,
+    125.0
+   ],
+   "inner_doors": [
+    19,
+    19
+   ],
+   "doors": [
+    106,
+    106,
+    0
+   ],
+   "windows": [
+    88,
+    88,
+    0
+   ],
+   "rooms": [
+    101,
+    101,
+    0
+   ],
+   "columns": [
+    64,
+    64,
+    0
+   ],
+   "stairs": [
+    10,
+    10,
+    0
+   ],
+   "lifts": [
+    10,
+    10,
+    0
+   ],
+   "fittings": [
+    58,
+    58,
+    0
+   ],
+   "windows_as_curtain": 0,
+   "areas_wrong": 2,
+   "area": [
+    4105.9,
+    4105.8
+   ],
+   "turn": [
+    105.0,
+    105
+   ],
+   "door_heights": [
+    119,
+    125
+   ],
+   "sills": [
+    88,
+    88
+   ],
+   "front_m": [
+    542.4,
+    542.4
+   ],
+   "mullions": [
+    179.0,
+    179,
+    0
+   ],
+   "names": [
+    92,
+    92
+   ],
+   "numbers": [
+    31,
+    36
+   ],
+   "kinds": [
+    101,
+    101
+   ],
+   "risers": [
+    10,
+    10
+   ],
+   "direction": [
+    10,
+    10
+   ],
+   "fittings_turn": [
+    58,
+    58
+   ],
+   "questions": 3,
+   "faults": {
+    "walls": [
+     4,
+     4
+    ]
+   }
+  },
+  "offices": [
+   16,
+   16
+  ]
+ },
+ "scan": {
+  "codes": [
+   0,
+   0,
+   3
+  ],
+  "questions": 9,
+  "total": {
+   "floors": 1,
+   "iou": 0.52,
+   "wall_m": 213.8,
+   "missing_m": 84.1,
+   "extra_m": 70.0,
+   "inner_m": [
+    17.4,
+    41.1
+   ],
+   "inner_doors": [
+    6,
+    7
+   ],
+   "doors": [
+    23,
+    26,
+    1
+   ],
+   "windows": [
+    0,
+    23,
+    33
+   ],
+   "rooms": [
+    10,
+    26,
+    12
+   ],
+   "columns": [
+    8,
+    16,
+    0
+   ],
+   "stairs": [
+    2,
+    2,
+    0
+   ],
+   "lifts": [
+    0,
+    2,
+    0
+   ],
+   "fittings": [
+    2,
+    15,
+    2
+   ],
+   "windows_as_curtain": 0,
+   "areas_wrong": 5,
+   "area": [
+    822.9,
+    823.1
+   ],
+   "turn": [
+    27.0,
+    27
+   ],
+   "door_heights": [
+    19,
+    29
+   ],
+   "sills": [
+    0,
+    0
+   ],
+   "front_m": [
+    76.9,
+    134.7
+   ],
+   "mullions": [
+    0,
+    45,
+    0
+   ],
+   "names": [
+    7,
+    9
+   ],
+   "numbers": [
+    2,
+    2
+   ],
+   "kinds": [
+    10,
+    10
+   ],
+   "risers": [
+    0,
+    2
+   ],
+   "direction": [
+    2,
+    2
+   ],
+   "fittings_turn": [
+    2,
+    2
+   ],
+   "questions": 9,
+   "faults": {
+    "columns": [
+     8,
+     0
+    ],
+    "doors": [
+     5,
+     0
+    ],
+    "lifts": [
+     2,
+     0
+    ],
+    "rooms": [
+     28,
+     0
+    ],
+    "walls": [
+     78,
+     0
+    ],
+    "windows": [
+     56,
+     0
+    ]
+   }
+  },
+  "offices": [
+   2,
+   16
+  ]
+ },
+ "library": {
+  "codes": [
+   0,
+   0,
+   3
+  ],
+  "questions": 8,
+  "real": {
+   "kind": "plan",
+   "title": "FIRST FLOOR PLAN",
+   "scale": "1:48.1 (+0.2 %)",
+   "north": "45 of 90",
+   "size": "14.03 x 20.57 of 19.52 x 30.55",
+   "walls": "16",
+   "doors": "2/13",
+   "double": "0/4",
+   "rooms": "13/12",
+   "windows": "1/13",
+   "columns": "0",
+   "stairs": "0/5",
+   "lifts": "0/0"
+  }
+ },
+ "offices": {
+  "codes": [
+   0,
+   0,
+   3
+  ],
+  "questions": 5,
+  "real": {
+   "kind": "plan",
+   "title": "FIRST FLOOR PLAN",
+   "scale": "1:128.1 (+0.1 %)",
+   "north": "314 of 315",
+   "size": "65.94 x 53.30 of 55.32 x 46.02",
+   "walls": "811",
+   "doors": "4/24",
+   "double": "0/17",
+   "rooms": "10",
+   "windows": "0",
+   "columns": "0/41",
+   "stairs": "0/10",
+   "lifts": "0/3"
+  }
+ }
+}

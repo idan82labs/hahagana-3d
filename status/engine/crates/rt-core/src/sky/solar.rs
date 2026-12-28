@@ -12,6 +12,15 @@ pub struct Site {
     pub bearing_x: f64,
 }
 pub const SITE: Site = Site { lat: 32.7682, lon: 35.0507, tz: 3.0, date: (2026, 4, 21), bearing_x: 152.3 };
+static OTHER: std::sync::OnceLock<Site> = std::sync::OnceLock::new();
+/// Place and date of another building, for the whole run: before the first picture, and once
+pub fn set_site(s: Site) {
+    let _ = OTHER.set(s);
+}
+/// Where this building stands: SITE, if nobody has said anything else
+pub fn site() -> &'static Site {
+    OTHER.get().unwrap_or(&SITE)
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct SunPos {

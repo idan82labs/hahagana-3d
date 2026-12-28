@@ -10,15 +10,16 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
-ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "shell"))
+from plain import plain  # noqa: E402
+from plans import ROOT, level as storey  # noqa: E402
 CT = {5121: "<u1", 5123: "<u2", 5125: "<u4", 5126: "<f4"}; NC = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
 DOOR = {"single": "door_office", "wc": "door_office", "glass": "door_glass", "double": "door_double", "sliding": "door_glass", "shelter": "door_shelter"}
 
 
 class Glb:
     def __init__(s, path):
-        b = Path(path).read_bytes(); n = struct.unpack_from("<I", b, 12)[0]; s.j, s.bin = json.loads(b[20:20 + n]), b[28 + n:]
-        if "KHR_meshopt_compression" in (s.j.get("extensionsUsed") or []): raise SystemExit(f"{path} is a compressed copy (tools/pack.mjs). Build the original first: the generator of the model writes it.")
+        b = plain(path).read_bytes(); n = struct.unpack_from("<I", b, 12)[0]; s.j, s.bin = json.loads(b[20:20 + n]), b[28 + n:]
 
     def get(s, i):
         a = s.j["accessors"][i]; v = s.j["bufferViews"][a["bufferView"]]; k = NC[a["type"]]; r = np.frombuffer(s.bin, CT[a["componentType"]], a["count"] * k, v.get("byteOffset", 0) + a.get("byteOffset", 0)).reshape(-1, k)
@@ -98,7 +99,7 @@ def plan(level, out, box=None, ppm=60, z=1.2, layout="plan", extra=None, office=
     for q in range(int(math.floor(x0)), int(math.ceil(x1)) + 1): D.line([X((q, y0)), X((q, y1))], fill="#eeeeee"); D.text((X((q, y1))[0] + 3, 2), str(q), fill="#999999")
     for q in range(int(math.floor(y0)), int(math.ceil(y1)) + 1): D.line([X((x0, q)), X((x1, q))], fill="#eeeeee"); D.text((2, X((x0, q))[1] + 1), str(q), fill="#999999")
     if shell:
-        for name, col in ((f"bld_{level}.glb", "#909090"), ("bld_facade_L01.glb" if level == "L01" else "bld_facade_typ.glb", "#7088c0")):
+        for name, col in ((f"bld_{level}.glb", "#909090"), (f"bld_facade_{storey(level)['facade']}.glb", "#7088c0")):
             g = geo(name, extra)
             if g:
                 for n, m, T, _ in Glb(g).prims(lambda n: "proxy" not in n and "ceiling" not in n and "lights" not in n): seg(section(T, z), "#9ed0ea" if "glass" in m else col, 1)
@@ -184,7 +185,7 @@ def colour(mats, m):
 
 def room(level, out, x, y, bearing, eye=1.6, pitch=-4, fov=65, size=(960, 600), layout="plan", extra=None, furniture=True, reach=14.0, shell=True):
     mats = materials(); cat = catalogue(); R = Raster(*size, (x, y, eye), bearing, pitch, fov); lay = json.loads((ROOT / f"data/layouts/{level}.json").read_text()); near = lambda T: T[np.hypot(T[:, :, 0] - x, T[:, :, 1] - y).min(1) < reach] if len(T) else T
-    G = [geo(f"fitout_{level}.glb", extra)] + ([geo(f"bld_{level}.glb", extra), geo("bld_facade_L01.glb" if level == "L01" else "bld_facade_typ.glb", extra)] if shell else [])
+    G = [geo(f"fitout_{level}.glb", extra)] + ([geo(f"bld_{level}.glb", extra), geo(f"bld_facade_{storey(level)['facade']}.glb", extra)] if shell else [])
     for i, f in enumerate(G):
         if not f: continue
         for n, m, T, _ in Glb(f).prims(lambda n: "proxy" not in n and (i > 0 or f"/{layout}" in n)):

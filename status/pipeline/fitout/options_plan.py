@@ -18,7 +18,7 @@ from shapely.ops import unary_union
 import options_groups as G
 import options_rooms as R
 from options_merge import numbers
-from options_lib import DOOR, RES, Group, V2, away, corners, left, parts, rad
+from options_lib import DOOR, OWN, RES, Group, V2, away, corners, left, parts, rad
 from options_rooms import Layout, T, furnish
 
 INF = 1e9
@@ -530,7 +530,11 @@ def open_plan(o, rng, v):
         made += 1
     if lay.rooms and not furnish_all(lay, rng, lay.rooms):
         return None
-    S = lay.open_space()
+    return open_floor(lay, lay.open_space(), o, rng, v, A, want, nb)
+
+
+def open_floor(lay, S, o, rng, v, A, want, nb):
+    """what stands outside the rooms: kitchenette, lounge, rows of desks, booths, storage, plants"""
     kw = 1.8 if A < 60 else 2.4 if A < 215 else 3.0
     lay.water = put_kitchen(S, o, rng, kw)
     if v % 2 == 0:
@@ -627,6 +631,28 @@ def end_room(lay, type, rng, D=(3.2, 4.4), kind="partition_glass"):
                 c = q[0] + dead(S2, w) * .8 + L2.lost + 1.5 * slits(L2, len(lay.walls)) + rng.random() * .4 + (0 if lay.o.main is None else -.04 * math.dist(rs[0].net.centroid.coords[0], lay.o.main.c))
                 if best is None or c < best[0]:
                     best = (c, L2, rs[0])
+    if best:
+        lay.__dict__.update(best[1].__dict__)
+        return best[2]
+
+
+def across(lay, type, rng, D, kind="partition_glass"):
+    """a small office with one short facade: the room takes all of it, the entrance side stays open (STATUS has no such office)"""
+    if OWN:
+        return None
+    main, best = lay.o.main, None
+    for e in (e for e in outline(lay) if e.glazed and e.L > 2.6):
+        for d in np.arange(D[1], D[0] - .01, -.2):
+            q = Polygon([e.p(-9, -.05), e.p(e.L + 9, -.05), e.p(e.L + 9, d), e.p(-9, d)]).intersection(lay.free)
+            if not q.area or main is not None and q.distance(Point(main.c + main.n * 1.3)) < .4:
+                continue
+            L2 = lay.copy()
+            r = L2.room(q, type, e.n, kind)
+            if r is None or r.W > 7 or r.net.area > 30 or not parts(L2.free) or max(g.area for g in parts(L2.free)) < 9:
+                continue
+            c = abs(d - (D[0] + D[1]) / 2) + .02 * r.net.area + rng.random()
+            if best is None or c < best[0]:
+                best = (c, L2, r)
     if best:
         lay.__dict__.update(best[1].__dict__)
         return best[2]
@@ -938,7 +964,7 @@ def exec_plan(o, rng, v):
         rooms += rs
         left_n -= sum(r.type in ("private", "ceo") for r in rs)
     if not rooms:
-        r = end_room(lay, "private", rng, D=(3.0, 4.2))
+        r = end_room(lay, "private", rng, D=(3.0, 4.2)) or across(lay, "private", rng, (3.0, 4.2))
         if r is None:
             return None
         rooms.append(r)
@@ -1031,7 +1057,7 @@ def clinic_plan(o, rng, v, centre=False):
         rooms += rs
         left_n -= len(rs)
     if not rooms:
-        r = end_room(lay, "consult", rng, D=(3.2, 4.4), kind=kind)
+        r = end_room(lay, "consult", rng, D=(3.2, 4.4), kind=kind) or across(lay, "consult", rng, (3.0, 4.2), kind)
         if r is None:
             return None
         rooms.append(r)

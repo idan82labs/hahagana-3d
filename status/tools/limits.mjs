@@ -1,10 +1,10 @@
 // Will it run on real graphics cards? The software renderer used for tests allows more than most of them. This check opens the app, collects every shader
 // program it links and compares it with the limits that hold everywhere (Windows/D3D11, macOS/Metal, iOS, Android): 16 textures per fragment stage, 16 per
 // vertex stage, 32 together, 16 attributes, uniform and varying budgets. It also records texture sizes, layers and formats, and draws a list of what is used.
-// usage: node tools/limits.mjs [--dir DIR (default: this folder)] [--path index.html] [--params "q=high&time=19.4"] [--out report.json] [--wait 15]
-import path from 'node:path'; import fs from 'node:fs'; import { fileURLToPath } from 'node:url';
-import { launch, watch, args } from './browser.mjs'; import { serve } from './serve.mjs';
-const A = args(), root = path.resolve(A.dir || path.join(path.dirname(fileURLToPath(import.meta.url)), '../..')), page0 = A.path || (A.dir ? 'index.html' : 'status/index.html');
+// usage: node tools/limits.mjs [--dir DIR (default: the building's folder, SHOWCASE_ROOT)] [--path index.html] [--params "q=high&time=19.4"] [--out report.json] [--wait 15]
+import path from 'node:path'; import fs from 'node:fs';
+import { launch, watch, args } from './browser.mjs'; import { serve } from './serve.mjs'; import { PAGE, ROOT } from './root.mjs';
+const A = args(), root = path.resolve(A.dir || path.dirname(ROOT)), page0 = A.path || (A.dir ? '' : PAGE.slice(1)) + 'index.html';
 const { server, port } = await serve(0, { root }), b = await launch(); let bad = 0;
 try {
   const p = await b.newPage({ viewport: { width: 480, height: 270 } }); watch(p, s => { if (!/404|requestfailed|dynamically/.test(s)) console.log(s.slice(0, 300)); });

@@ -11,6 +11,7 @@ HOW THE FILES SURVIVE A REBUILD.  data/layouts/Lxx.json belongs to the plans tea
                                         fingerprint of the drawing it was made for: when the plans team changes an office, merge() dresses that office
                                         again (options_extras.py, about a second), so that no plant ends up in a moved cupboard
     data/layouts.d/L01_plan.json        floor 1 only (the brochure draws no furniture there): the medical centre
+    data/layouts.d/Lxx_rooms.json, Lxx_drawn.json    other buildings only: common rooms (commons.py), furniture for drawn partitions (drawn.py)
 
 all written by options.py.  merge() copies them into data/layouts/Lxx.json and touches nothing but the keys named above: "plan" keeps every wall, door,
 item and zone of the plans team, it only gets the two additional keys "extras" (never mixed into "items": the check against the brochure reads those) and
@@ -21,8 +22,9 @@ import hashlib, json, math, os, sys
 from pathlib import Path
 
 import options_settle
+from options_settle import OWN, ROOT
 
-DATA = Path(__file__).resolve().parents[2] / "data"
+DATA = ROOT / "data"
 SRC = DATA / "layouts.d"
 OPTIONS = ("open", "exec", "clinic", "studio", "shell")
 ORDER = ("plan",) + OPTIONS
@@ -75,7 +77,7 @@ def sources(level):
     out = {}
     for f in sorted(SRC.glob(f"{level}_*.json")):
         k = f.stem.split("_", 1)[1]
-        if k in OPTIONS or k == "extras" or (k == "plan" and level == "L01"):
+        if k in OPTIONS or k == "extras" or (k == "plan" and OWN and level == "L01") or (k in ("rooms", "drawn") and not OWN):
             out[k] = {o: v for o, v in json.loads(f.read_text(encoding="utf-8")).items() if not o.startswith("_")}
     return out
 
@@ -122,6 +124,20 @@ def combine(D, S):
                 if e.get("for") == fingerprint(p):
                     p["extras"] = e["extras"]
                 p["stats"] = numbers(p.get("items", []), [(z["kind"], z["poly"]) for z in p.get("zones", [])], A.get(o, 0))
+    for o, v in S.get("rooms", {}).items():                    # common rooms (commons.py): complete ones where nothing is drawn, additions where something is
+        p = (D.get(o) or {}).get("plan")
+        if "items" in v and (not p or p.get("by") == "rules" or not p.get("items")):
+            D[o] = {**(D.get(o) or {}), "plan": {"walls": [], "doors": [], "items": v["items"], "zones": [], **{k: p[k] for k in ("walls", "doors", "zones") if p and p.get(k)}, "by": "rules"}}
+        elif "extras" in v and p:
+            D[o]["plan"] = {**p, "extras": v["extras"]}
+    for o, v in S.get("drawn", {}).items():                    # drawn partitions without furniture (drawn.py): walls and doors stay, the rest is made by rules
+        p = (D.get(o) or {}).get("plan")
+        if p and (p.get("by") == "rules" or not p.get("items")):
+            D[o]["plan"] = {**p, **v, "by": "rules"}
+    if not OWN:                                                # an office with nothing drawn in it has no layout "as planned"
+        for v in D.values():
+            if isinstance(v, dict) and isinstance(p := v.get("plan"), dict) and not any(p.get(k) for k in ("walls", "doors", "items")):
+                v.pop("plan")
     rank = {k: i for i, k in enumerate(ORDER)}
     return {o: dict(sorted(v.items(), key=lambda e: rank.get(e[0], 99))) if isinstance(v, dict) and o != "common" else v
             for o, v in sorted(D.items(), key=lambda e: e[0] == "common")}
