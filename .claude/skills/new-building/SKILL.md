@@ -60,7 +60,7 @@ python3 status/pipeline/showcase.py run B --quality full          # fine light, 
 python3 status/pipeline/showcase.py status B                      # what has run, what would run now and why
 python3 status/pipeline/showcase.py serve B                       # look at it: http://127.0.0.1:8080/B/   (--lan: also from a phone in the same network)
 ```
-One picture of any place: `node status/tools/shot.mjs --root buildings/B --shot opening --q high --out DIR/x.png` (`--shot` = a name in `data/shots.json`, or `--cam x,y,z --look x,y,z --fov 50 --time 12`). Look, before you go on:
+One picture of any place: `node status/tools/shot.mjs --root buildings/B --shot opening --q high --out DIR/x.png` (`--shot` = a name in `data/shots.json`, or `--cam x,y,z --look x,y,z --fov 50 --time 12`). A single picture does not show what flickers on a phone as soon as the view moves: `node status/tools/flicker.mjs --root buildings/B --shot aerial_day --out DIR/x` counts it and draws a map of it (STATUS: 5 % of the façade's pixels jump by more than 48 levels, leaves and signs mostly). Look, before you go on:
 
 | After | Look at | Typical faults |
 |---|---|---|

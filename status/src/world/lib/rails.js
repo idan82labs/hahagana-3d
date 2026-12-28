@@ -8,7 +8,7 @@ import * as THREE from 'three';
 /** widest face of a bar, m; a face is long when it is so many times as long as wide; single faces narrower than TINY (seals, joints) are dark lines next to a bar that nobody misses from afar */
 const WIDE = .17, LONG = 5, TINY = .013, NEAR = .005 /* m: long sides closer together than this meet */, /** triangles of one face, at most */ PARTS = 24, /** m: what is narrower than this is no wide face, whatever its shape */ EDGE = .05;
 
-/** more neighbours than this, closer than so many times its own size: slats and louvres. They hide each other in part, ribbons do not */ const CROWD = 2, CLOSE = 2.5, /** m: a side that something else stands against, with no more than this in between, cannot be looked at */ SEAM = .012, /** m in front of the façade: balconies */ OUT = .25, /** m: behind the glass even wider faces are not missed: frames */ BEHIND = .1;
+/** more neighbours than this, closer than so many times its own size: slats and louvres. They hide each other in part, ribbons do not */ const CROWD = 2, CLOSE = 2.5, /** m: a side that something else stands against, with no more than this in between, cannot be looked at */ SEAM = .012, /** m in front of the façade: balconies */ OUT = .25, /** m: frames that hold the panes from inside. Faces no wider than this are not missed when none of them stands outside as a whole */ BEHIND = .1;
 
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3();
 /** the long sides by the place of their middle, so that two of them that meet find each other */
@@ -55,7 +55,7 @@ export function* findBars(g, { keep = () => false, outside = () => true, seams =
   const groups = new Map(); for (const f of faces) { const t = top(f), l = groups.get(t); if (l) l.push(f); else groups.set(t, [f]); }
   let bars = []; const left = [], taken = new Set(), at = i => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]]; n = 0;
   for (const G of groups.values()) {
-    if (++n % 400 === 0) yield; if (G.some(f => f.wide)) { left.push(...G); continue; } if (G.every(f => f.W < TINY || (f.W < BEHIND && !f.c.some(outside)))) { for (const f of G) taken.add(f); continue; } const b = G.length > 1 && box(G, at, N); if (!b) { left.push(...G); continue; } b.faces = G; bars.push(b);
+    if (++n % 400 === 0) yield; if (G.some(f => f.wide)) { left.push(...G); continue; } if (G.every(f => f.W < TINY || (f.W < BEHIND && f.c.filter(outside).length < 3))) { for (const f of G) taken.add(f); continue; } const b = G.length > 1 && box(G, at, N); if (!b) { left.push(...G); continue; } b.faces = G; bars.push(b);
   } yield;
   neighbours(bars, seams); yield; const sized = (b, k) => (k < 2 ? b.V : b.U), stays = b => { left.push(...b.faces); for (const f of b.faces) taken.delete(f); };
   for (const b of bars) for (const f of b.faces) taken.add(f); bars = bars.filter(b => b.crowd <= CROWD || stays(b)); for (let all = false; !all;) { all = true; bars = bars.filter(b => b.faces.every(f => f.of.length < 2 || f.of.every(q => taken.has(q))) || (stays(b), all = false)); } // a piece that goes round corners goes as a whole or not at all
@@ -77,7 +77,7 @@ function quad(P, N, ids, area) {
   const x = _a.set(P[c * 3] - P[a * 3], P[c * 3 + 1] - P[a * 3 + 1], P[c * 3 + 2] - P[a * 3 + 2]), L = x.length(); x.divideScalar(L); const y = _b.set(N[a * 4], N[a * 4 + 1], N[a * 4 + 2]).cross(x).normalize(), at = (e, i) => e.x * (P[i * 3] - P[a * 3]) + e.y * (P[i * 3 + 1] - P[a * 3 + 1]) + e.z * (P[i * 3 + 2] - P[a * 3 + 2]);
   let by = 0, b = -1; for (const i of ids) { const t = at(y, i); if (Math.abs(t) > Math.abs(by)) { by = t; b = i; } } if (b < 0) return null; const s = by < 0 ? -1 : 1, bx = at(x, b), ab = Math.hypot(bx, by), bc = Math.hypot(L - bx, by); by *= s; let out = 1e-4, d = -1, side = 0;
   for (const i of ids) { const X = at(x, i), Y = at(y, i) * s, o = [-Y, (bx * Y - by * X) / ab, ((L - bx) * (Y - by) + by * (X - bx)) / bc]; for (let k = 0; k < 3; k++) if (o[k] > out) { out = o[k]; d = i; side = k; } }
-  if (d < 0) return null; const all = L * by / 2 + out * [L, ab, bc][side] / 2; return Math.abs(all - area) > .03 * area ? null : side === 0 ? [a, b, c, d] : side === 1 ? [a, d, b, c] : [a, b, d, c];
+  if (d < 0) return null; const all = L * by / 2 + out * [L, ab, bc][side] / 2; return Math.abs(all - area) > .08 * area ? null : /* a notch of a few millimetres does not count */ side === 0 ? [a, b, c, d] : side === 1 ? [a, d, b, c] : [a, b, d, c];
 }
 
 /** The top of a handrail that goes round the corners of a balcony is a single piece: -> its straight parts, [] when it has others, too. Every part is two triangles that share their longest side; what lies in the mitres is tiny */
