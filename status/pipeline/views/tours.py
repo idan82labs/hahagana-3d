@@ -154,7 +154,7 @@ class Tours:
         r = F.room("lobby"); a = round(r.get("area_printed") or r["g"].area); h = s.H.ground["h"]; return f"לובי של {a} מ״ר. גובה הקומה {h:g} מטר.", f"A lobby of {a} m². The storey is {h:g} metres high."
 
     def window_text(s, F, v):
-        f = next((f for f in F.p.get("facade", []) if f.get("side") == v.get("side")), {}); w = [q for q in f.get("windows", []) if q.get("head")]
+        f = next((f for f in F.p.get("facade", []) if f.get("side") == v.get("side")), {}); w = [q for q in f.get("windows", []) if q.get("head") and q.get("sill") is not None]
         if f.get("kind") == "curtain": return "זכוכית מהרצפה עד התקרה.", "Glass from floor to ceiling."
         if w: q = max(w, key=lambda q: (q["s1"] - q["s0"]) * (q["head"] - q["sill"])); return f"חלונות ברוחב {q['s1'] - q['s0']:.2g} מטר, מגובה {q['sill']:.2g} מטר.", f"Windows {q['s1'] - q['s0']:.2g} metres wide, from {q['sill']:.2g} metres up."
         return "", ""

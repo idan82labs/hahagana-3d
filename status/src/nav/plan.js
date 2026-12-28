@@ -18,4 +18,10 @@ export function mergePlan(level, src, common, own) {
   for (const k in own || {}) if (!LISTS.includes(k) && k !== 'remove') P[k] = own[k];
   P.level = level; P.shell = !own; return P; // shell = only what all floors share: offices and their doors are still missing
 }
-export async function loadPlan(load, level, src = level) { const [own, common] = await Promise.all([load(`data/plan/${src}.json`), load('data/plan/common.json')]); return mergePlan(level, src, common, own); }
+const has = Number.isFinite; /** rise: { sill, head } for windows whose height no drawing says (house.window), and `shut` on a front without windows where the drawing shows those of other fronts. Without it all come as they are written, and nobody may reckon with their heights */
+export async function loadPlan(load, level, src = level, rise = null) {
+  const [own, common] = await Promise.all([load(`data/plan/${src}.json`), load('data/plan/common.json')]), P = mergePlan(level, src, common, own);
+  if (P && rise) { const list = P.facade || [], drawn = list.some(f => f.windows?.length || f.kind === 'curtain' || f.kind === 'recessed'); // as in pipeline/shell/openings.py
+    for (const f of list) { if (f.windows?.some(w => !has(w.sill) || !has(w.head))) f.windows = f.windows.map(w => ({ ...w, sill: has(w.sill) ? w.sill : rise.sill, head: has(w.head) ? w.head : rise.head })); if (drawn && !f.windows?.length && (f.kind === 'punched' || f.kind === 'solid')) f.shut = true; } }
+  return P;
+}

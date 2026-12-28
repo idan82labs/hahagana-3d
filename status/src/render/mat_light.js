@@ -124,7 +124,7 @@ export function createLight(ctx, U, rows, maps_, store) {
     const out = [];
     for (const [a, b] of segs(ccw(poly))) {
       const L = len(a, b); if (L < .6) continue; const d = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
-      for (const f of facade) {
+      for (const f of facade) { if (f.shut) continue;
         const FL = len(f.a, f.b), fd = [(f.b[0] - f.a[0]) / FL, (f.b[1] - f.a[1]) / FL]; if (Math.abs(d[0] * fd[1] - d[1] * fd[0]) > .09) continue;
         const mx = (a[0] + b[0]) / 2 - f.a[0], my = (a[1] + b[1]) / 2 - f.a[1]; if (Math.abs(mx * fd[1] - my * fd[0]) > .75) continue;
         const t = q => (q[0] - f.a[0]) * fd[0] + (q[1] - f.a[1]) * fd[1], s0 = Math.max(0, Math.min(t(a), t(b))), s1 = Math.min(FL, Math.max(t(a), t(b))); if (s1 - s0 < .4) continue;
@@ -149,6 +149,7 @@ export function createLight(ctx, U, rows, maps_, store) {
     levels.forEach((l, i) => { const p = plans[i], o = outlines[i] = p?.outline?.length > 2 ? p.outline : OUTLINE; tests[i] = behindGlass(o, false, G.uHouseBay.value.w); setRoom(nOff + i, o, i, p?.facade?.length ? p.facade : curtain(o), height(l), p ? .3 : .55); const k = (nOff + i) * OW * 4 + 48, e = few(o), n = e.length; off[k] = n; for (let j = 0; j < n; j++) off.set(e[j], k + 4 + j * 2); // common areas: the glazing of the whole floor, mostly hidden behind the offices
       const at = k + 4 + (n + 1 >> 1) * 4, end = (nOff + i + 1) * OW * 4, mine = i !== house.at.ground ? (ctx.offices || []).filter(q => q.level === l.id && q.index > 0 && q.index < 256 && q.poly?.length > 2) : [], runs = mine.length && end - at > 4 ? behindFacade(o, mine).slice(0, end - at - 4) : []; off[k + 1] = runs.length; if (end > at) off.fill(1e9, at, end); if (runs.length) { off.set(boxes[o.join()] ??= deepInside(o), at); runs.forEach(([s, q], j) => { off[at + 4 + j] = Math.round(s * 100) * 256 + q; }); } });
     for (const o of ctx.offices || []) { const i = levels.findIndex(l => l.id === o.level); if (o.index > 0 && o.index < nOff && i >= 0 && o.poly?.length > 2) setRoom(o.index, o.poly, i, plans[i]?.facade?.length ? plans[i].facade : curtain(outlines[i]), height(levels[i])); }
+    { let bad = 0; for (let i = 0; i < off.length; i++) if (!Number.isFinite(off[i])) { off[i] = 0; bad++; } if (bad) ctx.report?.('light of the rooms', new Error(`${bad} broken numbers in the table of rooms`)); } // one of them makes the whole room white, and its walls take the picture with them
     offTex.needsUpdate = true; dirty = true;
   }
   let dirty = true, sig = ''; const axis = ['x', 'y', 'z'];
@@ -341,6 +342,6 @@ export function createLight(ctx, U, rows, maps_, store) {
     if (from) { const px = new Uint8Array(ON * ON * 4); sides(px, 0, ON * ON); maps_.put(12, 0, 0, ON, ON, px); if (hidden) { maps_.put(12, ON, 0, 129, 129, hidden); hidden = null; } } }
 
   /** resolves when the plans are known; prepare() uses the outlines to tell inside from outside. A floor without a plan keeps the typical outline */
-  const ready = Promise.all([helper(ctx).then(h => { if (!maps.some(m => m)) far = h; }), ...levels.map((l, i) => loadPlan(p => assets.jsonOpt(p), l.id, l.plan).then(p => { plans[i] = p; }).catch(e => ctx.report?.(`plan ${l.id}`, e)))]).then(() => { furnish(house, plans); buildRooms(); { const w = wallMap(plans, house); w.xf.forEach((v, i) => U.uWallXf.value[i].set(...v)); maps_.walls?.(w.px); } buildOutdoor(); buildFacade(); for (let l = 0; l < LV; l++) if (maps[l]) ceilDirty.add(l); });
+  const ready = Promise.all([helper(ctx).then(h => { if (!maps.some(m => m)) far = h; }), ...levels.map((l, i) => loadPlan(p => assets.jsonOpt(p), l.id, l.plan, house.window).then(p => { plans[i] = p; }).catch(e => ctx.report?.(`plan ${l.id}`, e)))]).then(() => { furnish(house, plans); buildRooms(); { const w = wallMap(plans, house); w.xf.forEach((v, i) => U.uWallXf.value[i].set(...v)); maps_.walls?.(w.px); } buildOutdoor(); buildFacade(); for (let l = 0; l < LV; l++) if (maps[l]) ceilDirty.add(l); });
   return { ready, /** the thread that draws the lamp maps, null: here */ get far() { return far; }, update() { uploadCeilings(); uploadOutdoor(); bounce(); if (late && !wait) sendRooms(); }, addCeiling, addLamp, addStreetLamps, posts, rooms, plans, outlines, /** per level: (x, y) -> behind the glass line */ tests, inside: (level, x, y) => house.closed(level) && tests[level](x, y), /** dimmer of an office, for places that only know where they are */ dim(i, k) { if (i >= 0 && i < nOff) { off[(i * OW + 10) * 4 + 3] = k; if (direct) late = true; else offTex.needsUpdate = true; } }, invalidate() { dirty = true; }, refresh() { buildRooms(); for (let l = 0; l < LV; l++) if (maps[l]) ceilDirty.add(l); } };
 }

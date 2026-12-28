@@ -15,7 +15,7 @@ fs.mkdirSync(OUT, { recursive: true }); for (const f of fs.readdirSync(OUT)) if 
 async function open(o) {
   const context = await browser.newContext({ deviceScaleFactor: 1, ...o }), page = await context.newPage(), notes = new Set(), add = t => notes.add(t.replaceAll(base, '').replace(/\s+/g, ' ').slice(0, 260)); page.setDefaultTimeout(60000);
   page.on('pageerror', e => add(`error: ${e.message}`)); page.on('response', r => { if (r.status() >= 400) add(`${r.status()} ${new URL(r.url()).pathname}`); }); page.on('requestfailed', r => { if (r.failure()?.errorText !== 'net::ERR_ABORTED') add(`not loaded: ${r.url()}`); });
-  page.on('console', m => { if (['error', 'warning'].includes(m.type()) && !/GPU stall|Failed to load resource|GL Driver Message|GroupMarkerNotSet|Automatic fallback to software|can escape its sandboxing|Clipboard API|Multiple active KTX2 loaders/.test(m.text())) add(`${m.type()}: ${m.text()}`); });
+  page.on('console', m => { if (['error', 'warning'].includes(m.type()) && !/GPU stall|Failed to load resource|GL Driver Message|GroupMarkerNotSet|Automatic fallback to software|can escape its sandboxing|Clipboard API|Multiple active KTX2 loaders|READ-usage buffer was read back/.test(m.text())) add(`${m.type()}: ${m.text()}`); });
   if (!a.framed) return { page, frame: page, notes, go: q => page.goto(`${base}?${q}`, { waitUntil: 'load', timeout: 90000 }), done: () => context.close() };
   const free = { 'access-control-allow-origin': '*' }; // the hosts of such frames send this header: a page without an address of its own may not even read its own files without it
   await page.route('**/*', async r => { const q = await r.fetch(); await r.fulfill({ response: q, headers: { ...q.headers(), ...free } }); }); let src = '';

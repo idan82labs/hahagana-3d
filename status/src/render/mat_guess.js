@@ -24,7 +24,7 @@ export function more(v, house, src = id => id) {
 function edges(p, clear) {
   const out = [], wall = (a, b) => out.push([a[0], a[1], b[0] - a[0], b[1] - a[1], 0, 0, 0, 0]);
   for (const f of p.facade || []) {
-    const L = hyp(f.b[0] - f.a[0], f.b[1] - f.a[1]); if (L < .05) continue; const d = [(f.b[0] - f.a[0]) / L, (f.b[1] - f.a[1]) / L], q = s => [f.a[0] + d[0] * s, f.a[1] + d[1] * s], cut = (f.kind === 'punched' && f.windows?.length ? f.windows : [{ s0: 0, s1: L, sill: .05, head: clear }]).map(w => [Math.max(0, w.s0), Math.min(L, w.s1), w.sill, Math.min(w.head, clear)]).filter(w => w[1] > w[0]).sort((a, b) => a[0] - b[0]);
+    const L = hyp(f.b[0] - f.a[0], f.b[1] - f.a[1]); if (L < .05) continue; const d = [(f.b[0] - f.a[0]) / L, (f.b[1] - f.a[1]) / L], q = s => [f.a[0] + d[0] * s, f.a[1] + d[1] * s], cut = (f.shut ? [] : f.kind === 'punched' && f.windows?.length ? f.windows : [{ s0: 0, s1: L, sill: .05, head: clear }]).map(w => [Math.max(0, w.s0), Math.min(L, w.s1), w.sill, Math.min(w.head, clear)]).filter(w => w[1] > w[0]).sort((a, b) => a[0] - b[0]);
     let s = 0; for (const [s0, s1, sill, head] of cut) { if (s0 > s + .02) wall(q(s), q(s0)); const a = q(s0); out.push([a[0], a[1], d[0] * (s1 - s0), d[1] * (s1 - s0), sill, head, d[1], -d[0]]); s = Math.max(s, s1); } if (s < L - .02) wall(q(s), q(L));
   }
   for (const w of p.walls || []) if (SOLID.test(w.kind) && !(w.h < 2.2)) wall(w.a, w.b);
@@ -85,6 +85,6 @@ export async function fill(v, ids, { house, plans, lamps, suns, glass, pause = (
 }
 export async function guess(ctx, v, house, { src, glass, hours, pause }) {
   const ids = more(v, house, src), plans = {}, lamps = {}, opt = p => ctx.assets.jsonOpt(p); place(house);
-  await Promise.all(ids.map(async id => { [plans[id], lamps[id]] = await Promise.all([loadPlan(opt, id, house.byId[id].plan).catch(() => null), opt(`data/lights/${id}.json`).catch(() => null)]); }));
+  await Promise.all(ids.map(async id => { [plans[id], lamps[id]] = await Promise.all([loadPlan(opt, id, house.byId[id].plan, house.window).catch(() => null), opt(`data/lights/${id}.json`).catch(() => null)]); }));
   const bytes = await fill(v, ids, { house, plans, lamps, suns: sunsAt(hours || (await import('./sky.js')).SUN_KEYS), glass: [glass.x, glass.y, glass.z], pause }); v.levels.push(...ids); return bytes;
 }
