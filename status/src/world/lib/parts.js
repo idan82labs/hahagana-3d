@@ -136,13 +136,14 @@ export function cutGeometry(g, h, { caps = 0, top = Infinity } = {}) {
   for (let i = caps, t = caps / 3; i < N; i += 3, t++) if (side[t] === 0) { J[l++] = I[i]; J[l++] = I[i + 1]; J[l++] = I[i + 2]; } else if (side[t] === 1) { J[u++] = I[i]; J[u++] = I[i + 1]; J[u++] = I[i + 2]; }
   J.set(lowX, l); J.set(highX, u); g.setIndex(new THREE.BufferAttribute(J, 1)); return { caps, open };
 }
-/** appends interpolated vertices add = [a, b, t …] to every attribute; ids (material, office) are taken from a */
+/** appends interpolated vertices add = [a, b, t …] to every attribute. The ids (material, office, the mark "in a room") are those of the nearer corner: a wall that runs through the line of the glass has one corner in the room and one in the open air, and a cut close to the outer one must not take that along into the room.
+ *  The 4th number of a normal are bits, where a corner can be seen from (phones, render/mat_geometry.js): from a, which has those of all its triangles */
 function extend(g, add) {
   const m = add.length / 3, done = new Set();
-  const grow = (A, s, mix) => { const n = A.length / s, B = new A.constructor(A.length + m * s); B.set(A); const f = A.BYTES_PER_ELEMENT === 4 && A instanceof Float32Array; for (let i = 0; i < m; i++) { const a = add[i * 3] * s, b = add[i * 3 + 1] * s, t = add[i * 3 + 2], o = (n + i) * s; for (let c = 0; c < s; c++) { const v = mix ? A[a + c] + (A[b + c] - A[a + c]) * t : A[a + c]; B[o + c] = f ? v : Math.round(v); } } return B; };
+  const grow = (A, s, mix, bits = -1) => { const n = A.length / s, B = new A.constructor(A.length + m * s); B.set(A); const f = A.BYTES_PER_ELEMENT === 4 && A instanceof Float32Array; for (let i = 0; i < m; i++) { const a = add[i * 3] * s, b = add[i * 3 + 1] * s, t = add[i * 3 + 2], o = (n + i) * s; for (let c = 0; c < s; c++) { const v = !mix ? A[(t > .5 ? b : a) + c] : c === bits ? A[a + c] : A[a + c] + (A[b + c] - A[a + c]) * t; B[o + c] = f ? v : Math.round(v); } } return B; };
   for (const [name, a] of Object.entries({ ...g.attributes })) {
     if (a.isInterleavedBufferAttribute) { const d = a.data; if (!done.has(d)) { done.add(d); d.array = grow(d.array, d.stride, false); d.count = d.array.length / d.stride; } a.data = d; continue; }
-    const q = new THREE.BufferAttribute(grow(a.array, a.itemSize, name !== 'aPane'), a.itemSize, a.normalized); if (a.onUploadCallback) q.onUploadCallback = a.onUploadCallback; g.setAttribute(name, q);
+    const q = new THREE.BufferAttribute(grow(a.array, a.itemSize, name !== 'aPane', name === 'normal' ? 3 : -1), a.itemSize, a.normalized); if (a.onUploadCallback) q.onUploadCallback = a.onUploadCallback; g.setAttribute(name, q);
   }
 }
 /** undersides of the slabs only show in the exploded view: they get the light of the open air instead of that of the room below them (which has its own ceiling). wells: boxes [x0, x1, y0, y1] of the stairs, there one looks at the slab from inside */
