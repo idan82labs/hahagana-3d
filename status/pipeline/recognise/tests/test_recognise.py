@@ -225,6 +225,17 @@ def test_heights_above_the_sea():
     assert [l["ffl"] for l in L["levels"]] == [0, 4.08, 7.5], L
 
 
+def test_numbers_of_offices():
+    """an office without a printed number goes on in the style of its storey"""
+    import units
+    of = lambda L, *no: [dict(id=f"{L}-{i + 1:02d}", level=L, no=n.strip("?") or str(i + 1)) for i, n in enumerate(no)]
+    ask = lambda O, no: {o["id"] for o, n in zip(O, no) if n != "?"}
+    for no, want in ((("001", "002", "003", "?", "?"), ["001", "002", "003", "004", "005"]), (("102", "?", "101"), ["102", "103", "101"]), (("9", "10", "?"), ["9", "10", "11"]), (("1.03", "?"), ["1.03", "1.04"]),
+                     (("A1", "B2", "?"), ["A1", "B2", "3"]), (("?", "?"), ["1", "2"])):
+        O = of("L00", *no) + of("L01", "?")
+        assert [o["no"] for o in units.numbered(O, ask(O, no + ("?",)))] == want + ["1"], (no, [o["no"] for o in O])
+
+
 def test_glass_doors():
     """a door between two short panes is a glass partition; two lines along a wall are not; a long pane that was measured is no line of the dimension"""
     from types import SimpleNamespace as NS

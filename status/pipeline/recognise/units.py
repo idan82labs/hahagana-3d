@@ -86,7 +86,7 @@ def widest(runs, poly, most=4):
 
 
 def offices(levels_, plans):
-    views, out = _views(), []
+    views, out, printed = _views(), [], set()
     for lv in levels_["levels"]:
         P = plans.get(lv["plan"])
         if P is None or lv["role"] in ("roof", "basement"):
@@ -120,4 +120,22 @@ def offices(levels_, plans):
             if bal:
                 o["balcony"] = dict(room=bal[0]["id"], area=bal[0].get("area_printed") or round(bal[0]["area_poly"]))
             out.append(o)
-    return out
+            if r.get("no"):
+                printed.add(oid)
+    return numbered(out, printed)
+
+
+def numbered(offices_, printed):
+    """an office without a number in the drawing gets the next one in the style of its storey: after 001, 002, 003 comes 004 and not 4. printed: ids of those whose number stands there"""
+    for L in dict.fromkeys(o["level"] for o in offices_):
+        O = [o for o in offices_ if o["level"] == L]
+        K = [re.fullmatch(r"(.*?)(\d+)", o["no"]) for o in O if o["id"] in printed]
+        if not K or not all(K) or len({m[1] for m in K}) > 1:                       # no style to follow
+            continue
+        wide = max(len(m[2]) for m in K) if any(m[2][0] == "0" for m in K) else 1
+        n = max(int(m[2]) for m in K)
+        for o in O:
+            if o["id"] not in printed:
+                n += 1
+                o["no"] = f"{K[0][1]}{n:0{wide}d}"
+    return offices_
