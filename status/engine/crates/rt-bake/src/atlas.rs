@@ -53,6 +53,8 @@ pub struct Atlas {
     pub cover: Vec<u16>,
     /// rooms that are stairwells although their name does not end in `-stairs`
     pub stairs: Vec<String>,
+    /// how far the surface of a texel lies in front of the plane of its face, metres (`bake::settle`); empty = not measured
+    pub lift: Vec<f32>,
 }
 
 /// Id of the light map layout a GLB was given for this storey: asset.extras.lightmap.id.L04
@@ -104,7 +106,7 @@ impl Atlas {
         if bad || !size.is_power_of_two() {
             return Err(format!("{}: numbers do not fit together", dir.display()));
         }
-        Ok(Atlas { level: level.into(), size, faces, charts, seams, joints, files, face, cover, stairs: strings(&v["stairs"]) })
+        Ok(Atlas { level: level.into(), size, faces, charts, seams, joints, files, face, cover, stairs: strings(&v["stairs"]), lift: vec![] })
     }
     /// A room that goes on above and below
     pub fn is_stairs(&self, room: &str) -> bool {
@@ -113,6 +115,9 @@ impl Atlas {
     #[inline(always)]
     pub fn face_at(&self, x: usize, y: usize) -> Option<&Face> {
         (self.face[y * self.size + x] as usize).checked_sub(1).map(|f| &self.faces[f])
+    }
+    pub fn lift(&self, x: usize, y: usize) -> f32 {
+        self.lift.get(y * self.size + x).copied().unwrap_or(0.0)
     }
     /// Chart of a block of `1 << k` texels (blocks of up to 4 x 4 texels never hold two charts)
     pub fn chart_of_block(&self, x: usize, y: usize, k: u32) -> Option<u32> {
@@ -149,7 +154,7 @@ impl Atlas {
             let b = m.trailing_zeros();
             let q = vec2(tx as f32, ty as f32) + (vec2((b & 3) as f32, (b >> 2) as f32) + jitter) * 0.25;
             let f = self.face_at(tx, ty).expect("covered texel without a face");
-            return (f.o + f.u * q.x + f.v * q.y, f.n);
+            return (f.o + f.u * q.x + f.v * q.y + f.n * self.lift(tx, ty), f.n);
         }
         unreachable!("fewer covered cells than announced")
     }

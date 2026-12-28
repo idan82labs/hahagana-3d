@@ -354,8 +354,24 @@ impl Map {
     }
 }
 
+/// Sets the texels onto the surfaces of the scene. In the atlas walls that run up to 0.4 degrees apart share one direction, that of the largest: the ends of a slanted wall whose
+/// corners were read to the millimetre then lie a little before or behind their plane, and light gathered from behind a wall is black. A texel moves only to the place that has
+/// its own light map coordinates.
+fn settle(a: &mut Atlas, s: &Scene) {
+    const REACH: f32 = 5e-3;
+    let n = a.size;
+    a.lift = par::map(n * n, |i| {
+        let (x, y, cover) = (i % n, i / n, a.cover[i]);
+        let (Some(f), Some(b)) = (a.face_at(x, y), [5, 6, 9, 10].into_iter().chain(0..16).find(|b| cover >> b & 1 != 0)) else { return 0.0 };
+        let q = vec2(x as f32 + ((b & 3) as f32 + 0.5) * 0.25, y as f32 + ((b >> 2) as f32 + 0.5) * 0.25);
+        let h = s.closest(&Ray::segment(f.o + f.u * q.x + f.v * q.y + f.n * REACH, -f.n, 2.0 * REACH));
+        let own = h.is_hit() && s.lightmap_uv(h.inst, h.prim, vec2(h.u, h.v)).is_some_and(|uv| (uv * n as f32 - q).abs().max_element() < 1.0) && s.surface(&h).ng.dot(f.n) > 0.999;
+        if own { REACH - h.t } else { 0.0 }
+    });
+}
 /// Takes texels out of `cover` that lie inside or directly behind something the atlas does not know (doors, fittings). Returns the number of cells (sixteenths of a texel).
 pub fn hide_buried(a: &mut Atlas, s: &Scene) -> usize {
+    settle(a, s);
     let n = a.size;
     let probe = |p: Vec3, d: Vec3| -> (bool, f32) {
         let h = s.closest(&Ray::new(p, d));
@@ -374,7 +390,7 @@ pub fn hide_buried(a: &mut Atlas, s: &Scene) -> usize {
             let (t, b) = onb(f.n);
             let buried = |bit: u32| {
                 let st = vec2(x as f32 + ((bit & 3) as f32 + 0.5) * 0.25, y as f32 + ((bit >> 2) as f32 + 0.5) * 0.25);
-                let p = f.o + f.u * st.x + f.v * st.y + f.n * LIFT;
+                let p = f.o + f.u * st.x + f.v * st.y + f.n * (a.lift(x, y) + LIFT);
                 let (back, dist) = probe(p, f.n);
                 dist < 0.006 || back && [t + b, -t, t - b].iter().filter(|e| probe(p, (f.n + **e * 0.8).normalize()).0).count() >= 2
             };
@@ -1449,6 +1465,35 @@ mod tests {
             assert!((r - v).abs() <= (v * 0.0005).max(3.1e-8), "{v} -> {r}");
         }
         assert_eq!((from_half(to_half(0.0)), from_half(to_half(-1.0)), from_half(to_half(1.0)), from_half(to_half(0.5))), (0.0, 0.0, 1.0, 0.5));
+    }
+    /// a wall of 6 m that runs a hair beside the plane the atlas has for it: none of it is taken for buried, what a board covers still is
+    #[test]
+    fn slanted_walls_are_not_buried() {
+        const N: usize = 64;
+        let away = |x: f32| (x - 3.0) * 3e-4;
+        let mut b = SceneBuilder::new(MaterialTable::default());
+        let grey = b.materials.add(Material::plain("grey", Vec3::splat(0.5), 0.5));
+        let (mut wall, mut soup) = (Mesh::default(), rt_core::testscene::Soup::default());
+        let corners = [(0.0, 0.0), (6.0, 0.0), (6.0, 3.0), (0.0, 3.0)];
+        wall.quad(grey, corners.map(|(x, y)| vec3(x, y, away(x))));
+        wall.uv1 = corners.map(|(x, y)| [x * 10.0 / N as f32, y * 10.0 / N as f32]).to_vec();
+        soup.boxy(vec3(2.0, 1.0, 0.002), vec3(3.0, 2.0, 0.05));
+        for m in [wall, Mesh::soup(grey, &soup)] {
+            let k = b.add_mesh(m);
+            b.add_instance(k, Affine3A::IDENTITY);
+        }
+        let on = |i: usize| i % N < 60 && i / N < 30;
+        let mut a = Atlas {
+            level: "L01".into(), size: N, charts: vec![], seams: vec![], joints: vec![], files: vec![], stairs: vec![], lift: vec![],
+            faces: vec![atlas::Face { chart: 0, o: Vec3::ZERO, u: Vec3::X * 0.1, v: Vec3::Y * 0.1, n: Vec3::Z }],
+            face: (0..N * N).map(|i| on(i) as u16).collect(),
+            cover: (0..N * N).map(|i| if on(i) { u16::MAX } else { 0 }).collect(),
+        };
+        assert_eq!(hide_buried(&mut a, &b.build(BuildOptions::default())), 10 * 10 * 16);
+        for x in [0, 5, 31, 58, 59] {
+            let (p, n) = a.point(x, 25, 0, 16, vec2(0.4, 0.5));
+            assert!((p.z - away(p.x)).abs() < 5e-5 && n == Vec3::Z, "{x}: {p} instead of {}", away(p.x));
+        }
     }
     #[test]
     fn lobes_share_the_light() {
