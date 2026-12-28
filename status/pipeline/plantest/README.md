@@ -1,5 +1,5 @@
 # Test building, test drawings, accuracy numbers
-An invented office building, "Hadas 5", whose exact plan is known, drawn the way architects' offices draw; and a comparison that says how much of a plan was recognised rightly. The recogniser never sees the exact plan.
+Two invented office buildings whose exact plans are known, "Hadas 5" and "Ofek 3", drawn the way architects' offices draw; and a comparison that says how much of a plan was recognised rightly. The recogniser never sees the exact plan.
 
 | file | what it does |
 |---|---|
@@ -10,11 +10,65 @@ An invented office building, "Hadas 5", whose exact plan is known, drawn the way
 | `draw_c.py` | the same building by a third hand (`hadas5_permit_sheet.pdf`): all floors, section and front in a row on one sheet of 2.9 m, solid coloured walls, arcs as chains of short lines, tags in circles, furniture everywhere; and the same floors with a page for each (`hadas5_permit_pages.pdf`) |
 | `look.py PLAN.json OUT.png` | picture of a plan file |
 | `compare.py TRUTH RESULT [L01 …] --out DIR` | puts the result onto the exact plan (turn, mirror, shift are found and reported, scale is reported, never corrected), then counts per floor: walls, doors, windows, fronts, rooms, columns, stairs, lifts, outline, and how many faults no question of the report points to. Table, `compare.json`, a picture per floor (red missing, blue extra). The head of the file says how each number is counted. For STATUS: `compare.py status/data/plan RESULT` |
-| `exam.py [main office permit pages dxf scan library offices]` | **the examination**: reads and recognises every test drawing from nothing but its file and prints one line each. `--accept` keeps the numbers in `exam.json`, `--min` fails if something got worse. Run it after every change of `read/` or `recognise/` (a sheet is read again only when the file or the reader has changed) |
-| `real/`, `real_check.py` | what can be counted on four real sheets by others; the two free ones are fetched by hand (`real/LICENSES.md`), they are not in the repository |
+| `exam.py [main office permit pages dxf scan library offices] [FOLDER …]` | **the examination**: reads and recognises every test drawing from nothing but its file and prints one line each. `--accept` keeps the numbers in `exam.json`, `--min` fails if something got worse. Run it after every change of `read/` or `recognise/` (a sheet is read again only when the file or the reader has changed). FOLDER = another building with an exact plan, like `../buildings/ofek3` (`building.json`, `input/` with one file, `truth/data/`) |
+| `real/`, `real_check.py` | what can be counted on six real sheets by others, two of them also as the whole file; all are fetched by hand (addresses in `real/expect.json`, `real/LICENSES.md`), none is in the repository |
 | `test_compare.py` | plants known errors into a plan and asks for them, about 20 s |
 
-Run one building by hand and measure it (from `status/`):
+## How good it is
+**The middle column is what to expect from a plan that nobody has seen**; the right one is what the same drawing gives after reader and recogniser were repaired with it (never with its exact plan). Found/true, + = too many. "Silent" = faults that no question of the report points to: a person finds them only by looking. "Stops and asks" = no building is made; the report says what is not understood.
+
+| drawing | first sight: **nobody had tuned for it** (time of the code) | after tuning (04:57) |
+|---|---|---|
+| Ofek 3 as a permit sheet: all storeys, roof, section, two fronts, site plan on one sheet of 3.4 m (fifth hand) | (04:57) walls **0.859**, doors 80/81 +95, windows 12/97 +1, rooms 63/70 +16, columns 74/84 +40, stairs 3/8 +1, lifts 4/8; 302 faults, **96 silent** | measured once, at the end |
+| Hadas 5 as a plot in black, letters as strokes, two plans and the section on a page (fourth hand) | (03:39) **stops and asks**: the scale; told the scale: stops, "no walls were found" | walls **0.978**, doors 101/106 +1, windows 86/88, rooms 86/101 +11, columns 64/64, stairs 8/10, lifts 8/10; 47 faults, **15 silent** |
+| the same, one plan a page, scale told | (03:39) **stops and asks**; walls **0.541**, doors 89/106 +1, windows 18/88 +12, rooms 18/101 +20, columns 57/64, stairs 5/10, lifts 7/10; 343 faults, **55 silent** | not needed any more: the page is taken apart without help, see the row above |
+| Ofek 3 as the same kind of plot, three drawings on a page (fourth hand) | (03:20) **stops and asks**: the scale; told the scale: stops, nothing right (walls 0.003); one plan a page and the scale told: stops, walls 0.335 | walls **0.956**, doors 77/81, windows 97/97 +3, rooms 68/70 +6, columns 75/84, stairs 8/8, lifts 8/8; 27 faults, **12 silent** |
+| Ofek 3, PDF, first hand | (03:20) **stops and asks**; walls **0.839**, doors 61/81 +19, windows 59/97 +4, rooms 31/70 +1, columns 84/84, stairs 2/8, lifts 4/8; 201 faults, **8 silent** | walls **0.975**, doors 81/81, windows 97/97, rooms 70/70, columns 84/84, stairs 8/8, lifts 8/8; 1 faults, **1 silent** |
+| Ofek 3, DXF | (03:20) walls **0.946**, doors 80/81, windows 42/97, rooms 69/70 +4, columns 84/84, stairs 7/8, lifts 8/8; 66 faults, **53 silent** | walls **0.978**, doors 81/81, windows 97/97, rooms 70/70 +1, columns 84/84, stairs 8/8, lifts 8/8; 1 faults, **0 silent** |
+| Hadas 5 as a permit sheet, five plans in a row (third hand) | (02:53) **stops and asks**: 1 of 5 plans read | walls **0.990**, doors 106/106, windows 88/88, rooms 100/101, columns 64/64, stairs 10/10, lifts 10/10; 3 faults, **1 silent** |
+| the same, one plan a page | (02:53) walls **0.989**, doors 105/106 +1, windows 88/88 +5, rooms 93/101 +14, columns 22/64, stairs 2/10, lifts 0/10; 91 faults, **70 silent** | walls **0.990**, doors 106/106, windows 88/88, rooms 100/101, columns 64/64, stairs 10/10, lifts 10/10; 3 faults, **1 silent** |
+| Hadas 5 by another office, hollow walls (second hand) | (02:02) walls **0.669**, doors 32/106 +15, windows 22/88, rooms 59/101, columns 30/64 +15; silent faults were not counted yet | walls **0.978**, doors 105/106, windows 88/88, rooms 101/101, columns 64/64, stairs 10/10, lifts 10/10; 3 faults, **2 silent** |
+| Hadas 5, PDF and DXF, first hand | the recogniser was made with these two | PDF: walls **0.990**, doors 106/106, windows 88/88, rooms 101/101, columns 64/64, stairs 10/10, lifts 10/10; 0 faults, **0 silent**. DXF: walls **0.995**, doors 106/106, windows 88/88, rooms 101/101, columns 64/64, stairs 10/10, lifts 10/10; 0 faults, **0 silent** |
+
+Drawings by real offices, of which no exact plan exists; found / counted by eye on the sheet before anything was run (`real/expect.json`, numbers of things, not their places):
+
+| real sheet, by others | first sight (time of the code) | last state (04:57) |
+|---|---|---|
+| clinic, 1 page, vector PDF (US Department of Veterans Affairs) | (01:25) sheet not taken for a plan; told: 3.7 x 11.3 of 29.6 x 49.5 m, doors 3/70 | **stops and asks**; size 29.59 x 49.53 of 29.59 x 49.53 m, doors 61/70, rooms 52, rooms of a printed size 42/62 |
+| fire station, 1 page, vector PDF (US Army Corps of Engineers) | (04:29) size 49.60 x 35.73 of 48.36 x 34.49 m, doors 52/55, rooms 51/49, rooms of a printed size 39/43 | **stops and asks**; size 48.36 x 35.73 of 48.36 x 34.49 m, doors 53/55, rooms 50/49, rooms of a printed size 39/43 |
+| the same as a whole file: views, plan, fronts, section, site | (04:29) **stops and asks**; 1 pages too many taken for storeys | **stops and asks**; size 48.36 x 35.73 of 48.36 x 34.49 m, doors 53/55, rooms 50/49, rooms of a printed size 39/43 |
+| school-age centre, 1 page, vector PDF (the same) | (04:29) **crash**; no plan (its log named 46 doors before it, 46 are drawn) | size 46.13 x 55.37 of 46.33 x 55.5 m, doors 46/46, rooms 42/36, floor area 1868 of 1894 m2 |
+| the same as a whole file, 14 pages | (04:29) **stops and asks**; 7 pages too many taken for storeys | size 46.13 x 55.37 of 46.33 x 55.5 m, doors 46/46, rooms 42/36, floor area 1868 of 1894 m2 |
+| office, plan as picture tiles in a PDF (US Air Force) | (01:25) sheet taken for a section; told: 7.3 x 0.8 of 73.6 x 28.2 m, doors 0/39 | **stops and asks**; size 73.78 x 28.18 of 73.61 x 28.19 m, doors 12/39, rooms 8/32 |
+| library, old scan (HABS) | (01:25) size 14.0 x 19.1 of 19.5 x 30.6 m, doors 1/13, wrong storey; did not stop | **stops and asks**; size 11.80 x 13.03 of 19.52 x 30.55 m, doors 0/13, rooms 7/12 |
+| offices, old scan with hand lettering (HABS) | (01:25) scale 1:864 instead of 1:128 and not asked, size 7.7 x 2.0 of 55.3 x 46.0 m, doors 0/24; did not stop | **stops and asks**; size 55.74 x 24.76 of 55.32 x 46.02 m, doors 1/24, rooms 9 |
+
+The last state in full (code of 28 December 2026, 04:57 UTC, commit 04b7cb4; every drawing from nothing but its file):
+
+| drawing | walls (IoU) | missing / extra m | doors | windows | rooms | columns | stairs | lifts | posts of the front | floor area m2 | offices | questions | faults, silent |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Hadas 5, PDF | 0.990 | 0 / 0 of 836.9 | 106/106 | 88/88 | 101/101 | 64/64 | 10/10 | 10/10 | 178/179 | 4106 of 4106 | 16/16 | 3 | 0, 0 |
+| Hadas 5, DXF | 0.995 | 0 / 0 of 837.2 | 106/106 | 88/88 | 101/101 | 64/64 | 10/10 | 10/10 | 179/179 | 4106 of 4106 | 16/16 | 3 | 0, 0 |
+| Hadas 5, another office (PDF) | 0.978 | 0.7 / 5.4 of 837.9 | 105/106 | 88/88 | 101/101 | 64/64 | 10/10 | 10/10 | 175/179 | 4105 of 4106 | 16/16 | 3 | 3, 2 |
+| Hadas 5, third hand: permit sheet | 0.990 | 4.3 / 0 of 837.3 | 106/106 | 88/88 | 100/101 | 64/64 | 10/10 | 10/10 | 175/179 | 4105 of 4106 | 16/16 | 3 | 3, 1 |
+| … and one plan a page | 0.990 | 4.3 / 0 of 837.4 | 106/106 | 88/88 | 100/101 | 64/64 | 10/10 | 10/10 | 175/179 | 4106 of 4106 | 16/16 | 5 | 3, 1 |
+| Hadas 5, old scan of floor 1 | 0.662, **stops and asks** | 30.4 / 71 of 213.8 | 23/26 +1 | 0/23 +27 | 17/26 +10 | 8/16 | 2/2 | 0/2 | 0/45 | 798 of 823 | 5/16 +2 | 11 | 143, 71 |
+| Ofek 3, fifth hand: permit sheet of 3.4 m | 0.859 | 21.2 / 65.6 of 704.9 | 80/81 +95 | 12/97 +1 | 63/70 +16 | 74/84 +40 | 3/8 +1 | 4/8 | 22/73 +15 | 2923 of 3279 | 16/18 +2 | 15 | 302, 96 |
+| Ofek 3, PDF | 0.975 | 0.1 / 1 of 759.3 | 81/81 | 97/97 | 70/70 | 84/84 | 8/8 | 8/8 | 73/73 | 3280 of 3279 | 18/18 +2 | 0 | 1, 1 |
+| Ofek 3, DXF | 0.978 | 0 / 0.1 of 759.4 | 81/81 | 97/97 | 70/70 +1 | 84/84 | 8/8 | 8/8 | 73/73 | 3279 of 3279 | 18/18 +3 | 3 | 1, 0 |
+| Hadas 5, fourth hand, as it is | 0.978 | 14.7 / 0 of 835.5 | 101/106 +1 | 86/88 | 86/101 +11 | 64/64 | 8/10 | 8/10 | 173/179 +7 | 4116 of 4106 | 13/16 +6 | 7 | 47, 15 |
+| Ofek 3, fourth hand, as it is | 0.956 | 5.8 / 5.3 of 757.8 | 77/81 | 97/97 +3 | 68/70 +6 | 75/84 | 8/8 | 8/8 | 67/73 +3 | 3279 of 3279 | 16/18 +13 | 7 | 27, 12 |
+
+How to read it
+- First sight, the 16 files of the two middle columns sent as they are: **7 gave a building (the two old scans: a useless one), 8 ended with a question or a message and without a building, 1 crashed.** None of the seven was free of faults that no question pointed to. The clearest case is the permit sheet: taken apart into its eight drawings and named without any help, but its sliding windows became 95 doors, half of the glass front became solid wall, and the pipeline **did not stop**. So a person has to look at the picture of every floor in `report/index.html` before anything is built from a new office's drawings.
+- A style that was repaired stays repaired: every drawing of the right column was read again from nothing, with one and the same code.
+- The measure has a ceiling: an exact plan compared with itself gives walls .998 (Hadas 5) and .990 (Ofek 3, whose wings stand at 75 degrees).
+- All five invented hands are one author's idea of how offices draw; the sheets by real offices are the better witness, and they are few. No Israeli office's drawing has been tried (those found in public may not be used without the planner's permission); one real permit set would be the best next test.
+- Ofek 3 (`buildings/ofek3`, L-shaped with a wing at 75 degrees, three storeys and a roof) was drawn after the recogniser was made. Its DXF, the script that defines it and the drawings of the fourth and fifth hand are kept outside the repository, so that they stay drawings nobody trains on.
+- Ask a customer for DXF, or PDF straight from the drawing program, 1:100 or 1:50; one long sheet is fine. Scans, photos and PDFs made of picture tiles end with a question.
+
+## By hand
+Run one building and measure it (from `status/`):
 
     export SHOWCASE_ROOT=/path/to/a/building/folder      # building.json and input/
     python3 pipeline/read/cli.py && python3 pipeline/recognise/run.py
