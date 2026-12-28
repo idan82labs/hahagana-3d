@@ -9,14 +9,14 @@ from rooftop import height, houses, roof, tops
 from shapely.affinity import scale as scaled, translate as moved
 import letters
 
-BASE = -.60                                                              # the plinth goes on below the pavement, whatever the ground does
+BASE = -.60                                                              # the plinth goes on below the pavement, whatever the ground does; over a basement it ends in the slab
 nodes = lambda id: {k: f"{id}/{k}" for k in PARTS}
 
 
 # ------------------------------------------------------------------ plinth
-def plinth(K, S, N):
-    p = K.part(N["walls"]); back = lambda a, b: a[0] == b[0] == .30 or a[1] == b[1] == BASE
-    sweep(p, Trail(S.out, True), [(.016, BASE), (.30, BASE), (.30, -.012), (.021, -.012), (.016, -.017)], "fac_slate", skip=[back], cuts=2.4)
+def plinth(K, S, N, base):
+    p = K.part(N["walls"]); back = lambda a, b: a[0] == b[0] == .30 or a[1] == b[1] == base
+    sweep(p, Trail(S.out, True), [(.016, base), (.30, base), (.30, -.012), (.021, -.012), (.016, -.017)], "fac_slate", skip=[back], cuts=2.4)
 
 
 # ------------------------------------------------------------------ parapet
@@ -148,7 +148,7 @@ def entrance(K, S, N, look):
 def make(out=None):
     look = Look(); K = Kit(); L = levels(); g = next(l for l in L if l["role"] == "ground") if any(l["role"] == "ground" for l in L) else L[0]; top, _ = tops(); P, l, z0 = roof()
     S0 = storey(load_level(g["plan"]), float(g["h"]), ceiling(g["id"]), "ground", look, above(g), True, K); St = storey(load_level(top["plan"]), float(top["h"]), ceiling(top["id"]), "top", look, None, top is g, K); N0, N1 = {**nodes(g["id"]), "signs": g["id"] + "/signs"}, nodes(l["id"])
-    safely("plinth", plinth, K, S0, N0); safely("parapet", parapet, K, St, P, z0, N1, look, houses(P, height(l))); safely("entrance", entrance, K, S0, N0, look)
+    safely("plinth", plinth, K, S0, N0, .05 - read("data/levels.json")["slab"] if any(l["role"] == "basement" for l in L) else BASE); safely("parapet", parapet, K, St, P, z0, N1, look, houses(P, height(l))); safely("entrance", entrance, K, S0, N0, look)
     f = Path(out) if out else ROOT / "assets/geo/bld_exterior.glb"; note = saved(K, f); vis = {n: p.tri_count() for n, p in K.parts.items()}
     print(f"{f.name}: {sum(v for k, v in vis.items() if 'proxy' not in k)} triangles {vis}, {f.stat().st_size / 1e6:.2f} MB{note}" + (f", assumed: {'; '.join(P['assumed'])}" if P.get("assumed") else ""))
 

@@ -26,6 +26,10 @@ def rooms(root):
     f.write_text(json.dumps(J)); g = root / "data/plan/L00.json"; P = json.loads(g.read_text())
     for e in P["facade"]: e["doors"] = []
     g.write_text(json.dumps(P))
+    # a car park below the house, which goes on below the yard behind it
+    x1, y1 = max(p[0] for p in P["outline"]), max(p[1] for p in P["outline"]); x0, y0 = min(p[0] for p in P["outline"]), min(p[1] for p in P["outline"]); box = lambda d: [[x0 + d, y0 + d], [x1 - d, y0 + d], [x1 - d, y1 + 9 - d], [x0 + d, y1 + 9 - d]]
+    P.update(level="B01", outline=box(0), inner=box(.3), facade=[], rooms=[dict(id="B01-parking", kind="parking", name_en="Car park", name_he="חניון", poly=box(.3))], walls=[], doors=[], fixtures=[], slab=dict(outer=box(0), holes=[])); (g.parent / "B01.json").write_text(json.dumps(P))
+    J["levels"].insert(0, dict(id="B01", ffl=-3.2, h=3.2, role="basement", plan="B01", facade="basement", name_he="מרתף", name_en="Basement")); f.write_text(json.dumps(J))
 
 
 def check():
@@ -49,13 +53,14 @@ def check():
             for f in H: t = math.radians(f["rot"]); q = LineString([f["p"], (f["p"][0] + math.sin(t) * .6, f["p"][1] - math.cos(t) * .6)]); ok(not g.buffer(-.06).contains(q), p, r["id"], f["id"], "does not hang on a wall", f["p"])
     # ---- the files
     G = root / "assets/geo"; files = sorted(f for f in G.glob("bld_*.glb") if "_int_" not in f.name); names = {l["facade"] for l in L if l.get("facade")}; want = {f"bld_facade_{q}.glb" for q in names} | {f"bld_{p}.glb" for p in plans.plans()} | {"bld_exterior.glb"}; ok(want <= {f.name for f in files}, "files missing:", sorted(want - {f.name for f in files}))
-    out = {p: Polygon(plans.load_level(p)["outline"]).buffer(0) for p in plans.plans("ground", "office")}; wide = unary_union(list(out.values()))
+    out = {p: Polygon(plans.load_level(p)["outline"]).buffer(0) for p in plans.plans("ground", "office", "basement")}; wide = unary_union(list(out.values()))
     for f in files:
         if f.name not in want: continue
         m = planes.Model(str(f)); mats = {q["name"] for q in m.js["materials"]}; ok(not mats - set(LIB), f.name, "materials unknown:", sorted(mats - set(LIB))); ok(len(m.P) < 120000, f.name, len(m.P), "triangles"); V = m.P.reshape(-1, 3); ok(np.isfinite(V).all(), f.name, "numbers")
         twin = [r for r in planes.apart(str(f), .0025, 12, dry=True) if r[2] > 25]; ok(len(twin) < 4, f.name, len(twin), "pairs of faces in one plane", twin[:3])
         x0, x1, y0, y1 = V[:, 0].min(), V[:, 0].max(), -V[:, 2].max(), -V[:, 2].min(); b = wide.bounds; ok(x0 > b[0] - 3.2 and y0 > b[1] - 3.2 and x1 < b[2] + 3.2 and y1 < b[3] + 3.2, f.name, "stands far outside the plan", (round(x0, 2), round(y0, 2), round(x1, 2), round(y1, 2)))
-        if f.name.startswith("bld_facade_") and not f.name.endswith("_roof.glb"): l = next(l for l in L if f"bld_facade_{l['facade']}.glb" == f.name); ok(abs(V[:, 1].max() - l["h"]) < .02 and V[:, 1].min() < .005, f.name, "does not fill its storey:", round(float(V[:, 1].min()), 3), round(float(V[:, 1].max()), 3), "of", l["h"])
+        if f.name == "bld_exterior.glb" and any(l["role"] == "basement" for l in L): ok(V[:, 1].min() > -.31, f.name, "hangs from the ceiling of the basement", round(float(V[:, 1].min()), 3))
+        if f.name.startswith("bld_facade_") and not f.name.endswith("_roof.glb"): l = next(l for l in L if f"bld_facade_{l['facade']}.glb" == f.name); h = l["h"] - (.30 if l["role"] == "basement" else 0); ok(abs(V[:, 1].max() - h) < .02 and V[:, 1].min() < .005, f.name, "does not fill its storey:", round(float(V[:, 1].min()), 3), round(float(V[:, 1].max()), 3), "of", h)
     for f in sorted((root / "data/instances").glob("bld_*.json")):
         I = json.loads(f.read_text())["items"]; odd = sorted({i["id"] for i in I if not ((root / i["id"]).exists() if "/" in i["id"] else i["id"] in CAT)}); ok(not odd, f.name, "unknown pieces:", odd[:5]); ok(all(wide.buffer(3).contains(Point(i["p"][:2])) for i in I), f.name, "pieces outside the building")
     for q in ("lobby_desk", "lobby_desk_dark", "laptop"): ok(not (root / f"assets/furniture/{q}.glb").is_symlink(), q, "still carries the mark of STATUS")

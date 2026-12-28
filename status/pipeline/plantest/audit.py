@@ -18,7 +18,7 @@ import plantools as pt  # noqa: E402
 shape = lambda s: Polygon(s["poly"]) if "poly" in s else Point(*s["c"]).buffer(s["r"], 32)
 
 
-def load(D): return json.loads((D / "data/levels.json").read_text())["levels"], {f.stem: json.loads(f.read_text()) for f in sorted((D / "data/plan").glob("L*.json"))}
+def load(D): return json.loads((D / "data/levels.json").read_text())["levels"], {f.stem: json.loads(f.read_text()) for f in sorted((D / "data/plan").glob("[BL][0-9]*.json"))}
 
 
 def audit(D, level, P, verbose=True):

@@ -142,7 +142,7 @@ def scene(log):
     for d in RAW.glob("assets/*"):
         t = A / d.name
         if d.name != "geo" and not t.is_symlink(): t.symlink_to(d)
-    have = {f.name for f in (RAW / GEO).glob("*.glb")}; made = lambda n: re.match(r"(bld_L\d|bld_facade_|bld_exterior|fitout_)", n)
+    have = {f.name for f in (RAW / GEO).glob("*.glb")}; made = lambda n: re.match(r"(bld_[A-Z]\d|bld_facade_|bld_exterior|fitout_)", n)
     for n in have:
         if not made(n) and not ((A / "geo" / n).exists() and os.path.samefile(A / "geo" / n, RAW / GEO / n)): S.link_or_copy(RAW / GEO / n, A / "geo" / n)
     for f in (A / "geo").glob("*.glb"):
@@ -192,7 +192,8 @@ def maps(quality):
         m, own = json.loads((F / "manifest.json").read_text()), json.loads((LIGHT / "bake.json").read_text()); m["quality"] = quality
         if own.get("keys"): m["sunKeys"] = own["keys"]                                          # else those of src/render/sky.js
         named = {f for e in m["lightmaps"].values() if isinstance(e, dict) for v in "AB" for f in e["lm"].get(v, [])} | {m["volume"]["file"], m["volume"]["tints"]}
-        if dark := [k for k, e in m["lightmaps"].items() if isinstance(e, dict) for s in e["scale"].values() if max(s[0] + s[1]) < 1e-3]: raise Stop(f"the maps of {', '.join(dark)} are black: closed rooms without lamps, or a model that covers everything")
+        deep = {l["id"] for l in levels() if l["role"] == "basement"}                           # no daylight gets there: its lamps count
+        if dark := [k for k, e in m["lightmaps"].items() if isinstance(e, dict) for s in e["scale"].values() if max(s[3][:3] if k in deep else s[0] + s[1]) < 1e-3]: raise Stop(f"the maps of {', '.join(dark)} are black: closed rooms without lamps, or a model that covers everything")
         T.mkdir(parents=True, exist_ok=True)
         for f in sorted(named): S.link_or_copy(F / f, T / f)
         S.keep(T / "manifest.json", m)
@@ -251,7 +252,7 @@ def steps(quality="draft", jobs=None):
     V = {l["id"]: "A" if (RAW / GEO / f"fitout_{l['id']}.glb").exists() else "B" for l in L}; code = ["pipeline/bake/light.py", "pipeline/lib/root.py"]; rust = ["engine/Cargo.toml", "engine/Cargo.lock", "engine/crates/rt-core/src", "engine/crates/rt-bake/src", "engine/crates/lm-codec/src"]
     out = [Step("light:program", build, code=rust, cpus=min(jobs, 4), gb=2),
            Step("light:scene", scene, inputs=["data/plan/*.json", "data/levels.json", "data/frames.json", "building.json:place", "data/layouts/*.json", "data/instances/*.json", "data/furniture.json", "data/site/manifest.json", f"{raw}/{GEO}/*.glb"], code=code + ["tools/pack.mjs"], out=[f"{work}/bake.json"], gb=1),
-           Step("light:unwrap", unwrap([l["id"] for l in L], min(jobs, 3)), inputs=["data/plan/*.json", "data/levels.json", "data/offices.json:-views", "data/materials.json", f"{raw}/{GEO}/bld_L*.glb", f"{raw}/{GEO}/bld_facade_*.glb", f"{raw}/{GEO}/bld_exterior.glb", f"{raw}/{GEO}/fitout_*.glb"], code=["pipeline/bake/unwrap.py", "pipeline/lib/root.py"], out=[f"{work}/pipeline/bake/atlas/*.json"], after=["light:scene"], cpus=min(jobs, 3), gb=4)]
+           Step("light:unwrap", unwrap([l["id"] for l in L], min(jobs, 3)), inputs=["data/plan/*.json", "data/levels.json", "data/offices.json:-views", "data/materials.json", f"{raw}/{GEO}/bld_[A-Z][0-9]*.glb", f"{raw}/{GEO}/bld_facade_*.glb", f"{raw}/{GEO}/bld_exterior.glb", f"{raw}/{GEO}/fitout_*.glb"], code=["pipeline/bake/unwrap.py", "pipeline/lib/root.py"], out=[f"{work}/pipeline/bake/atlas/*.json"], after=["light:scene"], cpus=min(jobs, 3), gb=4)]
     last = None
     for l in L:
         i = at.index(l["id"]); near = [every[k] for k in (i - 1, i, i + 1) if 0 <= k < len(every)]; plans = list(dict.fromkeys([n["plan"] for n in near])); ids = [n["id"] for n in near]; v = V[l["id"]]; name = f"light:{l['id']}"

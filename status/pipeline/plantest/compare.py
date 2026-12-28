@@ -26,7 +26,7 @@ How things are counted
   columns   pairs up to .3 m; stairs, lifts: pairs with IoU >= .4, r = number of risers, d = direction up; outline: distance of the two outlines in cm
   fittings  pans, urinals, basins, kitchen counters, fridges of the same sort up to .35 m, turn within 14 degrees
 """
-import json, math, sys
+import json, math, re, sys
 from pathlib import Path
 import numpy as np
 import shapely
@@ -69,7 +69,7 @@ def load(d):
     f = folder(d)
     if not f: raise SystemExit(f"no plans in {d}")
     out = {}
-    for p in sorted(f.glob("L*.json")):
+    for p in sorted(f.glob("[BL][0-9]*.json"), key=lambda p: (-1 if p.stem[0] == "B" else 1) * int(re.sub(r"\D", "", p.stem))):
         if "review" in p.stem: continue
         P = json.loads(p.read_text())
         if "walls" not in P: continue

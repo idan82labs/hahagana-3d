@@ -320,7 +320,9 @@ def heads(name, look):
 def make(name, out=None):
     F = facades(); L = F[name]; l = L[0]; look = Look()
     if l["role"] == "roof": s, K = heads(name, look)
-    else: P = load_level(l["plan"]); s = storey(P, float(l["h"]), ceiling(l["id"]), name, look, above(L[-1]), l["role"] == "ground"); K = s.build()
+    else:                                                                # the walls of a basement end in the slab above it: it may go on below a yard, and the ground there lies lower than the ground floor
+        P = load_level(l["plan"]); under = l["role"] == "basement"; h = float(l["h"]) - (float(read("data/levels.json")["slab"]) - .05 if under else 0)
+        s = storey(P, h, ceiling(l["id"]), name, look, None if under else above(L[-1]), l["role"] == "ground"); K = s.build()
     f = Path(out) if out else ROOT / f"assets/geo/bld_facade_{name}.glb"; f.parent.mkdir(parents=True, exist_ok=True)
     if not any(p.tri_count() for p in K.parts.values()):                 # a roof without head houses: a file without a mesh stops the packer
         from rooftop import roof

@@ -63,7 +63,7 @@ await test('blue hour: rooms nobody has opened glow, without a jump, the one som
   assert.ok(LA.glow(19.45) > 2.49); for (const t of [12, 18.8, 20.6, 2]) assert.equal(LA.glow(t), 1); for (const time of [12, 19.45]) assert.ok(Math.abs(LA.lampOf({ level: 4, no: 6, time, held: true, lights: 'on' }) * LA.glow(time) - 1) < 1e-9, 'lights switched on: the opened room is as bright as at any other hour');
 });
 await test('office ids, node names, layout look-up', () => {
-  assert.deepEqual(F.parseId('L02-04'), { level: 'L02', no: '4' }); assert.deepEqual(F.parseNode('L02-04/open/glass'), { level: 'L02', no: '4', layout: 'open', part: 'glass' }); assert.equal(F.parseNode('L06-1/plan').part, ''); assert.equal(F.parseNode('L06/walls'), null);
+  assert.deepEqual(F.parseId('L02-04'), { level: 'L02', no: '4' }); assert.deepEqual(F.parseId('B01-02'), { level: 'B01', no: '2' }); assert.deepEqual(F.parseNode('L02-04/open/glass'), { level: 'L02', no: '4', layout: 'open', part: 'glass' }); assert.equal(F.parseNode('L06-1/plan').part, ''); assert.equal(F.parseNode('L06/walls'), null);
   const file = { 'L06-1': { plan: 1 }, 'L02-04': { plan: 2 } }; assert.equal(F.layoutsOf(file, { id: 'L08-1', level: 'L08' }, 'L06').plan, 1); assert.equal(F.layoutsOf(file, { id: 'L02-4', level: 'L02' }, 'L02').plan, 2); assert.equal(F.layoutsOf(file, { id: 'L08-9', level: 'L08' }, 'L06'), null);
   assert.equal(F.resolve({ plan: 1, open: 1 }, 'open'), 'open'); assert.equal(F.resolve({ plan: 1 }, 'clinic', 'plan'), 'plan'); assert.equal(F.resolve({ plan: 1 }, 'shell'), 'shell'); assert.equal(F.resolve(null, 'open'), 'shell');
 });

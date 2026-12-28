@@ -129,7 +129,7 @@ def main():
             for p in dict.fromkeys(L.problems): print("  !", p)
             for p in dict.fromkeys(L.notes): print("  -", p)
         bad += len(L.problems)
-    used = "".join(f.read_text() for f in (root / "data/instances").glob("bld_L*.json"))
+    used = "".join(f.read_text() for f in (root / "data/instances").glob("bld_[A-Z]*.json"))
     for f in (root / "assets/geo").glob("bld_int_*.glb"):                      # doors that no storey uses any more; young ones stay: the ground floor makes its doors first and lists them last
         if f.name not in used and time.time() - f.stat().st_mtime > 7200: f.unlink()
     return 0

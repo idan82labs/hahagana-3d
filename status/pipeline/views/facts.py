@@ -48,6 +48,7 @@ class Facts:
         use = {r.get("use") or r["kind"] for r in s.H.plan.get("rooms", [])}
         if any(d["cafe"] for d in s.H.doors) or "cafe" in use: F.append(dict(en="A café on the ground floor", he="בית קפה בקומת הקרקע"))
         if use & {"shop", "retail"}: F.append(dict(en="Shops at street level", he="חנויות בקומת הרחוב"))
+        if any(r["kind"] == "parking" for l in s.H.levels if l["role"] == "basement" for r in s.H.plans[l["plan"]].get("rooms", [])): F.append(dict(en="An underground car park", he="חניון תת־קרקעי"))
         if "bicycles" in use: F.append(dict(en="A bicycle room", he="חדר אופניים"))
         r = next((r for l in s.H.levels if l["role"] == "roof" and l["id"] in s.S.floors for r in s.S.floors[l["id"]].rooms if r["kind"] in ("terrace", "roof_terrace", "garden")), None)
         if r: F.append(dict(en=f"A roof terrace of {round(r['g'].area)} m²", he=f"מרפסת גג של {round(r['g'].area)} מ״ר"))

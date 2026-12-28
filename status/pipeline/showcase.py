@@ -340,7 +340,7 @@ def clean(a):
         for d in ("data", "assets", "work", "report"): shutil.rmtree(root / d, ignore_errors=True)       # links go, what they point to stays
         for f, b in given.items(): f.parent.mkdir(parents=True, exist_ok=True); f.write_bytes(b)            # a logo belongs to the source, wherever somebody has put it
     else:
-        for f in [f for e in ("cache", "near", "maps", "bands", "probes", "part", "key") for f in (S.WORK / "light").glob(f"L*.{e}")]: f.unlink()
+        for f in [f for e in ("cache", "near", "maps", "bands", "probes", "part", "key") for f in (S.WORK / "light").glob(f"[BLM][0-9]*.{e}")]: f.unlink()
         shutil.rmtree(S.WORK / "unpack", ignore_errors=True)
         for f in (S.WORK / "raw").rglob("*.glb"):
             if not (mine := root / f.relative_to(S.WORK / "raw")).exists() or mine.is_symlink(): f.unlink()       # of the library; a building's own model has no other copy without compression

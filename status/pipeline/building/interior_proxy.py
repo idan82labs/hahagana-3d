@@ -6,7 +6,7 @@ from shapely.geometry import Point, box
 from interior_plan import *
 from interior_parts import CEIL, FLOOR, STONE, WALL, style
 
-SEEN = {*COMMON, *WET, "office", "mamad"}
+SEEN = {*COMMON, *WET, "office", "mamad", "parking"}
 _leaf = {}
 
 

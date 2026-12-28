@@ -200,7 +200,8 @@ def lamps(F):
         u = getattr(r, "use", None); r.lamps = []
         if u in ("office", "meeting"): F.office_lamps(r); F.ceiling_kit(r); continue
         if u not in OPEN:
-            if r.kind != "utility" and u: spread(F, r.poly, 8, "lamp_panel_common", .5)
+            if r.kind == "parking": spread(F, r.poly.difference(L.mass), 28, "lamp_linear_120", .8, 2.0, z=L.top - .006)
+            elif r.kind != "utility" and u: spread(F, r.poly, 8, "lamp_panel_common", .5)
             elif r.kind == "utility" and r.poly.area > 12: done = [i["p"] for i in F.items if i.get("ref") == r.id and i["id"].startswith("lamp_")]; spread(F, r.poly.difference(L.mass), 11, "lamp_linear_120", 1., 2.0, avoid=done)
             continue
         C = r.poly.difference(L.mass).difference(B.pocket); hang = []; low = max((k for k in ("lamp_cafe", "lamp_pendant_dome") if CEIL - F_size(k) > 1.9), key=F_size, default=None); z0 = CEIL - .16 if u == "cafe" and r.raft else CEIL

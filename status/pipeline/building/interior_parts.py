@@ -22,8 +22,10 @@ rnd = lambda *k: zlib.crc32(repr(tuple(round(float(v), 2) if not isinstance(v, s
 SKIRT_OFFICE, SKIRT_COMMON = ("skirting", .08, .012), ("bronze_dark", .07, .008)
 WALL = {"office": ("plaster_white", None, SKIRT_OFFICE), "corridor": ("paint_warm", None, SKIRT_COMMON), "lobby": ("paint_warm", None, SKIRT_COMMON),
         "lift_lobby": (JOINT, None, None), "mamad": ("plaster_white", None, ("skirting", .08, .01)), "stairs": ("plaster_white", None, ("terrazzo", .09, .012)),
-        "wet": ("tile_wc_wall", None, None), "utility": ("plaster_white", None, None), "shaft": ("concrete_light", None, None), "lift": ("concrete_light", None, None)}
-FLOOR = {"office": "floor_office", "corridor": "porcelain_corridor", "lobby": "porcelain_corridor", "mamad": "vinyl_light", "stairs": "terrazzo", "wet": "tile_wc_floor", "utility": "concrete_polished",
+        "wet": ("tile_wc_wall", None, None), "utility": ("plaster_white", None, None), "shaft": ("concrete_light", None, None), "lift": ("concrete_light", None, None),
+        "parking": ("concrete_light", None, None)}
+BARE = {"mamad": "plaster_white", "parking": "concrete_light"}      # rooms without a hung ceiling -> what the slab above them shows
+FLOOR = {"office": "floor_office", "corridor": "porcelain_corridor", "lobby": "porcelain_corridor", "mamad": "vinyl_light", "stairs": "terrazzo", "wet": "tile_wc_floor", "utility": "concrete_polished", "parking": "concrete_polished",
          "balcony_shared": "deck_porcelain", "balcony_assigned": "deck_porcelain", "terrace": "deck_porcelain"}
 
 
@@ -99,7 +101,7 @@ class Build:
         s.back = back
         up = [r.poly for r in L.rooms if r.kind in OPEN_UP]
         s.no_lid = unary_union([mitre(p, .001) for p in up]) if up else Polygon()
-        s.shelter = unary_union([r.poly for r in L.rooms if r.kind == "mamad"] or [Polygon()])
+        s.shelter = unary_union([r.poly for r in L.rooms if r.kind in BARE] or [Polygon()])
         s.common = [r for r in L.rooms if r.kind in COMMON and r.role != "hall"]; s.public = None
 
     def half_openings(s, room):
@@ -156,13 +158,13 @@ class Build:
             g = box(a, Z0, b, TOP)
             for lo, hi, z0, z1, o in f.notch: g = g.difference(box(lo if lo > a + 1e-6 else a - 1, z0 - 1 if z0 <= 0 else z0, hi if hi < b - 1e-6 else b + 1, z1))
             s.plane(s.walls, mat, f.p, f.d, g, (u0, 0), color=tint)
-            if r.kind in OPEN_UP or r.kind == "mamad": s.plane(s.ceil, mat, f.p, f.d, box(a, TOP, b, L.top), (u0, 0), color=tint)
+            if r.kind in OPEN_UP or r.kind in BARE: s.plane(s.ceil, mat, f.p, f.d, box(a, TOP, b, L.top), (u0, 0), color=tint)
         # bevels, shaded round
         for (k, i), c in s.ch.items():
             r = L.rings[k]; m = len(r); A, B = s.face_by[(k, (i - 1) % m)][-1], s.face_by[(k, i)][0]; v = r[i]; p, q = v - A.d * c, v + B.d * c
             mat, tint, _ = WALL[style(A.room)]; s.on(A.room); u = float(p @ A.d)
             for part, z0, z1 in ((s.walls, Z0, TOP), (s.ceil, TOP, L.top)):
-                if part is s.ceil and not (A.room.kind in OPEN_UP or A.room.kind == "mamad"): continue
+                if part is s.ceil and not (A.room.kind in OPEN_UP or A.room.kind in BARE): continue
                 part.tris(mat, [(*p, z0), (*q, z0), (*q, z1), (*p, z1)], [(u, z0), (u + c * 1.4, z0), (u + c * 1.4, z1), (u, z1)], [[0, 1, 2], [0, 2, 3]], [(*A.n, 0), (*B.n, 0), (*B.n, 0), (*A.n, 0)], tint)
         s.on(0)
         # jambs and heads of the openings (behind the door frames)
@@ -223,9 +225,11 @@ class Build:
         s.on(0)
 
     def round_columns(s):
-        """metal-clad round columns: three shells with narrow joints on a dark core"""
+        """metal-clad round columns: three shells with narrow joints on a dark core; plain concrete in a car park"""
         for q in s.L.round:
-            c, r = q["c"], q["r"]; s.on(s.L.room_at((c[0] + r + .05, c[1] + r * .2), .3)); s.walls.cyl(c, r - .010, 0, TOP, "metal_black", seg=40, top="concrete_light"); zz = [.012, 1.02, 2.02, CEIL + .02]; zz = [(0.0, .10)] + [(.106 if i == 0 else a + .003, b - .003) for i, (a, b) in enumerate(zip(zz[:-1], zz[1:]))]
+            c, r = q["c"], q["r"]; park = next((k for k in s.L.rooms if k.kind == "parking" and k.poly.distance(Point(c)) < r + .05), None); s.on(park or s.L.room_at((c[0] + r + .05, c[1] + r * .2), .3))
+            if park: s.walls.cyl(c, r, 0, TOP, "concrete_light", seg=32, top="concrete_light"); s.ceil.cyl(c, r, TOP, s.L.top, "concrete_light", seg=32); continue
+            s.walls.cyl(c, r - .010, 0, TOP, "metal_black", seg=40, top="concrete_light"); zz = [.012, 1.02, 2.02, CEIL + .02]; zz = [(0.0, .10)] + [(.106 if i == 0 else a + .003, b - .003) for i, (a, b) in enumerate(zip(zz[:-1], zz[1:]))]
             for z0, z1 in zz: s.walls.cyl(c, r, z0, z1, "steel_clad_column", seg=40, top="steel_clad_column", bottom="steel_clad_column" if z0 else None)
 
     def over_holes(s, f):
@@ -342,7 +346,7 @@ class Build:
         s.on(0); s.common_ceiling()
         for r in L.rooms:
             s.on(r)
-            if r.kind == "mamad": s.flat(s.ceil, "plaster_white", mitre(r.poly, .002), L.top - .004, up=False)
+            if r.kind in BARE: s.flat(s.ceil, BARE[r.kind], mitre(r.poly, .002), L.top - .004, up=False)
             elif r.kind in WET or (r.kind == "utility" and r.poly.area > 3): s.board(mitre(r.poly.difference(L.mass), -GAP), "ceiling_gypsum")
         s.on(0)
         if s.public: s.public.ceilings(s)

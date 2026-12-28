@@ -173,5 +173,5 @@ def merge(level, dress=True):
 
 
 if __name__ == "__main__":
-    for lv in sys.argv[1:] or sorted({f.name.split("_")[0] for f in SRC.glob("L*_*.json")}):
+    for lv in sys.argv[1:] or sorted({f.name.split("_")[0] for f in SRC.glob("[BLM][0-9]*_*.json")}):
         print(lv, "merged" if merge(lv) else "unchanged")
