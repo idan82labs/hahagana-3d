@@ -1,9 +1,5 @@
 # one job per line: name | building | options of showcase.py run | drawings (.github/workflows/new-building.yml starts when this file changes)
-# 28 December 2026, 10:24 UTC: handrails, and the two black plots, which made the walls stage crash (run 52272269329: a lobby in two halves, a wall alone on the roof). The look around also counts looks outside where no window is
-Hadas 5 with fine light, until it is packed | hadas5 | --quality full --to pack
-Ofek 3, finished version with every test visit | ofek3 | --quality full
-A tender set and nothing else | tender | | buildings/ofek3/input/alternatives/ofek3_tender.pdf
-A permit sheet and nothing else (the wing at 75 degrees) | sheet-ofek | | buildings/ofek3/input/alternatives/ofek3_permit_sheet.pdf
-A house over a car park and nothing else | car-park | | buildings/ofek3/input/alternatives/ofek3_car_park.pdf
+# 28 December 2026, 11:40 UTC: storeys that differ (a floor that stands back gets its terrace, every storey its own windows), a set without a roof page, stairs on the roof, and the black plot whose upper floor missed a piece of outer wall
+A house whose top floor stands back, other windows on two floors | stepped | | buildings/hadas5/input/alternatives/hadas5_stepped.pdf
+A set without a roof page | no-roof | | buildings/hadas5/input/alternatives/hadas5_no_roof.pdf
 A black plot of the building with two wings, letters as strokes, stairs drawn up to the cut line | plot-ofek | | buildings/ofek3/input/alternatives/ofek3_plot.pdf
-A black plot of the other building | plot-hadas | | buildings/hadas5/input/alternatives/hadas5_plot.pdf

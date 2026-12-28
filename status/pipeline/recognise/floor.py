@@ -902,7 +902,7 @@ class Floor:
                 continue
             e = p.exterior.intersection(air)
             rest = p.exterior.difference(air)
-            if e.length > .4 * p.exterior.length and rest.intersection(fill).length > .85 * rest.length:
+            if e.length > .4 * p.exterior.length and rest.intersection(fill).length >= .85 * rest.length:      # a sliver lies near the air all around: no rest at all
                 O.append(p)
                 I.remove(p)
                 out.append(p)

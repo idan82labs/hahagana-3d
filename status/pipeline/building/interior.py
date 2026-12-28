@@ -115,7 +115,7 @@ def main():
         if a.stale and not stale(root, lv): print(f"{lv}: up to date"); continue
         t = time.time(); L, B, F = build(lv); (root / "assets/geo").mkdir(parents=True, exist_ok=True); f = root / f"assets/geo/bld_{lv}.glb"; tmp = f.with_suffix(".tmp"); B.k.save(tmp, quiet=True); OWN or __import__("planes").apart(str(tmp), .0005)
         kept = same_model(f, tmp)                                               # nothing changed: the file stays as it is, with the light map coordinates in it
-        if not kept and not a.force and lit(f):
+        if not kept and not a.force and OWN and lit(f):                         # in every other building `light` and `pack` come after this and do theirs anew
             for q in SAME.get(lv, (lv,)): recolour(root / f"data/lights/{q}.json")
             tmp.unlink(); print(f"{lv}: NOT WRITTEN. The sources give a different model, but the one in place has light map coordinates. For the next bake: interior.py --level {lv} --out DIR, then NEXT=DIR pipeline/bake/bake_all.sh {lv}"); continue
         if kept: tmp.unlink()

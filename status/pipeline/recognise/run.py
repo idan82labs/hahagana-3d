@@ -10,6 +10,7 @@ import gzip
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 import traceback
@@ -237,7 +238,7 @@ def plan_stage(only=None, say=print):
     low = min((i for lv in use for i in applies[lv]), key=units.order)
 
     def make(lv, f, name=None, app=None):
-        p = Plan(f, pose[lv].k * pose[lv].R, pose[lv].t, name or lv, app or applies[lv], side, reg, tall.get(name or lv), low in (app or applies[lv]))
+        p = Plan(f, pose[lv].k * pose[lv].R, pose[lv].t, name or lv, app or applies[lv], side, reg, None if role[lv] == "roof" else tall.get(name or lv), low in (app or applies[lv]))
         return p, p.build()
     draft = {}
     for lv, f in F.items():
@@ -269,6 +270,7 @@ def plan_stage(only=None, say=print):
             done[name] += correct.finish(mine, d)
         plans[name], keepers[name] = d, (p, f, src)
     floors.overruns(plans, {lv: role[keepers[lv][2]] for lv in plans})
+    floors.climbs(plans, {lv: role[keepers[lv][2]] for lv in plans})
     for lv, d, at in floors.flush(plans):
         asks.append(dict(key="flush", level=lv, what=f"the outer wall of {lv} is drawn {100 * d:.0f} cm beside the one below: is that a ledge?", many="{n} outer walls are drawn a few centimetres beside those below ({on}): are these ledges?", at=at,
                          assumed="no, they stand flush", sure=.7, weight=1, short=f"{100 * d:.0f} cm", answer="nothing if they stand flush"))
@@ -280,12 +282,24 @@ def plan_stage(only=None, say=print):
         dump(ROOT / "data/plan" / f"{lv}.json", d)
     L, q = units.levels(B, read(WORK / "heights.json", {}), {k: d["applies_to"] for k, d in plans.items()}, [dict(use[keepers[k][2]][0], level=k, applies_to=d["applies_to"]) for k, d in plans.items()])
     asks += q
+    for lv, m2, drawn in units.fronts(L, plans):
+        if not drawn:
+            asks.append(dict(key=f"open below {lv}", level=lv, what=f"{lv} stands back from the storey below: what is on the {m2:.0f} m2 of roof there?", assumed="a terrace with paving and a glass balustrade", sure=.6, weight=2, answer="nothing if that will do"))
     dump(ROOT / "data/levels.json", L)
     O = units.offices(L, plans)
     (ROOT / "data/offices.json").write_text(json.dumps(O, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
     lat, lon = place.get("lat"), place.get("lon")
     dump(ROOT / "data/frames.json", {"units": "m", "building_frame": {"origin": "lower left corner of the box around all outlines, finished ground floor", "x_bearing_deg": bearing, "y_bearing_deg": round((bearing - 90) % 360, 2), **({"from": "north arrow"} if north else {})},
                                     "origin_local_EN": [0, 0], "local_EN_origin": {"lat": lat, "lon": lon}, "plan_pixels": {"raster": "none", "base_page": None, "origin_px": [0, 0], "m_per_px": 0.01}, "three_world": "X=x, Y=z, Z=-y"}, True)
+    if not any(l["role"] == "roof" and l["plan"] in plans for l in L["levels"]):       # it needs the files above
+        r = subprocess.run([sys.executable, str(Path(__file__).resolve().parent.parent / "shell/rooftop.py")], capture_output=True, text=True)
+        if r.returncode:
+            raise SystemExit("the roof by rule could not be made: " + r.stderr.strip()[-600:])
+        top = json.loads(r.stdout.strip().splitlines()[-1])["roof"]
+        say(f"{top}: no drawing of the roof, made by rule")
+        if not any(str(q.get("key", "")).startswith("lost") and "the roof" in q["what"] for q in asks) and not any(s.get("role") == "roof" for _, s in no_scale):      # its drawing could not be used: that question is there already
+            asks.append(dict(key="no roof", level=top, what="no drawing shows the roof", assumed="flat, a parapet of 1.1 m, houses above the stairs and lifts, plant behind a screen, solar panels", sure=.5, weight=3,
+                             answer='a plan of the roof in input/, or building.json: "style": {"roof": {"plant": true, "terrace": false, "pv": true}}; nothing if this will do'))
     for lv, s in no_scale:
         asks.append(dict(level=lv, what=f"{s['sheet']} has no scale, it was left out", assumed=None, sure=0, weight=9, answer=f'corrections.json: {{"level": "*", "op": "scale", "sheet": "{s["sheet"]}", "per_m": …}}'))
     lines = lambda lv: pose[keepers[lv][2]](keepers[lv][1].sh.lines.reshape(-1, 2)).reshape(-1, 4)

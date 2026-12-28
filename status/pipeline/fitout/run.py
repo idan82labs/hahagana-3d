@@ -15,7 +15,7 @@ from plans import OWN, ROOT, WORK, levels, plans, read  # noqa: E402
 KINDS = ("open", "exec", "clinic", "studio", "shell")
 
 
-BROKEN = []
+BROKEN, LOST = [], {"commons.py": "the furniture of lobbies, corridors, toilets and utility rooms", "options.py": "some of the furniture to choose from", "drawn.py": "the furniture for the drawn partitions", "options_extras.py": "plants and small things", "interior.py": "the storey with its walls, floors and lamps", "partitions.py": "the partitions inside the offices", "options_merge.py": "the list of layouts"}
 
 
 def call(name, cmd, tail=6, must=False):
@@ -49,6 +49,7 @@ def floor(plan, tries, jobs):
     if offices: call(n, ["fitout/partitions.py", plan, "--force"], 6)
     call(n, ["fitout/options_merge.py", plan], 3); left = missing(plan) if offices else []
     f = WORK / f"fitout_{plan}.json"; f.parent.mkdir(parents=True, exist_ok=True); f.write_text(json.dumps({"plan": plan, "missing": left, "failed": BROKEN}))
+    ask = WORK / f"fitout_{plan}/ask.json"; ask.parent.mkdir(exist_ok=True); ask.write_text(json.dumps([dict(id=f"fitout_{plan}-{b[:-3]}", level=plan, what=f"{LOST.get(b, b)} could not be made anew ({b} failed)", at=None, assumed="the storey goes on without, or with what the last run left", sure=.1, answer=f"the reason is in work/log/fitout_floor_{plan}.log") for b in dict.fromkeys(BROKEN)], ensure_ascii=False) + "\n")
     if BROKEN: print(f"[{n}] ! went on without: " + ", ".join(dict.fromkeys(BROKEN)))
     if left: print(f"[{n}] no layout found: " + ", ".join(f"{plan}-{a} {b}" for a, b in left))
 

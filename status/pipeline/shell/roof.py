@@ -142,9 +142,10 @@ class Roof:
         import interior, interior_plan as ip
         old = ip.pt.load_level; ip.LV.setdefault(s.id, s.l)
         for k, h in enumerate(s.H):
-            inn = Polygon(h["inner"]); P = {**s.P, "outline": h["outline"], "inner": h["inner"], "walls": [w for w in h["walls"] if w["kind"] != "parapet"], "rooms": h["rooms"], "doors": [d for d in s.P["doors"] if inn.buffer(-.02).contains(Point(d["c"]))], "facade": [], "stairs": [], "elevators": [e for e in s.P["elevators"] if e.get("shaft") and inn.buffer(.05).contains(Polygon(e["shaft"]))], "fixtures": [], "symbols": [], "structures": []}
-            P["elevators"] = []; P["rooms"] = [*P["rooms"], *[{"id": e["id"], "kind": "shaft", "poly": e["shaft"]} for e in s.P["elevators"] if e.get("shaft") and inn.buffer(.05).contains(Polygon(e["shaft"]))]]
-            P["slab"] = {"outer": h["outline"], "holes": [q for q in s.P["slab"].get("holes") or [] if inn.buffer(.05).contains(Polygon(q))]}; ip.pt.load_level = lambda id, P=P: P
+            inn = Polygon(h["inner"]); mine = lambda q: Polygon(q).intersection(inn).area > .5 * Polygon(q).area      # an opening may reach a few centimetres under a wall
+            P = {**s.P, "outline": h["outline"], "inner": h["inner"], "walls": [w for w in h["walls"] if w["kind"] != "parapet"], "rooms": h["rooms"], "doors": [d for d in s.P["doors"] if inn.buffer(-.02).contains(Point(d["c"]))], "facade": [], "stairs": [], "elevators": [e for e in s.P["elevators"] if e.get("shaft") and mine(e["shaft"])], "fixtures": [], "symbols": [], "structures": []}
+            P["elevators"] = []; P["rooms"] = [*P["rooms"], *[{"id": e["id"], "kind": "shaft", "poly": e["shaft"]} for e in s.P["elevators"] if e.get("shaft") and mine(e["shaft"])]]
+            P["slab"] = {"outer": h["outline"], "holes": [q for q in s.P["slab"].get("holes") or [] if mine(q)]}; ip.pt.load_level = lambda id, P=P: P
             try: L, B, F = interior.build(s.id)
             finally: ip.pt.load_level = old
             for d in F.lamps: s.lamps.append(d)

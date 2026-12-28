@@ -19,7 +19,7 @@ How people use it: `buildings/README.md`. What goes in and out, all formats, who
 
 | `--quality` | map | samples per texel | what else |
 |---|---|---|---|
-| `draft` | 1024 px | 6 | |
+| `draft` | 1024 px | 6 | mirrors for phones |
 | `full` | 2048 px | 32 | mirrors and closed rooms for phones, light of the day for the place, picture behind the loading line |
 
 **Tools for any building** (`--root DIR` or `SHOWCASE_ROOT`): `serve shot preview pack poster limits release visit`. Without it they work on STATUS as before.

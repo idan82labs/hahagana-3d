@@ -416,6 +416,33 @@ def overruns(plans, roles):
             B["elevators"].append({"id": e["id"], "shaft": r["poly"], "car": e["car"], "door": e["door"], "wall": w and w["id"], "overrun": True, "sure": .9})
 
 
+def climbs(plans, roles):
+    """a stair that turns goes on upwards: its first flight stands above the first flight of the storey below. Where one drawing says otherwise (an arrow that ends at the other flight, a word beside it),
+    most storeys decide, the roof least of all. -> [(storey, stair)] that were turned"""
+    mid = lambda f, i: np.mean(f["treads"][i], 0)
+    at = lambda t: np.mean([p for f in t["flights"] for r in f["treads"] for p in r], 0)
+    S, out = [], []                                               # by place, not by name: a stair house on the roof may take in the lobby and be called after another corner
+    for lv in sorted(plans, key=order):
+        for t in plans[lv]["stairs"]:
+            F = t["flights"]
+            if len(F) == 2 and min(len(f["treads"]) for f in F) > 1 and np.dot(F[0]["up"], F[1]["up"]) < -.95:
+                L = next((L for L in S if math.dist(at(L[-1][2]), at(t)) < 1), None)
+                if L is None:
+                    S.append(L := [])
+                L.append((.1 if roles.get(lv) == "roof" else t.get("sure") or .5, lv, t))
+    alike = lambda a, b: math.dist(mid(a["flights"][0], 0), mid(b["flights"][0], 0)) < math.dist(mid(a["flights"][0], 0), mid(b["flights"][1], -1))
+    for L in S:
+        best = max(L, key=lambda q: round(sum(w for w, _, t in L if alike(q[2], t)), 6))[2]      # the lowest of equals
+        for _, lv, t in L:
+            if not alike(best, t) and np.dot(best["flights"][0]["up"], t["flights"][0]["up"]) > .95:
+                t["flights"] = [{**f, "treads": f["treads"][::-1], "up": [-v for v in f["up"]]} for f in t["flights"][::-1]]
+                t["direction_up"], t["sure"] = t["flights"][0]["up"], min(t.get("sure") or .5, .8)
+                if t.get("rails"):
+                    t["rails"] = [r[::-1] for r in t["rails"]]
+                out.append((lv, t["id"]))
+    return out
+
+
 def flush(plans, near=.10, least=.5):
     """an outer line less than 10 cm beside the one of the storey below is drawn over it: noise of the drawings would become a ledge around the building.
     The outer face of the wall goes along, its inner face stays. -> [(storey, how far, where)] of what was moved more than 2 cm"""

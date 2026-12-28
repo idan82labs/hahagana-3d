@@ -186,6 +186,8 @@ def plan_(S, o):
             for f in (S.ROOT / "data/plan").glob("*.json"):
                 if not (src / "plan" / f.name).exists(): f.unlink()
             (S.ROOT / "report/questions.json").unlink(missing_ok=True); log.write_text(f"{n} files from {src}\n")       # questions about drawings that nobody uses now
+            r = subprocess.run([PY, "pipeline/shell/rooftop.py"], cwd=HOME, env=env(S.ROOT), capture_output=True, text=True)      # plans without a roof get one by rule
+            if r.returncode: raise S.Stop("the roof by rule could not be made: " + r.stderr.strip()[-600:])
         return [S.Step("plan", take, inputs=[f"{os.path.relpath(src, S.ROOT)}/**/*.json"], options={"plans": os.path.relpath(src.resolve(), S.ROOT)}, out=PLAN)]
     return whole(S, "pipeline/recognise/run.py", stage="plan", inputs=["work/draw/*.json.gz", "work/sheets.json", "building.json", "corrections.json"], out=PLAN + ["report/questions.json"], gb=3, needs=[("work/sheets.json", "read")])
 
@@ -207,9 +209,9 @@ def light_(S, o):
 
 
 def pack_(S, o):
-    """small models for the web; full: also what a browser has to measure or draw in advance"""
+    """small models for the web; full: also what a browser has to measure or draw in advance. After every run of a stage that writes models: it has put its raw ones in the place of the small ones"""
     own = [f"work/raw/{os.path.relpath(f, S.ROOT)}" for f in sorted((S.ROOT / "assets").rglob("*.glb")) if not f.is_symlink()]      # the building's own models; those of the library are packed already
-    L, day = [S.Step("pack", ["node", "tools/pack.mjs", "--building", "--quiet"], inputs=[*own, "work/light/assets/geo/*.glb"], code=["tools/pack.mjs"], out=[], gb=2, lane="batch")], "src/render/sky/bake-day.mjs"
+    L, day = [S.Step("pack", ["node", "tools/pack.mjs", "--building", "--quiet"], inputs=[*own, "work/light/assets/geo/*.glb"], code=["tools/pack.mjs"], since=[n for n in S.book() if n.split(":")[0] in ("shell", "fitout", "site")], out=[], gb=2, lane="batch")], "src/render/sky/bake-day.mjs"
     if o.quality != "full": return L
     if "SHOWCASE_ROOT" in (HOME / day).read_text(): L.append(S.Step("pack:day", ["node", day], inputs=["data/building.json", "data/site/*.json"], code=["src/render/sky"], out=["data/day.json"], after=["pack"], needs=[*NEED, ("data/building.json", "views")], cpus=2, gb=4, lane="look", cap=7200))      # light of the sky through the day of this place, for phones; without it the viewer turns that of STATUS
     return [*L, S.Step("pack:poster", ["node", "tools/poster.mjs", "--frames", "12"], spare="the picture behind the loading line", inputs=["data/shots.json", "data/building.json", *HOUSE, *own, "assets/bake/*"], code=["src", "tools/poster.mjs"], out=["assets/poster/*"], after=["pack", "pack:day"], cpus=3, gb=5, lane="look", cap=7200)]

@@ -777,7 +777,7 @@ def install(r, src, A, D):
         if g.base != q["base"]: return name
         if name == "bld_exterior" and t.base == g.base: uv = {**{k: v for k, v in t.old.items() if not g.j["meshes"][k[0]]["name"].startswith(l + "/")}, **uv}; ids = dict(sorted({**t.ids, **ids}.items()))      # what belongs to the other level
         b = g.bytes(uv, ids); q.update(sha1=sha(b), crc32=f"{zlib.crc32(b):08x}", bytes=len(b)); info[name] = q
-        if not T.exists() or T.read_bytes() != b: todo.append((name, T, b, was[name][0] + (T != o) * 10**9))      # keeps the date; a copy in an overlay folder has to be newer than the original
+        if not T.exists() or T.read_bytes() != b: todo.append((name, T, b, was[name][0] if T == o else max(was[name][0] + 10**9, T.stat().st_mtime_ns + 10**7 if T.exists() else 0)))      # keeps the date; a copy in an overlay folder has to be newer than the original, and than the copy with other coordinates it replaces: the packer and the driver go by size and date
     if stamp(src) != was: return next(n for n, w in stamp(src).items() if w != was[n])
     for name, T, b, date in todo:
         if stamp({name: src[name]})[name] != was[name]: return name

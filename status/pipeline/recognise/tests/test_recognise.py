@@ -283,6 +283,34 @@ def test_heights_above_the_sea():
     H = dict(levels=[dict(id="L00", z=61.8, h=4.08), dict(id="L01", z=65.88, h=3.42), dict(id="L02", z=69.3, h=3.4)])
     L, _ = units.levels({}, H, {i: [i] for i in ("L00", "L01", "L02")}, [dict(level=i, applies_to=[i], role=r) for i, r in (("L00", "ground"), ("L01", "office"), ("L02", "office"))])
     assert [l["ffl"] for l in L["levels"]] == [0, 4.08, 7.5], L
+    # a storey without a drawing is like the nearest one, a roof is not: it gets a plan of its own by rule
+    B = {"levels": [dict(id="L03", role="office"), dict(id="L04", role="roof")]}
+    L, q = units.levels(B, H, {i: [i] for i in ("L00", "L01", "L02")}, [])
+    assert [(l["id"], l["plan"]) for l in L["levels"][-2:]] == [("L03", "L02"), ("L04", "L04")] and [a["level"] for a in q if a["what"].startswith("no drawing")] == ["L03"], (L, q)
+
+
+def test_fronts():
+    """storeys share a façade only where outline, height, windows and glass are the same; one that stands back has its own and says what lies open below it"""
+    import units
+
+    def plan(x1=30, wide=1.4, n=6, noise=0.0, glass=True):
+        O = [(0, 0), (x1, 0), (x1, 15 + noise), (0, 15)]
+        win = [dict(s0=2 + 4 * i, s1=2 + 4 * i + wide, sill=.9, head=2.7) for i in range(n)]
+        side = lambda k: dict(kind="curtain" if k == 0 and glass else "punched", a=O[k], b=O[(k + 1) % 4], windows=win if k == 2 else [], doors=[])
+        return dict(outline=O, facade=[side(k) for k in range(4)], rooms=[])
+    of = lambda **P: ({"levels": [dict(id="L00", role="ground", plan="L00", h=4, facade="ground"), *[dict(id=k, role="office", plan=k, h=3.5) for k in P], dict(id="L09", role="roof", plan="L09", h=3, facade="roof")]}, {"L00": plan(glass=False), **P})
+    names = lambda L: [l["facade"] for l in L["levels"][1:-1]]
+    L, P = of(L01=plan(), L02=plan(noise=.012), L03=plan())
+    assert units.fronts(L, P) == [] and names(L) == ["typ"] * 3, names(L)          # the drawings are never the same to the millimetre
+    L, P = of(L01=plan(wide=2.4), L02=plan(), L03=plan(), L04=plan(n=5), L05=plan(glass=False))
+    assert units.fronts(L, P) == [] and names(L) == ["L01", "typ", "typ", "L04", "L05"], names(L)
+    L, P = of(L01=plan(), L02=plan(), L03=plan(x1=22, n=4), L04=plan(x1=22, n=4))
+    assert units.fronts(L, P) == [("L03", 120.0, False)] and names(L) == ["typ", "typ", "L03", "L04"], names(L)      # the terrace belongs to L03 alone
+    P["L03"]["rooms"] = P["L04"]["rooms"] = [dict(kind="balcony_assigned", poly=[(22, .2), (29.8, .2), (29.8, 14.8), (22, 14.8)])]      # one sheet for both storeys, with the terrace on it
+    assert units.fronts(L, P) == [("L03", 120.0, True)] and names(L) == ["typ", "typ", "L03", "L04"], names(L)
+    L["levels"][2]["h"] = 3.9
+    units.fronts(L, P)
+    assert len(set(names(L))) == 4 and L["levels"][0]["facade"] == "ground" and L["levels"][-1]["facade"] == "roof", names(L)
 
 
 def test_numbers_of_offices():
@@ -539,10 +567,10 @@ def test_half_landing():
     from shapely.geometry import Polygon, box
     from plan import Plan
 
-    def stair(room, *flights):
+    def stair(room, *flights, height=4.08):
         q = [dict(deg=0.0, u0=u0, u1=u1, v=[y0 + .28 * j for j in range(n)], arrow=arrow, says=says, going=.28, poly=box(u0, y0, u1, y0 + .28 * (n - 1))) for u0, u1, y0, n, arrow, says in flights]
         t = dict(flights=q, steps=None)
-        return Plan(SimpleNamespace(stairs=[t], regions=[dict(id="A-stairs", stairs=[0], poly=room, doors=[])]), height=4.08).stair(t), t
+        return Plan(SimpleNamespace(stairs=[t], regions=[dict(id="A-stairs", stairs=[0], poly=room, doors=[])]), height=height).stair(t), t
     a, t = stair(box(0, 0, 2.6, 5.83), (1.4, 2.6, 1.44, 12, 1, 1), (0, 1.2, 1.44, 12, None, None))
     assert Polygon(a["landing"]).symmetric_difference(box(0, 1.44 + .28 * 11, 2.6, 5.83)).area < .02, a["landing"]
     top = 1.44 + .28 * 11
@@ -551,8 +579,26 @@ def test_half_landing():
     b, t = stair(box(0, 0, 2.6, 5.83), (1.4, 2.6, 1.44, 7, 1, None))
     assert b["risers"] == a["risers"] == 24 and len(b["flights"]) == 2 and b["sure"] < .8 <= a["sure"], (b["risers"], b["sure"], a["sure"])
     assert Polygon(b["landing"]).symmetric_difference(Polygon(a["landing"])).area < .02 and np.allclose(b["flights"][1]["treads"], a["flights"][1]["treads"], atol=.01), b
+    # two steps before the landing are covered by a word: both flights end at the landing all the same
+    e, t = stair(box(0, 0, 2.6, 5.83), (1.4, 2.6, 1.44, 8, 1, 1), (0, 1.2, 1.44, 10, None, None), height=3.4)
+    assert [f["risers"] for f in e["flights"]] == [10, 10] and np.allclose(np.mean(e["flights"][0]["treads"][-1], 0), [2, 1.44 + .28 * 9], atol=.01), e
+    # on the roof the steps are those that are drawn, whatever its height
+    e, t = stair(box(0, 0, 2.6, 5.83), (1.4, 2.6, 1.44, 11, 1, 1), (0, 1.2, 1.44, 11, None, None), height=None)
+    assert [f["risers"] for f in e["flights"]] == [11, 11], e
     c, t = stair(box(0, 0, 1.3, 8.6), (0, 1.3, 1, 24, 1, None))
     assert "landing" not in c and len(c["flights"]) == 1 and c["risers"] == 24, c
+    # the word DOWN beside the flight on the right: there the other one would climb first; the storeys below know better
+    import copy
+    import floors
+    d, t = stair(box(0, 0, 2.6, 5.83), (1.4, 2.6, 1.44, 12, 1, -1), (0, 1.2, 1.44, 12, None, None))
+    assert d["flights"][0]["treads"][0][0][0] < 1.3, d
+    P = {lv: {"stairs": [copy.deepcopy(q)]} for lv, q in (("L01", a), ("L02", d), ("L03", a), ("L04", d))}
+    P["L04"]["stairs"][0]["id"] = "C-stairs"                      # its house on the roof is larger and called after another corner
+    assert floors.climbs(P, {"L04": "roof"}) == [("L02", "A-stairs"), ("L04", "C-stairs")]
+    for q in P.values():
+        q = q["stairs"][0]
+        assert all(np.allclose(np.sort(f["treads"], 1), np.sort(g["treads"], 1)) and np.allclose(f["up"], g["up"]) for f, g in zip(q["flights"], a["flights"])) and all(np.allclose(x, y, atol=.002) for x, y in zip(q["rails"], a["rails"])), q
+    assert not floors.climbs(P, {}) and not floors.climbs({"L01": {"stairs": [c]}, "L02": {"stairs": [c]}}, {})
 
 
 def test_not_a_plan(tmp):

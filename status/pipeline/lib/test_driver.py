@@ -99,6 +99,20 @@ class Building(unittest.TestCase):
 
 
 class Light(unittest.TestCase):
+    def test_other_coordinates_other_date(s):
+        """new light map coordinates in a model of the same size: whoever goes by size and date (tools/pack.mjs, steps.sha) must see them"""
+        prog = """
+import sys, json, struct, numpy as np; sys.path.insert(0, %r)
+from pathlib import Path; import unwrap as U
+D = Path(%r); raw, lit = D / "raw", D / "lit"; f = raw / "assets/geo/bld_L01.glb"; f.parent.mkdir(parents=True); B = np.zeros((3, 3), "<f4").tobytes()
+t = json.dumps(dict(asset=dict(version="2.0"), buffers=[dict(byteLength=36)], bufferViews=[dict(buffer=0, byteOffset=0, byteLength=36)], accessors=[dict(bufferView=0, componentType=5126, count=3, type="VEC3")], meshes=[dict(name="L01/walls", primitives=[dict(attributes=dict(POSITION=0))])])).encode(); t += b" " * (-len(t) %% 4)
+f.write_bytes(struct.pack("<IIIII", 0x46546C67, 2, 28 + len(t) + 36, len(t), 0x4E4F534A) + t + struct.pack("<II", 36, 0x004E4942) + B); base = U.Glb(f).base; T = lit / "assets/geo/bld_L01.glb"; seen = []; pic = np.zeros((4, 4), np.uint8)
+for k in (0, 1, 1):
+    r = dict(level="L01", J=dict(files=[dict(glb="assets/geo/bld_L01.glb", id=f"{k:08x}", base=base)], charts=[], faces=[], seams=[], joints=[]), UV={("bld_L01", 0, 0): np.full((3, 2), k / 4, "f4")}, F=pic, C=pic); assert U.install(r, {"bld_L01": f}, lit, D / "atlas") is None; q = T.stat(); seen.append([q.st_size, q.st_mtime_ns, U.Glb(T).ids["L01"]])
+print(json.dumps([f.stat().st_mtime_ns, seen]))
+""" % (str(PIPE / "bake"), str(TMP / "coordinates")); (TMP / "try_unwrap.py").write_text(prog); r = subprocess.run([sys.executable, str(TMP / "try_unwrap.py")], capture_output=True, text=True, cwd=HOME); s.assertEqual(r.returncode, 0, r.stderr[-600:]); raw, (a, b, c) = json.loads(r.stdout.splitlines()[-1])
+        s.assertEqual(a[0], b[0]); s.assertNotEqual(a[2], b[2]); s.assertGreater(a[1], raw); s.assertGreaterEqual(b[1] - a[1], 10**6, "the date tells that the coordinates are others"); s.assertEqual(b, c)
+
     def test_sun_keys(s):
         near = dict(lat=32.8, lon=35.0, tz=3.0, date=[2026, 4, 21]); s.assertIsNone(light.sun_keys(near))
         far = light.sun_keys(dict(lat=52.5, lon=13.4, tz=2.0, date=[2026, 6, 21])); a, b = light.daylight(dict(lat=52.5, lon=13.4, tz=2.0, date=[2026, 6, 21])); s.assertAlmostEqual(a, 4.72, 1); s.assertAlmostEqual(b, 21.55, 1); s.assertTrue(a < far[0] < far[-1] < b); s.assertEqual(far, sorted(far))

@@ -102,6 +102,10 @@
     10,
     10
    ],
+   "first_steps": [
+    10,
+    10
+   ],
    "direction": [
     10,
     10
@@ -218,6 +222,10 @@
     10
    ],
    "landings": [
+    10,
+    10
+   ],
+   "first_steps": [
     10,
     10
    ],
@@ -338,10 +346,14 @@
     100
    ],
    "risers": [
-    7,
+    9,
     10
    ],
    "landings": [
+    10,
+    10
+   ],
+   "first_steps": [
     10,
     10
    ],
@@ -473,6 +485,10 @@
     10,
     10
    ],
+   "first_steps": [
+    10,
+    10
+   ],
    "direction": [
     10,
     10
@@ -598,6 +614,10 @@
     10
    ],
    "landings": [
+    10,
+    10
+   ],
+   "first_steps": [
     10,
     10
    ],
@@ -811,7 +831,7 @@
    0,
    0
   ],
-  "questions": 8,
+  "questions": 9,
   "total": {
    "floors": 5,
    "iou": 0.978,
@@ -837,9 +857,9 @@
     0
    ],
    "rooms": [
-    85,
+    86,
     101,
-    8
+    5
    ],
    "columns": [
     64,
@@ -847,9 +867,9 @@
     0
    ],
    "stairs": [
-    8,
+    9,
     10,
-    0
+    1
    ],
    "lifts": [
     8,
@@ -889,34 +909,38 @@
     7
    ],
    "names": [
-    39,
-    79
+    40,
+    80
    ],
    "numbers": [
     3,
     33
    ],
    "kinds": [
-    76,
-    85
+    77,
+    86
    ],
    "risers": [
-    8,
-    8
+    9,
+    9
    ],
    "landings": [
-    8,
+    9,
     10
    ],
+   "first_steps": [
+    9,
+    9
+   ],
    "direction": [
-    8,
-    8
+    9,
+    9
    ],
    "fittings_turn": [
     44,
     44
    ],
-   "questions": 8,
+   "questions": 9,
    "faults": {
     "doors": [
      4,
@@ -927,8 +951,8 @@
      1
     ],
     "rooms": [
-     24,
-     7
+     20,
+     6
     ],
     "stairs": [
      2,
@@ -1052,6 +1076,10 @@
     8,
     8
    ],
+   "first_steps": [
+    8,
+    8
+   ],
    "direction": [
     8,
     8
@@ -1171,6 +1199,10 @@
     8,
     8
    ],
+   "first_steps": [
+    8,
+    8
+   ],
    "direction": [
     8,
     8
@@ -1193,11 +1225,11 @@
    0,
    0
   ],
-  "questions": 7,
+  "questions": 10,
   "total": {
    "floors": 4,
    "iou": 0.969,
-   "wall_m": 757.8,
+   "wall_m": 758.6,
    "missing_m": 2.3,
    "extra_m": 5.3,
    "inner_m": [
@@ -1216,12 +1248,12 @@
    "windows": [
     96,
     97,
-    2
+    1
    ],
    "rooms": [
     68,
     70,
-    6
+    4
    ],
    "columns": [
     75,
@@ -1246,7 +1278,7 @@
    "windows_as_curtain": 0,
    "areas_wrong": 7,
    "area": [
-    3282.8,
+    3281.2,
     3279.2
    ],
    "turn": [
@@ -1262,7 +1294,7 @@
     96
    ],
    "front_m": [
-    406.7,
+    409.8,
     433.2
    ],
    "mullions": [
@@ -1290,6 +1322,10 @@
     8,
     8
    ],
+   "first_steps": [
+    8,
+    8
+   ],
    "direction": [
     8,
     8
@@ -1298,26 +1334,26 @@
     30,
     30
    ],
-   "questions": 7,
+   "questions": 10,
    "faults": {
     "columns": [
      9,
-     7
+     4
     ],
     "doors": [
      4,
      1
     ],
     "rooms": [
-     8,
+     6,
      0
     ],
     "walls": [
      2,
-     2
+     1
     ],
     "windows": [
-     3,
+     2,
      0
     ]
    }
@@ -1427,6 +1463,10 @@
     8
    ],
    "landings": [
+    8,
+    8
+   ],
+   "first_steps": [
     8,
     8
    ],
@@ -1559,6 +1599,10 @@
     8
    ],
    "landings": [
+    8,
+    8
+   ],
+   "first_steps": [
     8,
     8
    ],

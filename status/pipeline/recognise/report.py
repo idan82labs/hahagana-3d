@@ -309,6 +309,7 @@ def stage(say=print):
     L = read(ROOT / "data/levels.json")
     lv = [l["id"] for l in L["levels"]]
     plans = {f.stem: read(f) for f in sorted((ROOT / "data/plan").glob("*.json"), key=lambda f: units.order(f.stem)) if f.stem in lv}
+    plans = {k: P for k, P in plans.items() if (P.get("source") or {}).get("kind") != "rule"}      # a roof made by rule: no drawing to compare it with, run.py asks about it
     out = ROOT / "report"
     (out / "q").mkdir(parents=True, exist_ok=True)
     for f in [*out.glob("plan-*.jpg"), *(out / "q").glob("*.jpg")]:

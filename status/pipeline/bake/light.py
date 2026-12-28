@@ -10,8 +10,8 @@
   light:L01 …     one storey after the other, each with all cores: the light in the map and in the air (rt-bake bake), noise filter and compact files (rt-bake finish)
   light:maps      assets/bake/: manifest.json, *.lm, volume_packed.bin, volume_tint.bin (rt-bake pack)
   light:look      report/light/: every room of every storey by day and in the evening, drawn from the finished files (rt-bake view). To be looked at; metal is black there, and only light from the lamps and the sky is shown
+  light:mirrors   assets/bake/probes/: what phones and light computers show in glass and polished floors (rt-bake probes); without it these panes are plain brown in the evening
   full only
-  light:mirrors   assets/bake/probes/: what phones show in glass and polished floors (rt-bake probes)
   light:rooms     assets/rooms/: the closed storeys on phones (rooms/rooms.py, rt-bake rooms; needs the program basisu)
 The models with their coordinates go into the app with the stage `pack`, which also measures the light of the sky through the day for phones (data/day.json). STATUS itself is baked by bake_all.sh: the same programs, and a comparison with the light that is there already."""
 import argparse, datetime, json, math, os, re, shutil, struct, subprocess, sys
@@ -277,8 +277,8 @@ def steps(quality="draft", jobs=None):
     all_ = [f"light:{l['id']}" for l in L]; LV = [(l["id"], V[l["id"]]) for l in L]; baked = ["assets/bake/manifest.json", "assets/bake/*.lm", "assets/bake/volume*.bin"]
     out.append(Step("light:maps", maps(quality), inputs=[f"{work}/*.json", f"{work}/*.air", f"{work}/files/*.lm", "data/levels.json", "data/materials.json"], code=code, options={"quality": quality}, out=baked, after=all_, gb=1))
     out.append(Step("light:look", look(LV, jobs), inputs=baked + ["data/plan/*.json"], code=code + rust[2:] + ["pipeline/bake/seen.py"], out=["report/light/*.jpg", f"{work}/ask.json"], after=["light:maps"], cpus=jobs, gb=2, cap=3600))
-    if quality != "full": return out
     out.append(Step("light:mirrors", mirrors(LV, jobs), inputs=baked + ["data/plan/*.json"], code=code + rust[2:], out=["assets/bake/probes/*"], after=["light:maps"], cpus=jobs, gb=2.5, cap=14400))
+    if quality != "full": return out
     if any(v == "A" for _, v in LV):
         if tool("basisu"): out.append(Step("light:rooms", closed(LV, q, jobs), inputs=baked + ["data/plan/*.json", "data/layouts/*.json", "data/offices.json:-views"], code=code + rust[2:] + ["pipeline/rooms/rooms.py"], out=["assets/rooms/*"], after=["light:mirrors"], cpus=jobs, gb=2.5, cap=14400))
         else: S.say("light:rooms", "left out: the program basisu is missing (showcase.py doctor); phones show closed storeys with plain windows")

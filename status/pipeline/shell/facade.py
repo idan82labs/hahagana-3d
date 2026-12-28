@@ -12,14 +12,14 @@ PARTS = ("glass", "frames", "walls", "trim", "slab", "floor", "led", "lights", "
 
 
 def facades():
-    """name → storeys with that façade, bottom up. Without names in levels.json: one per role, and one more for every office floor whose outline, runs or balconies differ"""
+    """name → storeys with that façade, bottom up. Without names in levels.json: one per role, and one more for every office floor whose outline, runs or balconies differ or that stands back from the one below"""
     out, seen = {}, {}
     for l in levels():
         n = l.get("facade")
         if not n:
             if l["role"] != "office": n = {"ground": "ground", "roof": "roof"}.get(l["role"], l["role"])
             else:
-                P = load_level(l["plan"]); key = json.dumps([P["outline"], [[f["kind"], f["a"], f["b"], f["windows"], f["stations"]] for f in P["facade"]], [r["poly"] for r in P["rooms"] if r["kind"].startswith("balcony")]]); n = seen.setdefault(key, "typ" + (str(len(seen) + 1) if seen else ""))
+                P = load_level(l["plan"]); key = json.dumps([P["outline"], [[f["kind"], f["a"], f["b"], f["windows"], f["stations"]] for f in P["facade"]], [r["poly"] for r in P["rooms"] if r["kind"].startswith("balcony")], l["id"] if (B := below(l)) and terraces(P, B) else ""]); n = seen.setdefault(key, "typ" + (str(len(seen) + 1) if seen else ""))
         out.setdefault(n, []).append(l)
     return out
 
@@ -32,10 +32,12 @@ def section(f, D, look):
 
 
 class Storey:
-    def __init__(s, P, h, ceil, name, look, above=None, ground=False, K=None):
+    def __init__(s, P, h, ceil, name, look, above=None, ground=False, K=None, under=None):
         s.P, s.h, s.ceil, s.look, s.name, s.ground = P, h, ceil, look, name, ground; s.K = K or Kit(); s.N = {k: f"facade_{name}/{k}" for k in PARTS}
         s.out = ccw(P["outline"]); s.poly = Polygon(s.out).buffer(0); s.inner = Polygon(ccw(P["inner"])).buffer(0); s.ring = LineString([*s.inner.exterior.coords]); s.E = [O(R=Run((a, b), f"e{i}"), i=i, parts=[]) for i, (a, b) in enumerate(zip(s.out, s.out[1:] + s.out[:1])) if math.dist(a, b) > .02]
-        s.bal = [r for r in P["rooms"] if r["kind"].startswith("balcony")]; s.above = above; s.over = []
+        s.bal = [r for r in P["rooms"] if r["kind"].startswith("balcony") and not (under and lying(r, under))]; deep = [r for r in s.bal if under and not Polygon(r["poly"]).buffer(-2).is_empty]
+        if deep: s.bal = [r for r in s.bal if r not in deep]; problem(f"{name}: {', '.join(r.get('id', '?') for r in deep)}: more than 4 m deep and nothing below it: a terrace of the storey below on a sheet that stands for both, not built here")
+        s.above = above; s.over = []; s.lies = terraces(P, under) if under else []
         if above: s.over = [q for q in polys_of(Polygon(above["outline"]).buffer(0).difference(s.poly.buffer(.02, join_style=2)).buffer(-.05, join_style=2).buffer(.05, join_style=2), .25)]
         s.walk(); s.corners()
 
@@ -121,6 +123,7 @@ class Storey:
         for i, r in enumerate(s.bal):
             rails = [w for w in s.P["walls"] if w["kind"] == "parapet" and Polygon(r["poly"]).buffer(.12).contains(LineString([w["a"], w["b"]]))]
             safely(f"{s.name}: balcony {r.get('id')}", balcony, K, r["poly"], s.out, N, s.look, rails, f"balcony{i + 1}")
+        for i, g in enumerate(s.lies): safely(f"{s.name}: terrace {i + 1}", lambda g, k: balcony(K, list(g.exterior.coords)[:-1], s.out, N, s.look, (), k, thick=.10, roof=True), g, f"terrace{i + 1}")
         for g in s.over: safely(f"{s.name}: soffit", s.overhang, g)
         safely(f"{s.name}: coarse model for the light", s.proxy); return K
 
@@ -191,7 +194,7 @@ class Storey:
                 t = s.depth(R, (w["s0"] + w["s1"]) / 2) or q.t; window(K, R, w, N, (e.i, round(w["s0"], 2)), look, t, own=one)
                 if i: band(K, R, g[i - 1]["s1"], w["s0"], lo, hi, N, look, t, (e.i, i))
         for d in q.door:
-            holes.append((d["s0"], d["s1"], -1.0, d["h"])); t = s.depth(R, (d["s0"] + d["s1"]) / 2) or q.t; onto = any(Polygon(r["poly"]).buffer(.3).contains(Point(*R.xy((d["s0"] + d["s1"]) / 2, -.4))) for r in s.bal)
+            holes.append((d["s0"], d["s1"], -1.0, d["h"])); t = s.depth(R, (d["s0"] + d["s1"]) / 2) or q.t; onto = any(g.buffer(.3).contains(Point(*R.xy((d["s0"] + d["s1"]) / 2, -.4))) for g in [*[Polygon(r["poly"]) for r in s.bal], *s.lies])
             if d["kind"] in ("sliding", "glass") or onto: slider(K, R, d["s0"], d["s1"], d["h"], N, (e.i, d.get("id")), look, t)
             else: steel_door(K, R, d["s0"], d["s1"], d["h"], d, N, look, t, vents=s.plant(R.xy((d["s0"] + d["s1"]) / 2, t + .4)))
         q.holes = holes; cladding(p, R, q.a, q.b, s.marks, holes, look, ends, key=s.name)
@@ -294,6 +297,7 @@ class Storey:
                 for d in q.door: rect(p, e.R, d["s0"], d["s1"], 0, d["h"], .12, look.steel); loop(p, e.R, d["s0"], d["s1"], 0, d["h"], [(0, 0), (0, .12)], look.fm, sides="rtl")
         for E, x0, x1, holes in s.inside(): face(p, E, x0, x1, 0, h, 0.0, "plaster_white", holes)
         for r in s.bal: p.prism(r["poly"], -.22, -.02, look.trim, "deck_porcelain", "fac_panel")
+        for g in s.lies: p.prism(list(g.exterior.coords)[:-1], -.12, -.02, look.trim, "deck_porcelain", "fac_panel")
         for g in s.over: flat_poly(p, "fac_soffit", g, s.ceil, False)
 
 
@@ -315,6 +319,22 @@ def face(p, R, s0, s1, z0, z1, d, mat, holes, out=False, color=None):
 def module_lines(L, want):
     from plans import module
     return module(L, want)
+
+
+def below(l):
+    """plan of the storey that an office storey stands on"""
+    L = levels(); i = L.index(next(q for q in L if q["id"] == l["id"])); return load_level(L[i - 1]["plan"]) if i and l["role"] == "office" and L[i - 1]["role"] != "basement" else None
+
+
+def lying(r, B):
+    """does a drawn balcony or terrace lie on the roof of the storey below (plan B)?"""
+    g = Polygon(r["poly"]).buffer(0); return g.intersection(Polygon(B["outline"]).buffer(0)).area > .7 * g.area
+
+
+def terraces(P, B):
+    """what this storey leaves open of the one below, because it stands back: polygons of more than 1 m2, without strips narrower than 30 cm. A terrace drawn there is the same place and has its edge from here, exact; a balcony that hangs in the air covers its own part"""
+    own = unary_union([Polygon(P["outline"]).buffer(0), *[Polygon(r["poly"]).buffer(.02, join_style=2) for r in P["rooms"] if r["kind"].startswith("balcony") and not lying(r, B)]])
+    g = Polygon(B["outline"]).buffer(0).difference(own); g = g.buffer(-.15, join_style=2).buffer(.15, join_style=2).intersection(g); return [Polygon(q.exterior) for q in polys_of(g.simplify(.005), 1.0)]
 
 
 def above(l):
@@ -339,7 +359,9 @@ def make(name, out=None):
     if l["role"] == "roof": s, K = heads(name, look)
     else:                                                                # the walls of a basement end in the slab above it: it may go on below a yard, and the ground there lies lower than the ground floor
         P = load_level(l["plan"]); under = l["role"] == "basement"; h = float(l["h"]) - (float(read("data/levels.json")["slab"]) - .05 if under else 0)
-        s = storey(P, h, ceiling(l["id"]), name, look, None if under else above(L[-1]), l["role"] == "ground"); K = s.build()
+        B = below(l)
+        if B and len(L) > 1 and terraces(P, B): problem(f"{name}: {l['id']} stands back from the storey below and shares its façade with others: give it a name of its own in levels.json, no terrace was built"); B = None
+        s = storey(P, h, ceiling(l["id"]), name, look, None if under else above(L[-1]), l["role"] == "ground", None, B); K = s.build()
     f = Path(out) if out else ROOT / f"assets/geo/bld_facade_{name}.glb"; f.parent.mkdir(parents=True, exist_ok=True)
     if not any(p.tri_count() for p in K.parts.values()):                 # a roof without head houses: a file without a mesh stops the packer
         from rooftop import roof

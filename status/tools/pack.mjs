@@ -96,12 +96,15 @@ if (main && back) {
 if (main && house) {
   // WORK/pack.json: [size, time] of what went in and of what came out, so that only what has changed is packed again
   const raw = path.join(WORK, 'raw'), lit = path.join(WORK, 'light/assets/geo'), note = path.join(WORK, 'pack.json'), stamp = f => { try { const s = fs.statSync(f); return [s.size, Math.round(s.mtimeMs)]; } catch { return null; } }, head = f => { const b = Buffer.alloc(20), h = fs.openSync(f, 'r'); fs.readSync(h, b, 0, 20, 0); const j = Buffer.alloc(b.readUInt32LE(12)); fs.readSync(h, j, 0, j.length, 20); fs.closeSync(h); return JSON.parse(j); };
+  const body = f => { const b = fs.readFileSync(f); return b.subarray(28 + b.readUInt32LE(12)); }, stray = [], alike = (a, b) => { // is b the model a with light map coordinates? One of an older run belongs to other walls
+    const x = fs.existsSync(b) && head(b).asset.extras?.lightmap; if (!x) return false; const p = body(a), q = body(b), ok = p.length - x.bytes >= 0 && p.length - x.bytes < 4 && p.subarray(0, x.bytes).equals(q.subarray(0, x.bytes)); if (!ok) stray.push(path.basename(a)); return ok; };
   let was = {}; try { was = JSON.parse(fs.readFileSync(note, 'utf8')); } catch { /* the first time */ } const now = {}; let A = 0, B = 0, n = 0, bad = 0;
   for (const f of glbs(raw)) {
-    const r = 'assets/' + f.replace(/^assets\//, '').split(path.sep).join('/'), o = path.join(HOUSE, r), l = path.join(lit, path.basename(f)), from = r.startsWith('assets/geo/') && fs.existsSync(l) && head(l).asset.extras?.lightmap ? l : path.join(raw, f); if (inLibrary(r) && (!fs.existsSync(o) || fs.lstatSync(o).isSymbolicLink())) continue; // a library model that the baker wanted in plain form
+    const r = 'assets/' + f.replace(/^assets\//, '').split(path.sep).join('/'), o = path.join(HOUSE, r), l = path.join(lit, path.basename(f)), from = r.startsWith('assets/geo/') && alike(path.join(raw, f), l) ? l : path.join(raw, f); if (inLibrary(r) && (!fs.existsSync(o) || fs.lstatSync(o).isSymbolicLink())) continue; // a library model that the baker wanted in plain form
     const key = stamp(from), old = was[r]; if (old && JSON.stringify([key, stamp(o)]) === JSON.stringify(old)) { now[r] = old; continue; }
     try { const p = pack(from); put(o, p.data || p.same); now[r] = [key, stamp(o)]; A += key[0]; B += now[r][1][0]; n++; } catch (e) { bad++; console.error('FAILED', r, e.message); }
   }
+  if (stray.length) console.warn(`WARNING: the light belongs to older models, these go without: ${stray.join(' ')} (showcase.py run … --from light)`);
   put(note, JSON.stringify(now)); console.log(`${n} models packed, ${Object.keys(now).length - n} as before, ${(A / 1e6).toFixed(1)} → ${(B / 1e6).toFixed(1)} MB${bad ? `, ${bad} failed` : ''}`); process.exit(bad ? 1 : 0);
 }
 /** where a file goes inside --out: as it lies in this folder; from anywhere else from its assets/ on, else its name alone. Never `../`: that would leave --out and write over other people's files */

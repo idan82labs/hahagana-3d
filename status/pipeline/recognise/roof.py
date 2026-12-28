@@ -151,7 +151,8 @@ def lines(s):
     # double lines in the open
     shut = unary_union([Polygon(p.exterior) for p in polys(closed(unary_union([houses, *(s.gap_box(d) for d in s.D)]), .03))])      # head houses with what is in them
     inner = O.buffer(-t0 - .05, join_style=2).difference(shut.buffer(.02))
-    R = [t for t in T if not any(t is q for q in used) and t["v1"] - t["v0"] < .3 and body(t).intersection(inner).area > .7 * body(t).area]
+    steps = unary_union([f["poly"].buffer(.1) for t in s.stairs for f in t["flights"]] or [EMPTY])      # two steps side by side are no rail
+    R = [t for t in T if not any(t is q for q in used) and t["v1"] - t["v0"] < .3 and body(t).intersection(inner).area > .7 * body(t).area and not steps.contains(body(t).centroid)]
     B = [mitre(body(t), .02) for t in R]
     up = list(range(len(R)))
     for i in range(len(R)):

@@ -56,7 +56,7 @@ Exit code 2 or "WAITS FOR AN ANSWER": the last lines say which question. Read `r
 ```
 python3 status/pipeline/showcase.py run B --to views              # storeys, façades, roof, fit-out, surroundings, views and tours: some minutes
 python3 status/pipeline/showcase.py run B                         # and light (draft), packing, the test visit
-python3 status/pipeline/showcase.py run B --quality full          # fine light, mirrors and room pictures for phones, the picture behind the loading line. On four cores without a graphics card: finished after 15 minutes, that picture 20 to 55 more, the test visit another hour or more (`--to pack` leaves it out). Only when everything else is right
+python3 status/pipeline/showcase.py run B --quality full          # fine light, room pictures for phones, the picture behind the loading line. On four cores without a graphics card: finished after 15 minutes, that picture 20 to 55 more, the test visit another hour or more (`--to pack` leaves it out). Only when everything else is right
 python3 status/pipeline/showcase.py status B                      # what has run, what would run now and why
 python3 status/pipeline/showcase.py serve B                       # look at it: http://127.0.0.1:8080/B/   (--lan: also from a phone in the same network)
 ```
@@ -64,7 +64,7 @@ One picture of any place: `node status/tools/shot.mjs --root buildings/B --shot 
 
 | After | Look at | Typical faults |
 |---|---|---|
-| shell | `opening`, `rear`, `aerial_day`, every storey opened (`--params "level=L02&cutaway=L02"`) | gaps between façade and slab, a storey turned or shifted, doors in the air, a stair that leads into a wall, no entrance |
+| shell | `opening`, `rear`, `aerial_day`, every storey opened (`--params "level=L02&cutaway=L02"`) | gaps between façade and slab, a storey turned or shifted, doors in the air, a stair that leads into a wall, no entrance, the windows of another storey, a floor that stands back without its terrace |
 | fitout | each kind of office from inside, by day and in the evening | furniture in walls or in front of doors, empty rooms, a kitchen without wall |
 | site | `front`, `aerial_day`, the way from the street to the door | trees in the building, cars on pavements, a step at the threshold |
 | views | every entry of `data/shots.json`, every step of the tour | camera in a wall or too close, names or facts that are not true, bad Hebrew |

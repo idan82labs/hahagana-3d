@@ -43,15 +43,15 @@ export const indexCount = p => (p.geometry.index ? p.geometry.index.count : p.ge
 
 /**
  * The light volume of the interiors is read per vertex: edges longer than `max` metres are cut in the middle, again and again, where inside(x, y) says that the middle lies in a room. The edge decides and not the triangle,
- * so neighbours stay closed. Triangles with a baked light map (uv1) stay whole. In place, for a geometry of a loaded GLB in metres, before its triangles are counted: materials.prepare must then get `refined: true`
+ * so neighbours stay closed. Triangles with a baked light map (uv1) stay whole. An edge that runs past a corner of the room has its middle outside and pieces inside: the cuts beside it would never end, so they do after 20. In place, for a geometry of a loaded GLB in metres, before its triangles are counted: materials.prepare must then get `refined: true`
  */
 export function cutLong(g, max, inside) {
-  const A = g.attributes.position, uv1 = g.attributes.uv1, n0 = A.count, m2 = max * max, X = [], from = [], mid = new Map(), keep = [], todo = [], I = g.index ? g.index.array : Uint32Array.from({ length: n0 }, (_, i) => i), baked = v => uv1 && uv1.getX(v) < .9999;
-  const at = (v, c) => (v < n0 ? A.getComponent(v, c) : X[(v - n0) * 3 + c]), long = (a, b) => { let l = 0; for (let c = 0; c < 3; c++) l += (at(a, c) - at(b, c)) ** 2; return l > m2 && inside((at(a, 0) + at(b, 0)) / 2, -(at(a, 2) + at(b, 2)) / 2) ? l : 0; };
+  const A = g.attributes.position, uv1 = g.attributes.uv1, n0 = A.count, m2 = max * max, X = [], from = [], mid = new Map(), cuts = [], keep = [], todo = [], I = g.index ? g.index.array : Uint32Array.from({ length: n0 }, (_, i) => i), baked = v => uv1 && uv1.getX(v) < .9999;
+  const at = (v, c) => (v < n0 ? A.getComponent(v, c) : X[(v - n0) * 3 + c]), cut = v => (v < n0 ? 0 : cuts[v - n0]), long = (a, b) => { let l = 0; if (cut(a) > 19 || cut(b) > 19) return 0; for (let c = 0; c < 3; c++) l += (at(a, c) - at(b, c)) ** 2; return l > m2 && inside((at(a, 0) + at(b, 0)) / 2, -(at(a, 2) + at(b, 2)) / 2) ? l : 0; };
   for (let i = 0; i < I.length; i += 3) (baked(I[i]) || baked(I[i + 1]) || baked(I[i + 2]) || !(long(I[i], I[i + 1]) || long(I[i + 1], I[i + 2]) || long(I[i + 2], I[i])) ? keep : todo).push(I[i], I[i + 1], I[i + 2]); if (!todo.length) return 0;
   while (todo.length) {
     const c = todo.pop(), b = todo.pop(), a = todo.pop(), ab = long(a, b), bc = long(b, c), ca = long(c, a), l = Math.max(ab, bc, ca); if (!l) { keep.push(a, b, c); continue; }
-    const [p, q, r] = l === ab ? [a, b, c] : l === bc ? [b, c, a] : [c, a, b], key = Math.min(p, q) * 67108864 + Math.max(p, q); let m = mid.get(key); if (m === undefined) { m = n0 + from.length / 2; const x = [0, 1, 2].map(k => Math.fround((at(p, k) + at(q, k)) / 2)); from.push(p, q); X.push(...x); mid.set(key, m); } todo.push(p, m, r, m, q, r);
+    const [p, q, r] = l === ab ? [a, b, c] : l === bc ? [b, c, a] : [c, a, b], key = Math.min(p, q) * 67108864 + Math.max(p, q); let m = mid.get(key); if (m === undefined) { m = n0 + from.length / 2; const x = [0, 1, 2].map(k => Math.fround((at(p, k) + at(q, k)) / 2)); from.push(p, q); X.push(...x); cuts.push(1 + Math.max(cut(p), cut(q))); mid.set(key, m); } todo.push(p, m, r, m, q, r);
   }
   const n = n0 + from.length / 2; for (const [k, a] of Object.entries(g.attributes)) {
     const s = a.itemSize, src = a.isInterleavedBufferAttribute ? a.data : null, step = src ? src.stride : s, first = src ? a.offset : 0, D = src ? src.array : a.array, B = new D.constructor(n * s), id = /office|mat/i.test(k), whole = !(B instanceof Float32Array); for (let i = 0; i < n0; i++) for (let c = 0; c < s; c++) B[i * s + c] = D[i * step + first + c];

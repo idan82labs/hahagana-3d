@@ -64,7 +64,8 @@ def keys(level, lay=None):
 def build(level, out, quiet=False, plan=False, force=False):
     """brings one model up to date; [messages] of the whole level, None if nothing had to be done"""
     t = time.time(); f, here = out / f"fitout_{level}.glb", ROOT / f"assets/geo/fitout_{level}.glb"; data = layouts(level); K, D = keys(level, data), first(level)
-    if here.exists() and packed(here):                                                       # a fresh clone: the repository holds compressed copies
+    if here.exists() and packed(here) and not OWN: baked = None                               # what `pack` made of the last run; its light is made anew with these walls
+    elif here.exists() and packed(here):                                                     # a fresh clone: the repository holds compressed copies
         e = head(here)["asset"].get("extras") or {}; H = (e.get("fitout") or {}).get("keys") or {}; new = [n for n in K if H.get(n) != K[n]]
         if not (plan or force or new) and (not f.exists() or packed(f)):
             if f.resolve() != here.resolve(): out.mkdir(parents=True, exist_ok=True); shutil.copyfile(here, f)

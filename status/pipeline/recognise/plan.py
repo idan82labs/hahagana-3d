@@ -916,13 +916,15 @@ class Plan:
                 d, first, sure = (1 if not v or np.mean(v) < mid else -1), min((a, b), key=lambda q: len(q["v"])), .5
             back = b if first is a else a
             end = (max if d > 0 else min)(first["v"][-1 if d > 0 else 0], back["v"][-1 if d > 0 else 0])
-            m = len(first["v"])
+            lost = int(round(abs(end - first["v"][-1 if d > 0 else 0]) / going))      # both flights reach the landing: steps of the first one that a word or an arrow covers there
+            lost = lost if lost > 1 else 0                         # one step apart: drawn so, the handrail turns more easily
+            m = len(first["v"]) + lost
             if n is None:                                          # both flights as drawn, or twice the first; the height of the storey decides
                 N = [m + len(back["v"]), 2 * m]
                 fit = [x for x in N if not s.height or first["says"] is None and back["says"] == -1 or .135 < s.height / x < .205]
                 n, sure = (fit[0], sure) if fit else (int(round(s.height / .17)), min(sure, .6))
             k = max(2, n - m)
-            put(first, [end - d * going * j for j in range(m)][::-1] if abs(end - first["v"][-1 if d > 0 else 0]) < .05 else first["v"], d)
+            put(first, [end - d * going * j for j in range(m)][::-1] if lost or abs(end - first["v"][-1 if d > 0 else 0]) < .05 else first["v"], d)
             put(back, [end - d * going * j for j in range(k)], -d)
         else:
             for q in Q:

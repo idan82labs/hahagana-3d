@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 from shapely.geometry import LineString, Point, Polygon
+from shapely.ops import unary_union
 
 ROLE = {"ground": ("קומת קרקע", "Ground floor"), "roof": ("גג", "Roof")}
 GUESS = {"ground": 4.5, "office": 3.6, "roof": 3.0, "basement": 3.2}
@@ -40,7 +41,7 @@ def levels(building, heights, plans, sheets):
             h = st.get(role) or GUESS[role]
             no_h.append((i, role, h))
         plan = has.get(i)
-        if plan is None and drawn:                             # not drawn: like the nearest storey of its kind
+        if plan is None and drawn and role != "roof":          # not drawn: like the nearest storey of its kind; a roof gets one by rule (shell/rooftop.py)
             plan = min(drawn, key=lambda j: abs(order(j)[1] - num))
             ask.append(dict(level=i, what=f"no drawing of {i}", assumed=f"like {plan}", sure=.3, weight=5, answer=f'building.json, sheets: "applies_to" of the sheet that also shows {i}'))
         he, en = ROLE.get(role) or ((f"מרתף {-num}", f"Basement {-num}") if role == "basement" and sum(order(j)[1] < 0 for j in ids) > 1 else ("מרתף", "Basement") if role == "basement" else (f"קומה {num}", f"Floor {num}"))
@@ -62,10 +63,53 @@ def levels(building, heights, plans, sheets):
         z -= out[k]["h"]
         out[k]["ffl"] = round(z, 3)
     off = [l["h"] for l in out if l["role"] == "office"]
-    # fronts: storeys whose outer line and windows are the same share one
     d = {"_doc": "Heights in metres above the finished ground floor. Written by pipeline/recognise.", "slab": building.get("slab") or .35, "ceiling": building.get("ceiling") or 2.8,
          "storey": max(set(off), key=off.count) if off else GUESS["office"], "levels": [{k: l[k] for k in ("id", "ffl", "h", "role", "plan", "facade", "name_he", "name_en")} for l in out]}
     return d, ask
+
+
+def fronts(L, plans):
+    """names of the façades (`facade` of the storeys that let offices), by what the plans show: storeys with the same outer line, height, windows, glass, doors and balconies share one; the largest group is
+    `typ`, every other one is called after its lowest storey. A storey that stands back has a front of its own, because the terrace on the roof of the one below belongs to it. -> [(storey, m2 that lie open below it, is a terrace drawn there)]"""
+    U = [l for l in L["levels"] if l["role"] not in ("roof", "basement")]
+    Q = lambda p: Polygon(p).buffer(0)
+    wide = lambda g, t=.15: g.buffer(-t, join_style=2).buffer(t, join_style=2).area      # without strips narrower than twice t: the noise of the drawings
+
+    def look(l):
+        P, W, D, G = plans[l["plan"]], [], [], []
+        for f in P["facade"]:
+            a, b = f["a"], f["b"]
+            n = math.dist(a, b) or 1
+            at = lambda s: (a[0] + (b[0] - a[0]) * s / n, a[1] + (b[1] - a[1]) * s / n)
+            W += [(*at((w["s0"] + w["s1"]) / 2), w["s1"] - w["s0"], w.get("sill") or 0, w.get("head") or 0) for w in f.get("windows") or []]
+            D += [(*d["c"], d["w"], 0, 0) for d in f.get("doors") or []]
+            G += [LineString([a, b])] * (f["kind"] in ("curtain", "recessed") and n > .5)
+        B = [Q(r["poly"]) for r in P["rooms"] if r["kind"].startswith(("balcony", "terrace"))]
+        return dict(o=Q(P["outline"]), B=B, b=unary_union(B), W=W, D=D, G=unary_union(G), h=l["h"])
+    pairs = lambda A, B: len(A) == len(B) and all(any(math.dist(p[:2], q[:2]) < .3 and abs(p[2] - q[2]) < .25 and abs(p[3] - q[3]) + abs(p[4] - q[4]) < .2 for q in B) for p in A)
+    alike = lambda a, b: (abs(a["h"] - b["h"]) < .06 and wide(a["o"].symmetric_difference(b["o"])) < .3 and wide(a["b"].symmetric_difference(b["b"])) < .3 and pairs(a["W"], b["W"]) and pairs(a["D"], b["D"])
+                          and all(p["G"].difference(q["G"].buffer(.4)).length < 1 for p, q in ((a, b), (b, a))))
+    groups, open_ = [], []
+    for low, l in zip([None, *U], U):
+        if l["role"] != "office" or l["plan"] not in plans:
+            continue
+        v = look(l)
+        free = 0
+        if low and low["plan"] in plans:
+            roof = Q(plans[low["plan"]]["outline"])
+            lies = [q for q in v["B"] if q.intersection(roof).area > .7 * q.area]      # a drawn terrace stands on the roof below, a balcony hangs in the air (shell/facade.py lying())
+            gap = roof.difference(v["o"]).difference(unary_union([q for q in v["B"] if q not in lies]).buffer(.02))
+            free = wide(gap)
+            if free > 1:
+                open_.append((l["id"], round(free, 1), unary_union(lies).intersection(gap).area > .5 * free))
+        g = None if free > 1 else next((g for g in groups if g[1] and alike(g[1], v)), None)
+        g[0].append(l) if g else groups.append(([l], None if free > 1 else v))
+    if groups:
+        most = max(groups, key=lambda g: len(g[0]))[0]
+        for g, _ in groups:
+            for l in g:
+                l["facade"] = "typ" if g is most else g[0]["id"]
+    return open_
 
 
 def _views():

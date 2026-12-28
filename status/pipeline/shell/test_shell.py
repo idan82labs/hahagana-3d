@@ -23,7 +23,9 @@ def rooms(root):
     P["walls"] = [w("w1", "demising", 0.3, 6.775, 14.1, 6.775), w("w2", "demising", 10.975, .3, 10.975, 6.7), w("w3", "core", 14.1, .3, 14.1, 8.7, .2), w("w4", "wc", .3, 8.675, 14, 8.675), w("w5", "wc", 3.375, 8.75, 3.375, 13), w("w6", "wc", 7.275, 8.75, 7.275, 13), w("w7", "wc", 9.475, 8.75, 9.475, 11), w("w8", "wc", .3, 13.075, 9.5, 13.075), w("w9", "wc", 7.35, 10.975, 9.4, 10.975)]
     P["doors"] = [d("d1", "w1", 5, 6.775, -1, wide=1.0), d("d2", "w4", 1.8, 8.675, 1), d("d3", "w4", 5.2, 8.675, 1), d("d4", "w4", 8.4, 8.675, 1), d("d5", "w1", 12.5, 6.775, -1, wide=1.0)]
     P["rooms"].append(dict(r("ll", "lobby", "Lift lobby", 0, 0, 1, 1), poly=[[round(x0 + u, 3), round(y0 + v, 3)] for u, v in ((9.6, 8.8), (11.6, 8.8), (11.6, 9.9), (11.8, 9.9), (11.8, 8.8), (13.9, 8.8), (13.9, 11), (11.8, 11), (11.8, 9.98), (11.6, 9.98), (11.6, 11), (9.6, 11))]))      # two halves with 8 cm between them, as a badly read drawing has them
-    P["elevators"] = [dict(id=i, shaft=q(u, 11.2, u + 1.8, 13), car=q(u + .1, 11.3, u + 1.7, 12.9), door=q(u + .4, 11.1, u + 1.4, 11.1)[:2]) for i, u in (("E1", 9.6), ("E2", 12.0))]; f.write_text(json.dumps(P))
+    P["elevators"] = [dict(id=i, shaft=q(u, 11.2, u + 1.8, 13), car=q(u + .1, 11.3, u + 1.7, 12.9), door=q(u + .4, 11.1, u + 1.4, 11.1)[:2]) for i, u in (("E1", 9.6), ("E2", 12.0))]
+    P["stairs"] = [dict(id="st", poly=q(11.05, .3, 14, 6.7), landing=q(11.05, .3, 14, 2.38), flights=[dict(risers=10, up=[0, n], treads=[q(u, y + n * .28 * i, u + 1.35, 0)[:2] for i in range(10)]) for u, y, n in ((12.65, 4.9, -1), (11.05, 2.38, 1))])]
+    P["slab"]["holes"] = [*P["slab"]["holes"], q(11.05, .3, 14, 4.9)]; f.write_text(json.dumps(P))
     f = root / "data/offices.json"; f.write_text(json.dumps([dict(id="L01-01", level="L01", index=1, name_en="Office 1", name_he="משרד 1", area=67.8, poly=P["rooms"][0]["poly"], entry=P["doors"][0]["c"], layout_default="open")]))
     f = root / "data/levels.json"; J = json.loads(f.read_text()); J["levels"] = [l for l in J["levels"] if l["role"] != "roof"]
     for l in J["levels"]: l.setdefault("facade", "ground" if l["role"] == "ground" else "typ")
@@ -79,11 +81,40 @@ def check():
     for f in sorted((root / "data/instances").glob("bld_*.json")):
         I = json.loads(f.read_text())["items"]; odd = sorted({i["id"] for i in I if not ((root / i["id"]).exists() if "/" in i["id"] else i["id"] in CAT)}); ok(not odd, f.name, "unknown pieces:", odd[:5]); ok(all(wide.buffer(3).contains(Point(i["p"][:2])) for i in I), f.name, "pieces outside the building")
     Q = dict(walls=[dict(id="w", a=[0, 0], b=[5, 0], t=.2)], doors=[dict(id="d", wall="w", c=[1, 0], w=1.0)], stairs=[dict(rails=[[[.6, .175], [4, .175], [4, 2]], [[3, .9], [3, 2]]])]); plans.clear(Q); R = Q["stairs"][0]["rails"]; ok(len(R) == 2 and np.allclose(R[0], [[1.56, .175], [4, .175], [4, 2]]) and np.allclose(R[1], [[3, .9], [3, 2]]), "a handrail runs across a door", R)
+    # ---- the stairs come up through the roof: nothing lies above the steps, neither in a roof made by rule nor where the drawn opening reaches 8 cm under a wall; the way out does not lead across the opening
+    import roof, rooftop; P, l, z = rooftop.roof(); st = [Polygon(h) for h in P["slab"]["holes"]]; ok(len(st) == len(P["stairs"]) > 0, "roof: no opening for the stairs", st); ok(all(Point(d["c"]).distance(h) > .6 for d in P["doors"] for h in st), "roof: a door opens above the stairs")
+    T = plans.load_level(rooftop.tops()[0]["plan"]); ok(np.allclose([Polygon(a).symmetric_difference(b).area for a, b in zip(rooftop.arrivals({**T, "slab": {}}), st)], 0, atol=.75), "roof: opening made from the steps alone")
+    f = root / f"data/plan/{l['plan']}.json"; f.write_text(json.dumps({**P, "stairs": [], "slab": {**P["slab"], "holes": []}})); Q = rooftop.roof()[0]; f.unlink(); ok(len(Q["stairs"]) == len(Q["slab"]["holes"]) == len(st) and any("come up" in a for a in Q["assumed"]), "roof: a drawing without the stairs below its stair house closes them", len(Q["stairs"]))
+    def lid(P, h):
+        keep = roof.roof; roof.roof = lambda: (P, l, z); R = roof.Roof(); R.surfaces(); R.inside(); roof.roof = keep; c = Point(*h.centroid.coords[0]).buffer(.2)
+        return sorted({n for n, p in R.K.parts.items() for b in p.b.values() if len(b["p"]) for t in np.concatenate(b["p"])[np.concatenate(b["i"]).reshape(-1, 3)] if np.ptp(t[:, 2]) < .01 and min(abs(t[0, 2]), abs(t[0, 2] - z)) < 1 and Polygon(t[:, :2]).intersects(c)})
+    for h in st:
+        x0, y0, x1, y1 = h.bounds; far = {**P, "slab": {**P["slab"], "holes": [[[x0 - .08, y0], [x1, y0], [x1, y1], [x0 - .08, y1]]]}}
+        for q, name in ((P, "by rule"), (far, "8 cm under a wall")): lies = lid(q, h); ok(not lies, f"roof, opening {name}: something lies above the stairs:", lies)
     # ---- a wall on the roof that closes no room (a drawing not read to the end) stands there as a plain block
     import facade, rooftop; keep = rooftop.roof; P, l, rest = keep(); free = Polygon(P["outline"]).buffer(-1.5).difference(unary_union([h["poly"].buffer(1) for h in rooftop.houses(P, 2.9)])); x, y = free.representative_point().coords[0]
     rooftop.roof = lambda: ({**P, "walls": [*P["walls"], dict(id="alone", kind="ext_solid", a=[x - 3, y], b=[x + 3, y], t=.2, h=2.7)]}, l, rest); K = facade.heads("roof", facade.Look())[1]; rooftop.roof = keep
     V = np.concatenate([q for p in K.parts.values() for b in p.b.values() for q in b["p"]]); V = V[(abs(V[:, 0] - x) < 3.01) & (abs(V[:, 1] - y) < .11)]; ok(len(V) and abs(np.ptp(V[:, 0]) - 6) < .02 and abs(V[:, 2].max() - 2.7) < .02, "a wall that stands alone on the roof is not built")
     for q in ("lobby_desk", "lobby_desk_dark", "laptop"): ok(not (root / f"assets/furniture/{q}.glb").is_symlink(), q, "still carries the mark of STATUS")
+    # ---- once more after a change: the last run has left its small model with light map coordinates in the place, the storey must come out with the new wall all the same
+    if root.name == "box":
+        m, p = root / "assets/geo/bld_L01.glb", root / "data/plan/L01.json"; Q = json.loads(p.read_text()); a = Q["rooms"][0]["poly"][0]; x = a[0] + 4
+        there = lambda: sum(np.ptp(t[:, 0]) < .01 and abs(abs(t[0, 0] - x) - .075) < .01 and np.ptp(t[:, 1]) > .5 for t in planes.Model(str(m)).P); was = there()
+        r = subprocess.run(["node", "--input-type=module", "-e", f"import {{ pack, put }} from '{HERE.parents[1]}/tools/pack.mjs'; put('{m}', pack('{m}', j => {{ (j.asset.extras ||= {{}}).lightmap = {{ id: {{ L01: '0' }}, accessors: j.accessors.length, views: j.bufferViews.length, bytes: 0 }}; }}).data)"], capture_output=True, text=True); ok(r.returncode == 0, "the model could not be packed", r.stderr[-300:])
+        Q["walls"].append(dict(id="new", kind="demising", a=[x, a[1]], b=[x, a[1] + 5], t=.15)); p.write_text(json.dumps(Q)); r = subprocess.run([sys.executable, str(HERE / "run.py"), "--only", "floor:L01"], capture_output=True, text=True); ok(r.returncode == 0 and b"KHR_meshopt" not in m.read_bytes()[:200000], "a storey that `pack` had made small was not written again", r.stdout[-300:])
+        try: ok(was == 0 and there() >= 4, "a wall that is new in the plan is not in the storey made again", was, there())
+        except SystemExit as e: ok(False, "a wall that is new in the plan is not in the storey made again:", e)
+    # ---- no drawing of the roof: a storey of its own in the list all the same, with the plan by rule, once
+        P = rooftop.roof()[0]; f = root / "data/levels.json"; n0 = len(json.loads(f.read_text())["levels"]); r = [subprocess.run([sys.executable, str(HERE / "rooftop.py")], capture_output=True, text=True)]; J = json.loads(f.read_text()); J["levels"][-1]["plan"] = J["levels"][-2]["plan"]; f.write_text(json.dumps(J))      # a roof that building.json names, with the plan of an office floor
+        r.append(subprocess.run([sys.executable, str(HERE / "rooftop.py")], capture_output=True, text=True)); l = json.loads(f.read_text())["levels"]
+        ok(len(l) == n0 + 1 and l[-1]["role"] == "roof" and l[-1]["plan"] == l[-1]["id"], "the roof by rule is no storey of the building", r[0].stderr[-300:], l[-1]); R, e, z = rooftop.roof(); ok(e["id"] == l[-1]["id"] and abs(z - (l[-2]["ffl"] + l[-2]["h"])) < .01 and len(R["walls"]) == len(P["walls"]) and len(R["slab"]["holes"]) == len(P["slab"]["holes"]) and len(R["stairs"]) == len(P["stairs"]), "the roof by rule is another one when it is read again", len(R["walls"]), len(P["walls"]), len(R["slab"]["holes"]), len(P["slab"]["holes"]))
+    # ---- the top storey stands back by 8 m: the storey below gets a terrace there, up to its outer line, with a balustrade; a storey as large as the one below gets none
+        t = [q for q in l if q["role"] == "office"][-1]; Q = json.loads((root / f"data/plan/{t['plan']}.json").read_text()); O = Polygon(Q["outline"]); x0, y0, x1, y1 = O.bounds; cut = lambda q: [[min(a, x1 - 8), b] for a, b in q]
+        Q.update(level="back", outline=[list(p) for p in Polygon(cut(Q["outline"])).buffer(0).exterior.coords][:-1], inner=[[min(a, x1 - 8.3), b] for a, b in Q["inner"]], facade=[], slab=None); t.update(plan="back", facade="back"); J["levels"] = l; (root / "data/plan/back.json").write_text(json.dumps(Q)); f.write_text(json.dumps(J)); back = O.difference(Polygon(Q["outline"]))
+        def deck(name):
+            m = planes.Model(str(facade.make(name) and root / f"assets/geo/bld_facade_{name}.glb")); T = np.stack([m.P[:, :, 0], -m.P[:, :, 2], m.P[:, :, 1]], 2); flat = T[(np.ptp(T[:, :, 2], axis=1) < .002) & (abs(T[:, 0, 2] + .02) < .003)]; return sum(Polygon(t[:, :2]).intersection(back).area for t in flat), T.reshape(-1, 3)
+        a, V = deck("back"); c = back.centroid; ok(back.area * .95 < a < back.area * 1.12, "no terrace on the storey below one that stands back", round(a, 1), round(back.area, 1)); far = V[(abs(V[:, 0] - x1) < .2) & (abs(V[:, 1] - c.y) < 2) & (V[:, 2] < 2)]; ok(len(far) and 1 < far[:, 2].max() < 1.2, "no balustrade along the terrace", len(far) and far[:, 2].max())
+        ok(deck("typ")[0] < .01, "a terrace on a storey that lies under another one", deck("typ")[0])
     print(f"{root.name}: {n[0]} checks, {len(bad)} failed, {len(files)} files" + "".join(f"\n  ! {b}" for b in bad)); return 1 if bad else 0
 
 
@@ -97,7 +128,7 @@ def main():
             sample(root, shape); rooms(root); showcase.link(root, quiet=True); (top / "vendor").unlink(missing_ok=True); env = {**os.environ, "SHOWCASE_ROOT": str(root), "SHELL_TEST": "1"}
             r = subprocess.run([sys.executable, str(HERE / "run.py"), "--jobs", "2"], env=env, capture_output=True, text=True)
             if r.returncode: print(f"{shape}: run.py failed\n" + "\n".join(q for q in r.stdout.splitlines() if "FAILED" in q or q.startswith("  ") and "Error" in q)); bad += 1; continue
-            r = subprocess.run([sys.executable, __file__, "--here"], env=env, capture_output=True, text=True); bad += r.returncode != 0; print((r.stdout or r.stderr[-1500:]).strip() + f", {time.time() - t:.0f} s")
+            r = subprocess.run([sys.executable, __file__, "--here"], env=env, capture_output=True, text=True); bad += r.returncode != 0; print((r.stdout + (r.stderr[-1500:] if " checks, " not in r.stdout else "")).strip() + f", {time.time() - t:.0f} s")
         finally: shutil.rmtree(top, ignore_errors=True)
     return 1 if bad else 0
 
