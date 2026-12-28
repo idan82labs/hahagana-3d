@@ -886,6 +886,18 @@ class Plan:
         beside = [(a, b) for k, a in enumerate(same) for b in same[k + 1:] if min(a["u1"], b["u1"]) - max(a["u0"], b["u0"]) < .1 and min(a["v"][-1], b["v"][-1]) - max(a["v"][0], b["v"][0]) > 0]
         sure = .95
         F = []
+        if len(Q) == 1 and (n or s.height) and main["says"] != -1:  # only the first steps are drawn, up to the cut line, as usual on the lowest storey: the rest by the height of the storey, if the room has the width for a flight back and the length for a landing
+            q, (x0, x1, y0, y1) = main, main["fr"].local(r["poly"])
+            need = n or int(round(s.height / .17))
+            m, d = (need + 1) // 2, q["up"] or (1 if y1 - q["v"][-1] > q["v"][0] - y0 else -1)
+            start = q["v"][0 if d > 0 else -1]
+            end = start + d * going * (m - 1)
+            if len(q["v"]) <= m + 1 and x1 - x0 > 2 * (q["u1"] - q["u0"]) - .05 and (y1 - end if d > 0 else end - y0) > .8:
+                V = sorted(start + d * going * j for j in range(m))
+                o = dict(q, u0=x0 + x1 - q["u1"], u1=x0 + x1 - q["u0"], v=V, up=-d, told=False, says=None)
+                n, sure, beside = need, .6 if q["up"] else .5, [(q, o)]
+                q.update(v=V, up=d, told=True, says=1)
+                Q.append(o)
 
         def put(q, V, up):
             V = sorted(V) if up > 0 else sorted(V, reverse=True)
@@ -929,6 +941,8 @@ class Plan:
                 m = (max(a["u0"], b["u0"]) + min(a["u1"], b["u1"])) / 2
                 u0, u1 = (x0, m) if q["u0"] < o["u0"] else (m, x1)
                 H.append(g.box(u0, u1, q["v"][0], y1) if d > 0 else g.box(u0, u1, y0, q["v"][-1]))
+            if (y1 - end if d > 0 else end - y0) > .5:             # where one turns: from the last step to the wall behind it, over the whole width
+                d0["landing"] = ccw(s.G(g.box(x0, x1, end, y1) if d > 0 else g.box(x0, x1, y0, end)))
         else:
             H = [Frame(q["deg"]).box(q["u0"], q["u1"], q["v"][0], q["v"][-1]) for q in t["flights"]]
         t["hole"] = closed(unary_union(H), .02)

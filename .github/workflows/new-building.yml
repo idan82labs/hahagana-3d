@@ -69,3 +69,5 @@ jobs:
           name: ${{ matrix.run.building }}-${{ strategy.job-index }}
           path: ${{ runner.temp }}/out
           retention-days: 7
+      - name: No wall is missing or black (open questions of light:seen and light:look)
+        run: python3 -c "import glob, json, sys; F = sorted(glob.glob('buildings/$ID/work/seen/ask.json') + glob.glob('buildings/$ID/work/light/ask.json')); Q = [q for f in F for q in json.load(open(f))]; print(len(F), 'lists'); print(*[q['level'] + ' ' + q['what'] for q in Q], sep='\n'); sys.exit(bool(Q) or len(F) < 2)"

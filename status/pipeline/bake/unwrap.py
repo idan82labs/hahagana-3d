@@ -63,7 +63,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib")); import roo
 from root import HOME, OWN, ROOT
 
 cv2.setNumThreads(1); warnings.filterwarnings("ignore", category=RuntimeWarning, module="shapely")
-VERSION = NEWEST = 4                          # raise it when the result changes. New ids need new light: in the project a level keeps the version of its atlas, the copy for a new bake (--out) gets the newest
+VERSION = NEWEST = 5                          # raise it when the result changes. New ids need new light: in the project a level keeps the version of its atlas, the copy for a new bake (--out) gets the newest
 SIZE, CELL = 2048, 4
 STOREYS = {l["id"]: l for l in house.levels()}
 DRAWN = [l for l in STOREYS.values() if l["plan"] == l["id"]]                  # the others show the maps of the storey whose plan they use
@@ -688,7 +688,8 @@ def inputs(plan, mats, models):
 def compute(job):
     """everything about one level except writing"""
     level, src = job; t0 = time.time(); lv = STOREYS[level]; mats = load_json(ROOT / "data/materials.json"); plan = Plan(level); dy = lv["ffl"] if lv["role"] == "roof" else 0; G = {}; S, T = Pieces(mats), Pieces(mats); typ, sheet, classes, done = [], None, {}, []
-    for name, part in FILES[level]: load(T if part == "typ" else S, G, name, part, src, dy, plan)
+    high = lambda f: 0 if f.startswith("bld_facade_") else dy                                      # the models of a roof count their heights from the ground, but not a facade that stands on it
+    for name, part in FILES[level]: load(T if part == "typ" else S, G, name, part, src, high(name), plan)
     if T.prim:
         ref = Plan(alike(lv)[-1]); typ = charts_of(T, ref, [(ref.inner, (0, 1, 0), 0), (ref.inner, (0, -1, 0), -(CEIL + .17))]); k = next(k for k in range(TYP_N, 0, -4) if (sheet := pack(typ, k)) is not None); classes = {"facade": CEIL / k, "facade_half": 2 * CEIL / k}; done.append(share(T, typ))      # floor and ceiling of an office behind the glass
         for c in typ: c.name = "facade"
@@ -701,14 +702,14 @@ def compute(job):
     for i, c in enumerate(charts):
         y, x = c.cell; h, w = c.mask.shape; kind = "round" if c.round else "floor" if c.n[1] > .7 else "ceiling" if c.n[1] < -.7 else "slope" if abs(c.n[1]) > .1 else "wall"
         X.append({"id": i, "kind": kind, "class": c.name + "_half" * (c.cls == 2) if c.name else CLASSES[c.cls], "file": names.index(c.S.file[c.main]), "nodes": sorted({str(c.S.node[q]) for q in c.pieces}), "room": (ref if c.S is T else plan).rooms[c.room]["id"] if c.room >= 0 else None, "box": [x * CELL, y * CELL, (x + w) * CELL, (y + h) * CELL], "area": round(c.region.area, 3), "faces": list(c.faces)})
-    for f in faces: f[2] += dy
+    for f in faces: f[2] += high(names[X[int(f[0])]["file"]])
     rank = {f: {m: i for i, m in enumerate(sorted({q["mesh"] for q in g.j["nodes"] if "mesh" in q and plan.opens(q["name"])}))} for f, g in G.items() if f.startswith("fitout")}
 
     def ident(f):
         """changes with the coordinates of this level in the file and with the position of its charts, not with colours; other layouts in a file with partitions do not matter"""
         return sha(*[repr(k).encode() + v for k, v in sorted(((rank[f][k[1]] if f in rank else k[1], k[2]), v.astype("<f4").tobytes()) for k, v in UV.items() if k[0] == f)], (np.round([q[1:] for c in charts if c.S.file[c.main] == f for q in faces[slice(*c.faces)]], 3) + 0.0).tobytes())[:8]
     a, b = (sum(q) for q in zip(*done)); J = {"schema": "status-atlas/1", "version": VERSION, "level": level, "size": SIZE, "low": SIZE // CELL, "cell": CELL, "ffl": lv["ffl"], "inputs": inputs(plan, mats, [g.j for g in G.values()]), "coverage": round(a / (a + b), 4), "classes": {k: round(v, 5) for k, v in classes.items()},
-        "files": [{"glb": f"{GEO}{f}.glb", "id": ident(f), "base": G[f].base, "nodes": sorted({q["node"] for q in S.prim + T.prim if q["file"] == f}), "at": 0.0 if lv["role"] == "roof" else lv["ffl"], "variant": "A" if f.startswith("fitout") else None} for f in names],
+        "files": [{"glb": f"{GEO}{f}.glb", "id": ident(f), "base": G[f].base, "nodes": sorted({q["node"] for q in S.prim + T.prim if q["file"] == f}), "at": lv["ffl"] - high(f), "variant": "A" if f.startswith("fitout") else None} for f in names],
         "charts": X, "faces": [[f[0], *[round(float(q), 6) for q in f[1:]]] for f in faces], **{k: [[a, b, *[round(float(q), 3) for q in s]] for a, b, *s in v] for k, v in zip(("seams", "joints"), seams(charts, plan.doors))}}
     well = [r["id"] for r in plan.rooms if r["kind"] == "stairs" and not r["id"].endswith("-stairs")]
     if well: J["stairs"] = well                                                  # the baker knows stairwells by their name, others have to be told

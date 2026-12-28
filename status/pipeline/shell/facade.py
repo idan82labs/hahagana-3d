@@ -202,17 +202,31 @@ class Storey:
         """room behind a door that needs air: plant, waste, bicycles"""
         r = next((r for r in s.P["rooms"] if Polygon(r["poly"]).buffer(.05).contains(Point(*p))), None); return bool(r) and r["kind"] == "utility"
 
+    def inside(s):
+        """room side of the solid walls: [(line of the rooms, from, to, openings)]. One such line can lie behind several pieces of the outline that step back and forth by a few centimetres:
+        every stretch belongs to the piece nearest to it. At corners that point into the building, and where the drawing rounds off a corner, the line has short stretches with no piece in
+        front of them: wall as well, if there is wall on both sides"""
+        W = []
+        for a, b in (lambda r: zip(r, r[1:] + r[:1]))(ring_of(s.inner)):
+            E = Run((a, b)); near = []
+            for e in s.E:
+                x0, x1 = max(0.0, E.s_of(e.R.a)), min(E.L, E.s_of(e.R.b)); d = e.R.d_of(E.xy((x0 + x1) / 2))
+                if E.t @ e.R.t > .9995 and x1 - x0 > .01 and -.01 < d < .9: near += [(d, E.s_of(e.R.xy(q.a)), E.s_of(e.R.xy(q.b)), q) for q in e.parts]
+            cuts = sorted({0.0, E.L, *(v for n in near for v in n[1:3] if .002 < v < E.L - .002)}); row = []
+            for x0, x1 in zip(cuts[:-1], cuts[1:]):
+                q = min((n for n in near if n[1] < (x0 + x1) / 2 < n[2]), key=lambda n: n[0], default=(0, 0, 0, None))[3]
+                if row and row[-1][3] is q: row[-1][2] = x1
+                else: row.append([E, x0, x1, q])
+            W += row
+        n = len(W); solid = lambda w: w[3] is not None and not w[3].glass; out = []; far = lambda i, step: next((W[(i + step * k) % n] for k in range(1, n) if W[(i + step * k) % n][3] is not None), None)
+        for i, (E, x0, x1, q) in enumerate(W):
+            if solid(W[i]): R = q.e.R; out.append((E, x0, x1, [(E.s_of(R.xy(h[0])), E.s_of(R.xy(h[1])), *h[2:]) for h in q.holes]))
+            elif q is None and x1 - x0 < 1.2 and all(w and solid(w) for w in (far(i, -1), far(i, 1))): out.append((E, x0, x1, []))
+        return out
+
     def rooms(s):
         """plaster on the room side of solid walls, up to the next slab"""
-        p = s.K.part(s.N["walls"]); r = ring_of(s.inner)
-        for a, b in zip(r, r[1:] + r[:1]):
-            if math.dist(a, b) < .02: continue
-            E = Run((a, b)); e = min((e for e in s.E if E.t @ e.R.t > .9995 and -.01 < e.R.d_of(E.a) < .9 and min(e.R.L, e.R.s_of(E.b)) - max(0, e.R.s_of(E.a)) > .01), key=lambda e: e.R.d_of(E.a), default=None)
-            if not e: continue
-            d = e.R.d_of(E.a)
-            for q in e.parts:
-                if q.glass: continue
-                x0, x1 = max(q.a, e.R.s_of(E.a)), min(q.b, e.R.s_of(E.b)); face(p, e.R, x0, x1, 0.0, s.h, d, "plaster_white", q.holes)
+        for E, x0, x1, holes in s.inside(): face(s.K.part(s.N["walls"]), E, x0, x1, 0.0, s.h, 0.0, "plaster_white", holes)
 
     def solids(s):
         """plan area of the solid walls: ring between outline and rooms without the glazed pieces"""
@@ -275,9 +289,10 @@ class Storey:
                         if not hid: pane(p, R, a, b, s.ceil, h, S.glass, "glass_spandrel" if look.spandrel else "glass_facade", 1, ("px", 1)); rect(p, R, a, b, s.ceil, h, S.frame[1] - .01, "spandrel_navy" if look.spandrel else "fac_screen_back")
                     for v in P: a, b = max(0, v - .027), min(R.L, v + .027); rect(p, R, a, b, 0, top, S.cap[0], look.fm); cross(p, R, a, S.cap[0], S.glass, 0, top, look.neck, False); cross(p, R, b, S.cap[0], S.glass, 0, top, look.neck, True)
                     rect(p, R, 0, R.L, s.ceil, h, q.D, "panel_white", False); continue
-                H = q.holes; face(p, e.R, q.a, q.b, 0, h, 0.0, look.clad, H, True); face(p, e.R, q.a, q.b, 0, h, q.t, "plaster_white", H)
+                face(p, e.R, q.a, q.b, 0, h, 0.0, look.clad, q.holes, True)
                 for w in q.win: pane(p, e.R, w["s0"], w["s1"], w["sill"], w["head"], .18, "glass_facade", 0, ("px",)); loop(p, e.R, w["s0"], w["s1"], w["sill"], w["head"], [(0, 0), (0, .18)], look.fm)
                 for d in q.door: rect(p, e.R, d["s0"], d["s1"], 0, d["h"], .12, look.steel); loop(p, e.R, d["s0"], d["s1"], 0, d["h"], [(0, 0), (0, .12)], look.fm, sides="rtl")
+        for E, x0, x1, holes in s.inside(): face(p, E, x0, x1, 0, h, 0.0, "plaster_white", holes)
         for r in s.bal: p.prism(r["poly"], -.22, -.02, look.trim, "deck_porcelain", "fac_panel")
         for g in s.over: flat_poly(p, "fac_soffit", g, s.ceil, False)
 

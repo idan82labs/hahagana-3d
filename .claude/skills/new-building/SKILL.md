@@ -68,7 +68,7 @@ One picture of any place: `node status/tools/shot.mjs --root buildings/B --shot 
 | fitout | each kind of office from inside, by day and in the evening | furniture in walls or in front of doors, empty rooms, a kitchen without wall |
 | site | `front`, `aerial_day`, the way from the street to the door | trees in the building, cars on pavements, a step at the threshold |
 | views | every entry of `data/shots.json`, every step of the tour | camera in a wall or too close, names or facts that are not true, bad Hebrew |
-| light | `report/light/<level>_day.jpg` and `_night.jpg`: every room of every storey, light only (metal is black there); then an office at noon and in the evening in the viewer | black or blotched walls, light seams along floors, sunlight on the wrong side, rooms without lamps |
+| light | `report/light/<level>_day.jpg` and `_night.jpg`: every room of every storey, light only (metal and mirrors are black there); the questions `seen-…` and `light-…`, which name walls that are missing or black; then an office at noon and in the evening in the viewer | black or blotched walls, light seams along floors, sunlight on the wrong side, rooms without lamps |
 | test | **every** picture of `report/visit/index.html`, computer and phone | whatever is listed there in red, and what no program sees |
 
 A stage fails: the message says what to do, the whole text stands in `work/log/<step>.log`. Useful: `--only light`, `--from shell`, `--force`, `--jobs 1` (little memory), `clean B` (disk space).

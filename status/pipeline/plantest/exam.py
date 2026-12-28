@@ -26,7 +26,7 @@ SET = dict(main=H5 / "input/hadas5_plans.pdf", office=ALT / "hadas5_other_office
            ofek3=O3 / "input/ofek3_plans.pdf", ofek3_dxf=ALT3 / "ofek3_floors.dxf", ofek3_plot=ALT3 / "ofek3_plot.pdf", ofek3_permit=ALT3 / "ofek3_permit_sheet.pdf", ofek3_tender=ALT3 / "ofek3_tender.pdf", scan=ALT / "hadas5_floor1_scan.png", library=HERE / "real" / real_check.E["library"]["file"], offices=HERE / "real" / real_check.E["offices"]["file"])
 OWN = dict(ofek3=O3)                                                                    # name: folder of a building of its own, whose building.json is used
 house = lambda n: OWN.get(n) or (O3 if n.startswith("ofek3_") else H5)                  # the building that a drawing shows
-COUNT = ("doors", "windows", "rooms", "columns", "stairs", "lifts", "fittings", "names", "numbers", "mullions")
+COUNT = ("doors", "windows", "rooms", "columns", "stairs", "landings", "lifts", "fittings", "names", "numbers", "mullions")
 
 
 def run(name, D):
@@ -56,7 +56,7 @@ def worse(new, old):
     a, b = new.get("total"), old.get("total")
     if not b: return []
     if not a: return ["no plan"]
-    return [f"{k} {a[k]} (was {b[k]})" for k in ("iou",) if a[k] < b[k] - .01] + [f"{k} {a[k][0]:g} (was {b[k][0]:g})" for k in COUNT if a[k][0] < b[k][0] - 1] + [f"{k}: {a[k][2]} too many (was {b[k][2]})" for k in COUNT if len(a[k]) > 2 and a[k][2] > b[k][2] + 1] + [f"{n} inside offices {a[k][0]:g} (was {b[k][0]:g})" for k, n, d in (("inner_m", "m of wall", 3), ("inner_doors", "doors", 1)) if k in a and k in b and a[k][0] < b[k][0] - d]
+    return [f"{k} {a[k]} (was {b[k]})" for k in ("iou",) if a[k] < b[k] - .01] + [f"{k} {a[k][0]:g} (was {b[k][0]:g})" for k in COUNT if k in b and a[k][0] < b[k][0] - 1] + [f"{k}: {a[k][2]} too many (was {b[k][2]})" for k in COUNT if k in b and len(a[k]) > 2 and a[k][2] > b[k][2] + 1] + [f"{n} inside offices {a[k][0]:g} (was {b[k][0]:g})" for k, n, d in (("inner_m", "m of wall", 3), ("inner_doors", "doors", 1)) if k in a and k in b and a[k][0] < b[k][0] - d]
 
 
 def main():

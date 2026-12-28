@@ -17,6 +17,8 @@ def rooms(root):
     d = lambda i, wall, x, y, n, k="single", wide=.9: dict(id=i, kind=k, wall=wall, c=[x0 + x, y0 + y], w=wide, h=2.1, hinge=[x0 + x - wide / 2, y0 + y], open_to=[x0 + x - wide / 2, y0 + y + n * wide])
     from shapely.geometry import Polygon
     P["inner"] = [[round(v, 3) for v in p] for p in list(Polygon(O).buffer(-.3, join_style=2).exterior.coords)[:-1]]
+    k = max(range(len(O)), key=lambda i: math.dist(O[i], O[(i + 1) % len(O)])); a, b = O[k], O[(k + 1) % len(O)]; v = [(b[i] - a[i]) / math.dist(a, b) for i in (0, 1)]; at = lambda t, o: [round(a[0] + (b[0] - a[0]) * t + v[1] * o, 4), round(a[1] + (b[1] - a[1]) * t - v[0] * o, 4)]
+    P["outline"] = O[:k + 1] + [at(.35, 0), at(.35, .05), at(.7, .05), at(.7, 0)] + O[k + 1:]; P["slab"] = dict(outer=P["outline"], holes=(P.get("slab") or {}).get("holes", []))       # drawn walls of 35 and 30 cm in one front: several pieces outside, one line inside
     P["rooms"] = [r("L01-01", "office", "Office 1", .3, .3, 10.9, 6.7), r("cor", "corridor", "Corridor", .3, 6.85, 14, 8.6), r("m", "wc_m", "WC men", .3, 8.75, 3.3, 13), r("f", "wc_f", "WC women", 3.45, 8.75, 7.2, 13), r("a", "wc_acc", "WC accessible", 7.35, 8.75, 9.4, 10.9), r("st", "stairs", "Stairs", 11.05, .3, 14, 6.7)]
     P["walls"] = [w("w1", "demising", 0.3, 6.775, 14.1, 6.775), w("w2", "demising", 10.975, .3, 10.975, 6.7), w("w3", "core", 14.1, .3, 14.1, 8.7, .2), w("w4", "wc", .3, 8.675, 14, 8.675), w("w5", "wc", 3.375, 8.75, 3.375, 13), w("w6", "wc", 7.275, 8.75, 7.275, 13), w("w7", "wc", 9.475, 8.75, 9.475, 11), w("w8", "wc", .3, 13.075, 9.5, 13.075), w("w9", "wc", 7.35, 10.975, 9.4, 10.975)]
     P["doors"] = [d("d1", "w1", 5, 6.775, -1, wide=1.0), d("d2", "w4", 1.8, 8.675, 1), d("d3", "w4", 5.2, 8.675, 1), d("d4", "w4", 8.4, 8.675, 1), d("d5", "w1", 12.5, 6.775, -1, wide=1.0)]; f.write_text(json.dumps(P))
@@ -61,6 +63,17 @@ def check():
         x0, x1, y0, y1 = V[:, 0].min(), V[:, 0].max(), -V[:, 2].max(), -V[:, 2].min(); b = wide.bounds; ok(x0 > b[0] - 3.2 and y0 > b[1] - 3.2 and x1 < b[2] + 3.2 and y1 < b[3] + 3.2, f.name, "stands far outside the plan", (round(x0, 2), round(y0, 2), round(x1, 2), round(y1, 2)))
         if f.name == "bld_exterior.glb" and any(l["role"] == "basement" for l in L): ok(V[:, 1].min() > -.31, f.name, "hangs from the ceiling of the basement", round(float(V[:, 1].min()), 3))
         if f.name.startswith("bld_facade_") and not f.name.endswith("_roof.glb"): l = next(l for l in L if f"bld_facade_{l['facade']}.glb" == f.name); h = l["h"] - (.30 if l["role"] == "basement" else 0); ok(abs(V[:, 1].max() - h) < .02 and V[:, 1].min() < .005, f.name, "does not fill its storey:", round(float(V[:, 1].min()), 3), round(float(V[:, 1].max()), 3), "of", h)
+    # ---- from inside there is a wall or a window at every place of the outer line: plaster for each piece of the front, however it steps
+    for l in {l["facade"]: l for l in L if l.get("facade") and l["role"] in ("ground", "office")}.values():
+        P = plans.load_level(l["id"]); m = planes.Model(str(G / f"bld_facade_{l['facade']}.glb")); mats = m.js["materials"]; kind = {q["name"]: bool(q.get("doubleSided")) or "glass" in q["name"] for q in mats}; soft = np.array([kind[k] for k in m.M]); ring = P["inner"]; A, e1, e2 = m.P[:, 0], m.P[:, 1] - m.P[:, 0], m.P[:, 2] - m.P[:, 0]; hole = []; N = 0
+        for a, b in zip(ring, ring[1:] + ring[:1]):
+            w = math.dist(a, b); u = np.subtract(b, a) / max(w, 1e-9)
+            for s in np.arange(.5, w - .4, .45):
+                for z in (.5, 1.5, 2.6):
+                    N += 1; p = np.add(a, u * s) + np.array([-u[1], u[0]]) * .3; o, d = np.array([p[0], z, -p[1]]), np.array([u[1], 0, u[0]]); q = np.cross(d, e2); det = (e1 * q).sum(1); k = np.abs(det) > 1e-9; det = np.where(k, det, 1); t = o - A; U = (t * q).sum(1) / det; r = np.cross(t, e1); V = (r @ d) / det; T = (e2 * r).sum(1) / det
+                    k &= (U >= -1e-6) & (V >= -1e-6) & (U + V <= 1 + 1e-6) & (T > .01) & (T < 1.2); i = np.flatnonzero(k)
+                    if not len(i) or not (soft[i[T[i].argmin()]] or m.n[i[T[i].argmin()]] @ d < 0): hole.append([round(float(v), 2) for v in (*np.add(a, u * s), z)])
+        ok(N > 50 and not hole, l["id"], f"no wall inside at {len(hole)} of {N} places:", hole[:4])
     for f in sorted((root / "data/instances").glob("bld_*.json")):
         I = json.loads(f.read_text())["items"]; odd = sorted({i["id"] for i in I if not ((root / i["id"]).exists() if "/" in i["id"] else i["id"] in CAT)}); ok(not odd, f.name, "unknown pieces:", odd[:5]); ok(all(wide.buffer(3).contains(Point(i["p"][:2])) for i in I), f.name, "pieces outside the building")
     for q in ("lobby_desk", "lobby_desk_dark", "laptop"): ok(not (root / f"assets/furniture/{q}.glb").is_symlink(), q, "still carries the mark of STATUS")

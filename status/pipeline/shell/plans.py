@@ -86,6 +86,19 @@ def whole(r, F):
     return True
 
 
+def indoors(P):
+    """an outer wall that runs on into the building, between two wings, is a wall of the rooms there: the part inside the inner line gets the kind `core`, otherwise nobody builds it"""
+    from shapely.geometry import LineString, Point, Polygon
+    I = Polygon(P["inner"]).buffer(0); deep = I.buffer(-.03)
+    for w in [w for w in P["walls"] if w["kind"] == "ext_solid" and math.dist(w["a"], w["b"]) > .15]:
+        g = LineString([w["a"], w["b"]]).intersection(I)
+        for q in getattr(g, "geoms", [g]):
+            if q.is_empty or q.intersection(deep).length < .15: continue
+            n = f"{w['id']}-in{sum(v['id'].startswith(w['id'] + '-in') for v in P['walls']) + 1}"; P["walls"].append({**w, "id": n, "kind": "core", "a": list(q.coords[0]), "b": list(q.coords[-1])})
+            for d in P["doors"]:
+                if d.get("wall") == w["id"] and q.distance(Point(d["c"])) < .1: d["wall"] = n
+
+
 def attempt(F, what, f, *a):
     """a rule that fails leaves the plan as it is, and a note"""
     try: f(*a)
@@ -99,6 +112,8 @@ def filled(P, id):
         P[k] = [e for e in P.get(k) or [] if isinstance(e, dict)]
         for e in P[k]: e.setdefault("src", "own")
     l = next((l for l in levels() if id in (l["id"], l["plan"])), {})
+    for k in ("outline", "inner"):                                                       # counterclockwise like the runs of the facade: `reach` compares directions
+        if (q := P.get(k)) and sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(q, [*q[1:], q[0]])) < 0: P[k] = q[::-1]
     for i, r in enumerate(P["rooms"]): r.setdefault("id", f"{id}-r{i + 1}")
     P["rooms"] = [r for r in P["rooms"] if whole(r, F)]                                  # first of all: the rules for windows and doors below ask where the rooms are
     for f in P["facade"]: f.setdefault("kind", "curtain")
@@ -117,6 +132,7 @@ def filled(P, id):
             if w.get("head") is None: w["head"] = s["head"]
         for d in f["doors"]: d.setdefault("h", 2.35); d.setdefault("kind", "glass")
     attempt(F, "entrance by rule", entrance, P, l.get("role"))
+    if P.get("inner") and l.get("role") != "roof": attempt(F, "outer walls that run on inside", indoors, P)
     for i, d in enumerate(P["doors"]): d.setdefault("id", f"d{i + 1}"); d.setdefault("h", 2.3 if d.get("kind") == "elevator" else 2.12); d.setdefault("kind", "single")
     P["slab"] = {"outer": P["outline"], "holes": [], **(P.get("slab") or {})}; P["level"] = id; P.setdefault("inner", P["outline"])
     if any(r["kind"].startswith("wc") for r in P["rooms"]): import wet; attempt(F, "WC by rule", wet.fit, P)

@@ -6,6 +6,7 @@
   light:program   builds rt-bake (Rust) when it is not there or older than its source
   light:scene     WORK/light, the folder the baker takes for its project: data, models without compression, bake.json (place, sun keys, light volume; engine/crates/rt-bake/src/house.rs)
   light:unwrap    coordinates in the light map for shell, facades and partitions (unwrap.py)
+  light:seen      a look around from every room (seen.py, rt-bake seen): walls that are missing or would be black become open questions of this stage, many of them stop the run
   light:L01 …     one storey after the other, each with all cores: the light in the map and in the air (rt-bake bake), noise filter and compact files (rt-bake finish)
   light:maps      assets/bake/: manifest.json, *.lm, volume_packed.bin, volume_tint.bin (rt-bake pack)
   light:look      report/light/: every room of every storey by day and in the evening, drawn from the finished files (rt-bake view). To be looked at; metal is black there, and only light from the lamps and the sky is shown
@@ -174,6 +175,19 @@ def build(log):
 def baker(args, log, jobs, name, cap=7200): S.call([program(), *args, "--threads", jobs], log, jobs, "bake", cap, {"STATUS_DIR": str(LIGHT)}, name)
 
 
+def look_round(L, jobs, log, done):
+    """looks from every room; done: with the finished light, else what will be missing or black. Open questions, and a stop if there is much of it"""
+    import seen
+    stage, kinds = ("light", ("dark",)) if done else ("seen", ("hole", "black")); t, R = LIGHT / "seen", []; shutil.rmtree(t, ignore_errors=True); t.mkdir(parents=True)
+    for l, v in L:
+        E = seen.eyes(json.loads((ROOT / f"data/plan/{l}.json").read_text()), done)
+        if not E: continue
+        (t / f"{l}.eyes").write_text(json.dumps(E)); baker(["seen", "--level", l, "--variant", v, "--eyes", t / f"{l}.eyes", "--o", t / f"{l}.json", *(["--bake", ROOT / "assets/bake"] if done else [])], log, jobs, f"light:{stage}", 1800); R.append(json.loads((t / f"{l}.json").read_text()))
+    Q = seen.asks(R, stage, kinds); S.keep(WORK / stage / "ask.json", Q); shutil.rmtree(t); say = "; ".join(f"{q['level']} {q['what']}" for q in Q[:4])
+    if bad := [r["level"] for r in R if sum(r[k] for k in kinds) > seen.MUCH]: raise Stop(f"walls or floors are {'dark' if done else 'missing or would be black'} in {', '.join(bad)}: {say}", f"the places are in work/{stage}/ask.json; put the plan right in corrections.json (report/index.html shows it), then once more")
+    with open(log, "a") as h: h.write(f"{sum(r['looks'] for r in R)} looks from {sum(r['places'] for r in R)} places: " + (f"warning, {say}" if Q else "light on all walls, floors and ceilings" if done else "all walls, floors and ceilings are there") + "\n")
+
+
 def storey(l, v, q, jobs):
     """light of one storey. An interrupted run goes on where it stopped; when it is finished only what `pack` needs stays (raw samples: 50 to 400 MB)"""
     def run(log):
@@ -215,7 +229,7 @@ def look(L, jobs, w=480, across=3):
                 p = Image.open(t / f"{l}_{k}.png").convert("RGB"); d = ImageDraw.Draw(p)
                 for r, c, n in names: x, y = int(c) * w + 7, int(r) * (w * 9 // 16) + 5; d.text((x + 1, y + 1), n, fill="black"); d.text((x, y), n, fill="white")
                 p.save(to / f"{l}_{k}.jpg", quality=86)
-        shutil.rmtree(t)
+        shutil.rmtree(t); look_round(L, jobs, log, True)
     return run
 
 
@@ -253,7 +267,8 @@ def steps(quality="draft", jobs=None):
     out = [Step("light:program", build, code=rust, cpus=min(jobs, 4), gb=2),
            Step("light:scene", scene, inputs=["data/plan/*.json", "data/levels.json", "data/frames.json", "building.json:place", "data/layouts/*.json", "data/instances/*.json", "data/furniture.json", "data/site/manifest.json", f"{raw}/{GEO}/*.glb"], code=code + ["tools/pack.mjs"], out=[f"{work}/bake.json"], gb=1),
            Step("light:unwrap", unwrap([l["id"] for l in L], min(jobs, 3)), inputs=["data/plan/*.json", "data/levels.json", "data/offices.json:-views", "data/materials.json", f"{raw}/{GEO}/bld_[A-Z][0-9]*.glb", f"{raw}/{GEO}/bld_facade_*.glb", f"{raw}/{GEO}/bld_exterior.glb", f"{raw}/{GEO}/fitout_*.glb"], code=["pipeline/bake/unwrap.py", "pipeline/lib/root.py"], out=[f"{work}/pipeline/bake/atlas/*.json"], after=["light:scene"], cpus=min(jobs, 3), gb=4)]
-    last = None
+    out.append(Step("light:seen", lambda log: look_round([(l["id"], V[l["id"]]) for l in L], jobs, log, False), inputs=["data/plan/*.json", "data/materials.json", f"{work}/bake.json", f"{work}/pipeline/bake/atlas/*.json", f"{raw}/{GEO}/bld_*.glb", f"{raw}/{GEO}/fitout_*.glb"], code=["pipeline/bake/seen.py"] + rust[2:],
+                    out=["work/seen/ask.json"], after=["light:program", "light:unwrap"], cpus=jobs, gb=2, cap=3600)); last = "light:seen"
     for l in L:
         i = at.index(l["id"]); near = [every[k] for k in (i - 1, i, i + 1) if 0 <= k < len(every)]; plans = list(dict.fromkeys([n["plan"] for n in near])); ids = [n["id"] for n in near]; v = V[l["id"]]; name = f"light:{l['id']}"
         out.append(Step(name, storey(l["id"], v, q, jobs), inputs=["data/levels.json", "data/offices.json:-views", "data/materials.json", "data/furniture.json", f"{work}/bake.json", f"{work}/pipeline/bake/atlas/{l['id']}.*", *(f"{raw}/{GEO}/{k}_{p}.glb" for p in plans for k in ("bld", "fitout")),
@@ -261,7 +276,7 @@ def steps(quality="draft", jobs=None):
                         out=[f"{work}/{l['id']}{v}.json", f"{work}/{l['id']}{v}.air", f"{work}/files/{l['id']}{v}_*.lm"], after=["light:program", "light:unwrap", *([last] if last else [])], cpus=jobs, gb=q["gb"], cap=21600)); last = name
     all_ = [f"light:{l['id']}" for l in L]; LV = [(l["id"], V[l["id"]]) for l in L]; baked = ["assets/bake/manifest.json", "assets/bake/*.lm", "assets/bake/volume*.bin"]
     out.append(Step("light:maps", maps(quality), inputs=[f"{work}/*.json", f"{work}/*.air", f"{work}/files/*.lm", "data/levels.json", "data/materials.json"], code=code, options={"quality": quality}, out=baked, after=all_, gb=1))
-    out.append(Step("light:look", look(LV, jobs), inputs=baked + ["data/plan/*.json"], code=code + rust[2:], out=["report/light/*.jpg"], after=["light:maps"], cpus=jobs, gb=2, cap=3600))
+    out.append(Step("light:look", look(LV, jobs), inputs=baked + ["data/plan/*.json"], code=code + rust[2:] + ["pipeline/bake/seen.py"], out=["report/light/*.jpg", f"{work}/ask.json"], after=["light:maps"], cpus=jobs, gb=2, cap=3600))
     if quality != "full": return out
     out.append(Step("light:mirrors", mirrors(LV, jobs), inputs=baked + ["data/plan/*.json"], code=code + rust[2:], out=["assets/bake/probes/*"], after=["light:maps"], cpus=jobs, gb=2.5, cap=14400))
     if any(v == "A" for _, v in LV):

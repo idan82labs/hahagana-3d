@@ -1,4 +1,4 @@
-use rt_bake::{args::Args, bake, bench, finish, kernels, probes, render, rooms, test, view};
+use rt_bake::{args::Args, bake, bench, finish, kernels, probes, render, rooms, seen, test, view};
 
 fn main() {
     let a = Args::new();
@@ -17,6 +17,7 @@ fn main() {
         Some("view") => view::view(&a),
         Some("rooms") => rooms::rooms(&a),
         Some("probes") => probes::probes(&a),
+        Some("seen") => seen::seen(&a),
         Some("kernels") => {
             kernels::main();
             Ok(())

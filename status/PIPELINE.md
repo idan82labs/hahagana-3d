@@ -86,6 +86,8 @@ Read from a picture (`source` raster, or mixed = a page with both): layer `"pict
 - frame: +x along the longest straight façade (or `place.axis` in `building.json`), origin at the lower left corner of the bounding box of all floors' outlines, all floors in one frame,
 - the ground floor and the roof are plans like all others.
 - `rooms[].area_rule` "net" (inside the walls) | "gross" (to the middle of the walls and the outer face): which way of measuring fits the printed area; `area_gross` is the second value,
+- `stairs[].landing`: outline of the half landing, from the last step of the first flight to the wall behind it, over the whole width; without it the flights end in the air. Of a stair with only its first steps drawn, up to
+  the cut line (usual on the lowest storey), the reader makes the whole one by the height of the storey, with `sure` below .8,
 - `elevators[].overrun`: the shaft goes on above, there is no landing on this storey; `structures`: plant drawn on a roof,
 - partitions drawn inside an office stand in `data/layouts/<plan>.json` as the layout `plan` of that office, not in the plan. The recogniser writes only this key and leaves the others, and the rooms that are no offices, as the fit-out made them.
 
@@ -138,6 +140,10 @@ What the viewer needs to know besides the models; made by the stage `views` from
 `assets/bake/` (optional): storeys with rooms that `volume.levels` does not hold (nothing baked yet, or only some storeys) are lit in the page by probes worked out from `data/plan` and `data/lights` (`src/render/mat_guess.js`): readable, without shadows of furniture. A storey without a file in `data/lights` gets one lamp every three metres.
 
 `report/light/<level>_day.jpg`, `_night.jpg`: every room as the baked light shows it, with its id, for people who check it.
+
+`light:seen`, before any light is computed: a thousand looks in all directions from places 1.5 m apart in every room (`rt-bake seen`). Wall, floor or ceiling that is missing, so that one sees the back of the next one, or that
+lies buried in another wall and would be black, becomes a question `seen-…` from 1 % of the looks of a room and 0.3 m2 on; from 2 % of all looks of a storey on the stage stops. `light:look` does the same once more with the
+finished maps: what got less than 2 % of the light usual in its room becomes a question `light-…`. The test visits do not see this: they stand in few places.
 
 ### 3.7 `report/questions.json`
 `[{"id", "level", "what", "at": [x, y]|null, "assumed": …, "sure": 0..1, "answer": "which line in building.json or corrections.json settles it"}]`, most important first.

@@ -129,7 +129,8 @@ impl Stage {
                     (l != p.layout(id)).then(|| format!("{id}/{}{part}", p.layout(id)))
                 };
                 let (same, new): (Vec<String>, Vec<String>) = (f.nodes.iter().filter(|n| moved(n).is_none()).cloned().collect(), f.nodes.iter().filter_map(moved).collect());
-                if !same.is_empty() || new.is_empty() {
+                // an empty list means all parts to `add_storey_parts`: where no office opens with partitions, those of all layouts would stand in the rooms at once
+                if !same.is_empty() {
                     p.add_storey_parts(&f.path, list[me].2, &same, &[])?;
                 }
                 if !new.is_empty() {

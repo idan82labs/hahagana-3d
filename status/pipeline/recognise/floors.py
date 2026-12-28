@@ -453,9 +453,10 @@ def flush(plans, near=.10, least=.5):
         new = [r3(move(p)) for p in ring]
         if not Polygon(new).is_valid or abs(Polygon(new).area - Polygon(ring).area) > .03 * Polygon(ring).area:
             continue
-        P["outline"] = new
+        clean = lambda r: [p for p, q in zip(r, r[-1:] + r[:-1]) if math.dist(p, q) > .002]     # a step that is gone leaves its corner twice
+        P["outline"] = clean(new)
         if (P.get("slab") or {}).get("outer"):
-            P["slab"]["outer"] = [r3(move(p)) for p in P["slab"]["outer"]]
+            P["slab"]["outer"] = clean([r3(move(p)) for p in P["slab"]["outer"]])
         for f in P["facade"]:
             x, y = np.array(f["a"], float), np.array(f["b"], float)
             m, u = (x + y) / 2, unit(y - x)

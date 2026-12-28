@@ -13,6 +13,7 @@ pub mod probes;
 pub mod project;
 pub mod render;
 pub mod rooms;
+pub mod seen;
 pub mod shine;
 pub mod test;
 pub mod view;

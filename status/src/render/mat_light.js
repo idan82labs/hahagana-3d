@@ -125,7 +125,7 @@ export function createLight(ctx, U, rows, maps_, store) {
     for (const [a, b] of segs(ccw(poly))) {
       const L = len(a, b); if (L < .6) continue; const d = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
       for (const f of facade) { if (f.shut) continue;
-        const FL = len(f.a, f.b), fd = [(f.b[0] - f.a[0]) / FL, (f.b[1] - f.a[1]) / FL]; if (Math.abs(d[0] * fd[1] - d[1] * fd[0]) > .09) continue;
+        const FL = len(f.a, f.b); if (!(FL > .01)) continue; const fd = [(f.b[0] - f.a[0]) / FL, (f.b[1] - f.a[1]) / FL]; if (Math.abs(d[0] * fd[1] - d[1] * fd[0]) > .09) continue;
         const mx = (a[0] + b[0]) / 2 - f.a[0], my = (a[1] + b[1]) / 2 - f.a[1]; if (Math.abs(mx * fd[1] - my * fd[0]) > .75) continue;
         const t = q => (q[0] - f.a[0]) * fd[0] + (q[1] - f.a[1]) * fd[1], s0 = Math.max(0, Math.min(t(a), t(b))), s1 = Math.min(FL, Math.max(t(a), t(b))); if (s1 - s0 < .4) continue;
         let sill = .05, head = Math.min(H, H > house.ceiling + 1 ? house.edge - .5 : house.ceiling), share = .92;

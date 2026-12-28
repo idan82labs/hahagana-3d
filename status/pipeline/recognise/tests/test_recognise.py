@@ -210,6 +210,15 @@ def test_larger_below():
     assert [q["what"][:18] for q in A.list() if " m2 of " in q["what"]] == ["60 m2 of L00 are n"], A.list()
 
 
+def test_steps_that_go():
+    """the storey above has a step of 3 cm in its outer line that the one below has not: it goes, and so do its corners (two at the same place are an edge without length)"""
+    import floors
+    ring = lambda *p: dict(outline=[list(q) for q in p], slab=dict(outer=[list(q) for q in p]), facade=[], walls=[], doors=[])
+    P = {"L01": ring((0, 0), (20, 0), (20, 10), (0, 10)), "L02": ring((0, 0), (20, 0), (20, 10), (12, 10), (12, 9.97), (0, 9.97))}
+    floors.flush(P)
+    assert P["L02"]["outline"] == P["L02"]["slab"]["outer"] == [[0, 0], [20, 0], [20, 10], [12, 10], [0, 10]], P["L02"]["outline"]
+
+
 def test_firm():
     """on coordinates where the geometry library gives up it is asked again on a fine grid"""
     from geom import BaseGeometry
@@ -522,6 +531,25 @@ def test_roof_in_plain_lines(tmp):
     P = json.loads((root / "data/plan/L01.json").read_text())
     long = lambda k: sum(np.hypot(*np.subtract(w["a"], w["b"])) for w in P["walls"] if (w["kind"] == "parapet") == k)
     assert abs(long(False) - 20) < 2.5 and abs(long(True) - (72 - 5 + 22)) < 4 and len(P["doors"]) == 1, (long(False), long(True), len(P["doors"]), r.stdout[-400:])
+
+
+def test_half_landing():
+    """stairs there and back get the landing between the last step and the wall behind it; of a stair drawn only up to the cut line the rest comes from the height of the storey; a straight one stays as it is"""
+    from types import SimpleNamespace
+    from shapely.geometry import Polygon, box
+    from plan import Plan
+
+    def stair(room, *flights):
+        q = [dict(deg=0.0, u0=u0, u1=u1, v=[y0 + .28 * j for j in range(n)], arrow=arrow, says=says, going=.28, poly=box(u0, y0, u1, y0 + .28 * (n - 1))) for u0, u1, y0, n, arrow, says in flights]
+        t = dict(flights=q, steps=None)
+        return Plan(SimpleNamespace(stairs=[t], regions=[dict(id="A-stairs", stairs=[0], poly=room, doors=[])]), height=4.08).stair(t), t
+    a, t = stair(box(0, 0, 2.6, 5.83), (1.4, 2.6, 1.44, 12, 1, 1), (0, 1.2, 1.44, 12, None, None))
+    assert Polygon(a["landing"]).symmetric_difference(box(0, 1.44 + .28 * 11, 2.6, 5.83)).area < .02, a["landing"]
+    b, t = stair(box(0, 0, 2.6, 5.83), (1.4, 2.6, 1.44, 7, 1, None))
+    assert b["risers"] == a["risers"] == 24 and len(b["flights"]) == 2 and b["sure"] < .8 <= a["sure"], (b["risers"], b["sure"], a["sure"])
+    assert Polygon(b["landing"]).symmetric_difference(Polygon(a["landing"])).area < .02 and np.allclose(b["flights"][1]["treads"], a["flights"][1]["treads"], atol=.01), b
+    c, t = stair(box(0, 0, 1.3, 8.6), (0, 1.3, 1, 24, 1, None))
+    assert "landing" not in c and len(c["flights"]) == 1 and c["risers"] == 24, c
 
 
 def test_not_a_plan(tmp):
