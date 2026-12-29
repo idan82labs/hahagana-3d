@@ -2,16 +2,17 @@
 // Each is a ribbon on the screen. Of a box the eye sees at most two long sides, which meet in the edge that is nearest to it. The three edges that bound them are projected as lines, and a pixel takes of either side what the two lines leave
 // of it: exactly the area, whether the bar is five pixels wide or a tenth of one. So a rail is a line without gaps, as strong as it is wide, and it looks the same wherever it lies between the pixels: nothing flickers when the view moves.
 // The light is that of the other surfaces (glsl/lite.glsl.js), found at both ends, the shade of the sun at every pixel. Drawn after the panes and mixed with what is there; the depth buffer still decides about everything that is solid.
+// Light strips shine as well, and the glare around them (glare.js) has to stay: its number goes into the fourth channel as the constant of the blending, so it is weakened by the share of the pixel like the light itself. One mesh for each kind of lamp therefore.
 import * as THREE from 'three';
 import { G } from './globals.js';
 import { COMMON, VERTEX } from './glsl/common.glsl.js';
 import { OUTSIDE } from './glsl/lite.glsl.js';
 import { SKY } from './sky.js';
-import { shown } from './direct.js';
+import { shown } from './direct.js'; import { glareOf } from './glare.js';
 import { houseOf } from '../core/house.js';
 
 const VS = /* glsl */`${COMMON}${VERTEX}${SKY}${OUTSIDE}
-uniform highp usampler2D uBars; uniform ivec4 uEnds; /* of the four groups */ uniform ivec2 uOf; /* rows of one order, storey */ uniform vec3 uMid; /* the middle of the house (x, z) · 1: the storeys above and below are where they belong */
+uniform highp usampler2D uBars; uniform ivec4 uEnds; /* of the four groups */ uniform ivec2 uOf; /* rows of one order, storey */ uniform vec3 uMid; /* the middle of the house (x, z) · 1: the storeys above and below are where they belong */ uniform vec3 uGlow; /* what a lamp of the façade shines by itself */
 out vec3 vFront, vFrontSun, vSide, vSideSun, vAt, vOut; flat out vec3 lEdge, lFront, lSide, lNext; flat out vec3 vPart; // the nearest edge, the far edge of either side, that of the bar on top; the area of a pixel along the lines, which one the bar on top begins at
 vec2 envShort(float nv, float r) { vec4 q = r * vec4(-1., -.0275, -.572, .022) + vec4(1., .0425, 1.04, -.04); float a = min(q.x * q.x, exp2(-9.28 * nv)) * q.x + q.y; return vec2(-1.04, 1.04) * a + q.zw; }
 vec3 bounces(float ao, vec3 c) { vec3 a = 2.0404 * c - .3324, b = -4.7951 * c + .6417, d = 2.7552 * c + .6903; return max(vec3(ao), ((ao * a + b) * ao + d) * ao); }
@@ -48,7 +49,7 @@ void main() {
   bool far_ = position.x > .5; vec4 c = far_ ? eB : eA; vec2 p = far_ ? e1 : e0; float rim = (vPart.x + vPart.y) * .5 + .02; if (position.y < -.5) p = (far_ ? f1 : f0) - lFront.xy * rim; else if (position.y > .5) p = (far_ ? g1 : g0) + lSide.xy * rim;
   gl_Position = vec4((p / uResolution * 2. - 1.) * c.w, projectionMatrix[3][2] * 1.0007 - projectionMatrix[2][2] * c.w, c.w); // a hair nearer than it is, or the wall that it is fixed to would hide half of it
   vec3 loc = (far_ ? B : A) + u * s + v * t, w = (modelMatrix * vec4(loc, 1.)).xyz, way = uCamPos - w, nu = normalize(U) * s, nv = normalize(V) * t, m = mixed4(q0.w).xyz; float d = length(way); way /= d; vec3 T = d < 20. ? vec3(1.) : aerialTransmittance(d * .001, -way.y * d * .001), haze = applyAerial(vec3(0.), w), sun;
-  if (sv) { vFront = lit(w, loc, nv, cv, m, way, sun) * T + haze; vFrontSun = sun * T; } if (su) { vSide = lit(w, loc, nu, cu, m, way, sun) * T + haze; vSideSun = sun * T; }
+  vec3 glow = uGlow * uLampA.z; if (sv) { vFront = (lit(w, loc, nv, cv, m, way, sun) + glow) * T + haze; vFrontSun = sun * T; } if (su) { vSide = (lit(w, loc, nu, cu, m, way, sun) + glow) * T + haze; vSideSun = sun * T; }
   vAt = w; vOut = nu * (su ? max(dot(nu, uSunDir), 0.) + .01 : 0.) + nv * (sv ? max(dot(nv, uSunDir), 0.) + .01 : 0.);
 }`;
 
@@ -74,11 +75,12 @@ export function createRails(ctx) {
   const house = houseOf(ctx), [x, y] = house.extent.c, shape = new THREE.InstancedBufferGeometry(); shape.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, -1, 0, 1, -1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0]), 3)); shape.setIndex([0, 1, 3, 0, 3, 2, 2, 3, 5, 2, 5, 4]);
   const table = d => { const t = new THREE.DataTexture(d.data, d.width, d.height, THREE.RGBAIntegerFormat, THREE.UnsignedIntType); t.internalFormat = 'RGBA32UI'; t.minFilter = t.magFilter = THREE.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true; return t; };
   return {
-    /** bars: of packBars(); level: its number and name. One for every storey that wears them */
-    mesh(bars, i, level) {
+    /** bars: of packBars(), glow: light of a lamp, kilonits; level: its number and name. One for every storey that wears them */
+    mesh(bars, i, level) { const { glow } = bars;
       const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', shape.attributes.position); g.setIndex(shape.index); g.instanceCount = bars.n; bars.table ??= table(bars);
-      const m = new THREE.Mesh(g, shown(new THREE.ShaderMaterial({ name: 'rails', glslVersion: THREE.GLSL3, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, toneMapped: false, uniforms: { ...G, ...ctx.materials.uniforms, uBars: { value: bars.table }, uEnds: { value: new THREE.Vector4(...bars.ends) }, uOf: { value: new THREE.Vector2(bars.rows, i) }, uMid: { value: new THREE.Vector3(x, -y, 1) } }, vertexShader: VS, fragmentShader: FS })));
-      const s = bars.box.getBoundingSphere(new THREE.Sphere()), at = new THREE.Vector3(); m.name = 'rails'; m.renderOrder = -1 + i * .01; /* the lower storey first, before the glow of the signs */ m.userData = { overGlass: true, shadowMaterial: null, depthMaterial: null, level, unseen: true, bounds: { get center() { return at.copy(s.center).applyMatrix4(m.matrixWorld); }, radius: s.radius } }; return m;
+      const m = new THREE.Mesh(g, shown(new THREE.ShaderMaterial({ name: 'rails', glslVersion: THREE.GLSL3, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, toneMapped: false, uniforms: { ...G, ...ctx.materials.uniforms, uBars: { value: bars.table }, uEnds: { value: new THREE.Vector4(...bars.ends) }, uOf: { value: new THREE.Vector2(bars.rows, i) }, uMid: { value: new THREE.Vector3(x, -y, 1) }, uGlow: { value: new THREE.Vector3(...(glow || [0, 0, 0])) } }, vertexShader: VS, fragmentShader: FS })));
+      const s = bars.box.getBoundingSphere(new THREE.Sphere()), at = new THREE.Vector3(); m.name = 'rails'; m.renderOrder = -1 + i * .01 + (glow ? .005 : 0); /* the lower storey first, before the glow of the signs */ m.userData = { overGlass: true, shadowMaterial: null, depthMaterial: null, level, unseen: true, bounds: { get center() { return at.copy(s.center).applyMatrix4(m.matrixWorld); }, radius: s.radius } };
+      if (glow) { const q = m.material, u = q.uniforms; q.blendSrcAlpha = THREE.ConstantAlphaFactor; m.onBeforeRender = () => { const k = u.uLampA.value.z * u.uShowRoom.value.w; q.blendAlpha = glareOf(glow.map(v => v * k), u.uShowGlare.value); }; } return m;
     },
     /** are the storeys above and below where they belong? */ placed(m, yes) { m.material.uniforms.uMid.value.z = yes ? 1 : 0; },
   };
