@@ -321,8 +321,8 @@ For tests: `?meter=1` shows pictures a second, the longest one, the time of our 
 | Sections, ceiling heights, material specification | assumed: 2.95 m clear height in the offices, finishes after the pictures |
 | Dimensions on floors 1 and 6 to 10 | scaled from the drawings, checked against the printed areas |
 | Furniture and office numbers on floor 1 | own proposal |
-| Rooms and furniture in the offices of floor 5 | the architect's drawing shows them empty; own proposal: partitions and furniture of the brochure, fitted to the new walls |
-| Newer plans of floors 1 to 4 | the drawing of floor 5 only lists their areas. Compared with the brochure, floor 2 has one office of 191 m² instead of offices 17 and 18, floor 3 has office 9 split into 83 and 51 m², floor 4 has new office numbers. The model shows the brochure until their drawings are here |
+| Rooms and furniture in the offices of floor 5 | the architect's drawing shows them empty; own proposal: partitions and furniture of the brochure, fitted to the new walls. The meeting tables in the two shelters are the brochure's, too |
+| Newer plans of floors 1 to 4 | the drawing of floor 5 only lists their areas. Compared with the brochure, floor 1 has one office of 1,276 m² and no longer the second part of 340 m², floor 2 has one office of 191 m² instead of offices 17 and 18, floor 3 has office 9 split into 83 and 51 m², floor 4 has new office numbers. The model shows the brochure until their drawings are here |
 | Separate plans for floors 6 to 10 | one plan is printed for all five; they get the same division and furniture, but floors 7 to 10 have other colours, and part of their open shelves are closed cabinets |
 
 Contradictions in the material, and what the model follows: the pictures show 9 office floors, plans and text 10 (plans). The text names 7 lifts, the typical floor has 5 (plans). The north arrow of the brochure is wrong (map). The pictures draw the plot about 3 m longer than it is (survey). They also disagree on the roof over the topmost street balcony, which is in no plan: four show its front 15 to 30 cm behind the façade line, two about a metre further back (the four).
