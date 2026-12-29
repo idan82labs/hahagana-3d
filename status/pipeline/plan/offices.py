@@ -77,6 +77,20 @@ def views(oid, poly, plan, layout, outline):
 def number(rid): return rid.split('-', 1)[1].lstrip('0')
 
 
+def numbered(res, old):
+    """`index` of every office.  It is baked into the models of its storey, so a storey keeps the block of numbers it has in the last offices.json, also when it loses offices (their numbers stay empty) or gains some that still fit
+    in front of the next storey's block.  Where a block does not fit any more all offices are numbered anew, 1 2 3 ..., and every storey has to be built again."""
+    first, by, n, fits = {}, {}, 1, True
+    for o in old: first[o['level']] = min(o['index'], first.get(o['level'], 1 << 20))
+    for o in res: by.setdefault(o['level'], []).append(o)
+    for L, a in by.items(): f = first.get(L, n); fits &= f >= n; n = max(f, n) + len(a)
+    n = 1
+    for L, a in by.items():
+        n = first.get(L, n) if fits else n
+        for o in a: o['index'] = n; n += 1
+    return fits or not old
+
+
 def main():
     levels = json.load(open(ROOT / 'data/levels.json'))['levels']; res = []; issues = []; cache = {}
     for lv in levels:
@@ -93,7 +107,7 @@ def main():
                 c = Point(ds[0]['c']); q = poly.exterior.interpolate(poly.exterior.project(c)); a = poly.representative_point()
                 best = min((Point(c.x + math.cos(t * math.pi / 8) * .9, c.y + math.sin(t * math.pi / 8) * .9) for t in range(16)), key=lambda p: -poly.exterior.distance(p) if poly.contains(p) else 9); entry = [round(best.x, 3), round(best.y, 3)]
             m = poly.representative_point() if not poly.contains(poly.centroid) else poly.centroid
-            o = dict(index=len(res) + 1, id=oid, level=L, no=number(r['id']), area=r.get('area_printed') or round(r.get('area_gross') or r['area_poly']), poly=[[round(c, 3) for c in p] for p in r['poly']],
+            o = dict(index=0, id=oid, level=L, no=number(r['id']), area=r.get('area_printed') or round(r.get('area_gross') or r['area_poly']), poly=[[round(c, 3) for c in p] for p in r['poly']],
                      centroid=[round(m.x, 3), round(m.y, 3)], entry=entry or [round(m.x, 3), round(m.y, 3)], doors=[d['id'] for d in ds], facades=sides, views=v, layout_default='plan' if src != 'L01' else 'open')  # the brochure furnishes floors 2-10 only
             c = PALETTES.get(L, '').split()                         # floors 7-10 share one drawn plan: other colours, so that they do not repeat each other behind the glass
             if c and c[int(o['no']) - 1] != 'oak': o['palette_default'] = c[int(o['no']) - 1]
@@ -105,7 +119,9 @@ def main():
             if not ds: issues.append(f'{oid}: no entrance door')
             if not v: issues.append(f'{oid}: no view spot')
             res.append(o)
-    if '--check' not in sys.argv: json.dump(res, open(ROOT / 'data/offices.json', 'w'), ensure_ascii=False, separators=(',', ':'))
+    f = ROOT / 'data/offices.json'; old = json.load(open(f)) if f.exists() else []
+    if not numbered(res, old): issues.append('the offices of a storey do not fit into its old block of numbers: all numbered anew, build every storey again (interior.py, partitions.py)')
+    if '--check' not in sys.argv: json.dump(res, open(f, 'w'), ensure_ascii=False, separators=(',', ':'))
     by = {}
     for o in res: by.setdefault(o['level'], []).append(o)
     for L, a in by.items(): print(L, len(a), 'offices', sum(o['area'] for o in a), 'm2, views', sum(len(o['views']) for o in a), '| sides', ' '.join(f"{o['no']}:{'+'.join(o['facades'])}" for o in a))

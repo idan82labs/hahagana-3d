@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""L05 - builds floor 5 (brochure page 21) from the measured numbers in L05_data.py:
+"""L05 - builds floor 5 (the architect's sheet of 16 September 2026) from the measured numbers in L05_data.py:
     data/plan/L05.json        shell, demising walls, office doors, corridors, rooms, printed dimensions
-    data/layouts/L05.json     the 18 offices exactly as drawn: partitions, doors, furniture, zones; "common" = shared shelter rooms
-    data/gaps/plans_L05.json  what the page does not say
+    data/layouts/L05.json     a proposal for the 16 offices, which the sheet shows empty: partitions, doors, furniture, zones; "common" = shared shelter rooms
+    data/gaps/plans_L05.json  what the sheet does not say
 
     python3 L05.py [--offices] [--audit]        --offices: only the last two files, the floor plan stays as it is
 
@@ -17,7 +17,7 @@ How the numbers become geometry
              drawn line.  "wd" = [width, depth] of the unit in the scene
   monitors   on every desk with the laptop symbol, in front of the chair, on the cable flap 4.5 cm behind the middle of the desk
   chairs     at the drawn place; where the model would touch a table leg, pedestal or front panel they stand at the nearest free place
-             (D.NUDGE, at most 5 cm, the chair of the reception of office 13 18 cm; found by "L05_check.py --settle")"""
+             (D.NUDGE, at most 18 cm; found by "L05_check.py --settle")"""
 import copy, json, math, sys
 from pathlib import Path
 
@@ -60,13 +60,13 @@ turn = lambda rot, p: Frame(rot, (0, 0)).B(p)
 
 # ------------------------------------------------------------------------------------------------------------------- floor plan
 def door(id, wall, c, side, to, w, leaf, half, kind, h, **more):
-    """door entry; side = compass side of the hinge (two letters: double door), to = side it opens to, half = hinge - centre"""
+    """door entry; side = compass side of the hinge (two letters: double door, leaf may then be a pair), to = side it opens to, half = hinge - centre"""
     a, b = np.array(wall["a"], float), np.array(wall["b"], float)
     u = np.abs((b - a) / np.linalg.norm(b - a))
     n, c = np.array(DIR[to], float), np.array(c, float)
     assert abs(u @ n) < .01, id
     e = {"id": id, "kind": kind, "wall": wall["id"], "c": c.tolist(), "w": w, "h": h}
-    for s, x in zip(side, ("", "2")):
+    for s, x, leaf in zip(side, ("", "2"), leaf if isinstance(leaf, tuple) else (leaf, leaf)):
         q = c + np.array(DIR[s], float) * half + n * wall["t"] / 2
         assert abs(abs(np.array(DIR[s]) @ u) - 1) < .01, id
         e["hinge" + x], e["open_to" + x] = q.tolist(), (q + n * leaf).tolist()
@@ -74,34 +74,32 @@ def door(id, wall, c, side, to, w, leaf, half, kind, h, **more):
 
 
 def plan():
-    P = pt.load_level("L05", own={})
-    W = [{"id": k, "kind": "demising", "a": a, "b": b, "t": D.THIN.get(k, .15), "office": OID(o.split()[0]) if o else None, "offices": [OID(q) for q in o.split()]} for k, (o, a, b) in D.DEMISING.items()]
+    P = pt.load_level("L05", own=D.SHELL)
+    W = [{"id": k, "kind": "demising", "a": a, "b": b, "t": D.THICK.get(k, .15), "office": OID(o.split()[0]) if o else None, "offices": [OID(q) for q in o.split()]} for k, (o, a, b) in D.DEMISING.items()]
     P["walls"] += W
     ww = {w["id"]: w for w in P["walls"]}
     for id, (wall, no, c, side, to) in D.ENTRANCE.items():
-        two = len(side) == 2
-        P["doors"].append(door(id, ww[wall], c, side, to, *((1.8, .873, .874, "double", 2.3) if two else (1.1, 1.03, .515, "single", 2.12)), office=no and OID(no)))
-    for d in P["doors"]:                                          # the doors of the west and north lobby lead into offices 15-18
-        d.update(D.SHELL_FIX.get(d["id"], {}))
+        size = (*D.DOUBLE[id], "double", 2.3) if id in D.DOUBLE else (1.1, 1.03, .515, "single", 2.12)
+        P["doors"].append(door(id, ww[wall], c, side, to, *size, office=OID(no)))
+    for d in P["doors"]:                                          # the doors of the west and north lobby lead into offices 13-16
         if d["id"] in D.SHARED_ENTRANCE:
             d["office"] = OID(D.SHARED_ENTRANCE[d["id"]])
-    cup = [r["id"] for r in P["rooms"] if r["id"].startswith("B-cup-")]
-    R = [pt.room_entry(P, OID(k), "office", f"משרד {k}", seed, area, label=list(seed)) for k, (area, seed) in D.OFFICES.items()]
-    R += [pt.room_entry(P, "L05-corridor", "corridor", "מבואה", (30.02, 16.33), 73, [((23.75, 15.2), (23.75, 17.9))], area_with=cup),
-          pt.room_entry(P, "C-lobby-E", "lobby", "מבואה", (52.59, 11.62), 25), pt.room_entry(P, "L05-shaft-13", "shaft", "פיר", (15.04, 7.6))]
-    P["rooms"] += R
+    new = {i for i, *_ in D.SHELL_ROOMS}
+    room = lambda i, k, n, seed, area=None, **more: pt.room_entry(P, i, k, n, seed, area, D.SHELL_CUTS, **more)
+    P["rooms"] = [r for r in P["rooms"] if r["id"] not in new] + [room(i, k, n, seed, area, **({"area_with": w} if w else {})) for i, k, n, seed, area, w in D.SHELL_ROOMS]
+    P["rooms"] += [pt.room_entry(P, OID(k), "office", f"משרד {k}", seed, area, label=list(seed)) for k, (area, seed) in D.OFFICES.items()]
+    P["rooms"] += [room("L05-corridor", "corridor", "מבואה", (30.02, 16.33), 99, area_with=["C-lobby-E", *(i for i in sorted(new) if i.startswith("B-cup-"))]), room("C-lobby-E", "lobby", "מבואה", (52.59, 11.62))]
     for r in P["rooms"]:
         r.pop("area_printed_by_level", None)
+        r["area_printed"] = D.AREAS.get(r["id"], r["area_printed"])
         if r["id"] == "C-balcony-asg":
             r["office"] = OID("1")
-    x, y, rot = D.FIRE_CABINET
-    P["fixtures"].append({"id": "fire_cabinet", "p": [x, y], "rot": rot, "room": OID("11"), "uid": "L05-11.fire_cabinet.1"})
     # brochure rule; without the balconies, because gross_areas() would give them half of the facade between them and the offices
     G = pt.gross_areas({**P, "rooms": [r for r in P["rooms"] if r["kind"] not in pt.OUTSIDE]}, .01)
     for r in P["rooms"]:
         if r["kind"] not in pt.OUTSIDE:
             r["area_gross"] = G[r["id"]]
-        if r["id"] in (OID("1"), OID("12")):                       # offices behind a balcony
+        if r["id"] in map(OID, D.BEHIND_BALCONY):
             r["area_check"] = False
             r["area_note"] = f"{r['area_gross']} m2 by the brochure's rule, {r['area_printed']} printed; the audit is told to skip it because its raster gives half of the balcony facade to the balcony"
     P["dims"] = dimensions(P)
@@ -110,13 +108,8 @@ def plan():
 
 def dimensions(P):
     """all printed dimensions: measured = distance of the two model lines they refer to"""
-    try:
-        C = pt.check_dims(P, "L05")
-    except Exception as e:                                         # no brochure on this machine: keep the list of the last run
-        print("printed dimensions not read again:", e)
-        return json.loads((DATA / "plan/L05.json").read_text())["dims"]
     out = []
-    for c in C:
+    for c in pt.check_dims(P, "L05"):
         d = {"printed_cm": c["printed_cm"], "a": c["a"], "b": c["b"], "measured": None if c["measured"] is None else round(c["measured"] / 100, 3), "refs": c["refs"]}
         for cm, why in D.DIM_NOTES:
             if cm == c["printed_cm"] and (c["delta"] is None or abs(c["delta"]) > 3 or "FACE" in "".join(map(str, c["refs"]))):
@@ -127,13 +120,13 @@ def dimensions(P):
 
 def write_plan(P):
     n = P["notes"]
-    out = {"schema": "status-plan/1", "level": "L05", "applies_to": ["L05"], "source": {"page": 21, "kind": "raster 300dpi + vector dims"},
+    out = {"schema": "status-plan/1", "level": "L05", "applies_to": ["L05"], "source": {"sheet": "architect's sheet of floor 5, 16 September 2026", "kind": "vector (DWG)", "layouts_from_page": 21}, "remove": D.SHELL["remove"],
            "built_by": "pipeline/plan/L05.py: complete file, the shared shell is copied from common.json; run the script again when common.json changes"}
     for k in ("corners", "outline", "inner", "slab", *pt.LISTS):
         v = P.get(k)
         if v is not None:
             out[k] = [{a: b for a, b in e.items() if a != "src"} for e in v] if k in pt.LISTS else v
-    out["notes"] = {**(n if isinstance(n, dict) else {"shell": n}), "page_21": P.get("notes_level", []), **D.NOTES}
+    out["notes"] = {**(n if isinstance(n, dict) else {"shell": n}), **D.NOTES}
     pt.save_plan(DATA / "plan/L05.json", out)
     return out
 

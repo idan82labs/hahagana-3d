@@ -43,7 +43,7 @@ KEYS beyond CONTRACT 3.1  walls: h (own height if the wall does not reach the ce
     windows[].sash (vent|fixed|open), blocked;  fixtures/symbols: uid, room;  everywhere: "assumed":true = not on the plan,
     "drawn":false = the page omits it although it must exist, note.
 """
-import copy, json, math, os, pickle, re, sys, warnings
+import copy, importlib, json, math, os, pickle, re, sys, warnings
 from collections import Counter
 from pathlib import Path
 
@@ -319,9 +319,22 @@ def _dims_of(page):
     return r
 
 
+def newer(level):
+    """the numbers of a floor whose plan is younger than the brochure: Lxx_data.py with DIMS and LABELS; None for the others"""
+    f = Path(__file__).resolve().parent / f"{level}_data.py"
+    if not f.exists() or "\nDIMS = " not in f.read_text(encoding="utf-8"):
+        return None
+    if str(f.parent) not in sys.path:
+        sys.path.insert(0, str(f.parent))
+    return importlib.import_module(f"{level}_data")
+
+
 def dims(level):
     """Every printed dimension of a level as schema entries {"printed_cm","a","b","measured"}: the end points come from the
     vector layer and are exact (2 mm); `measured` is their distance in metres."""
+    N = newer(level)
+    if N:
+        return [{"printed_cm": v, "a": [ax, ay], "b": [bx, by], "measured": round(math.hypot(bx - ax, by - ay), 3)} for v, ax, ay, bx, by in N.DIMS]
     return [{"printed_cm": v, "a": [round(float(c), 3) for c in a], "b": [round(float(c), 3) for c in b], "measured": round(float(l) / 100, 3)}
             for v, a, b, l in sorted(_dims_of(page_of(level)), key=lambda q: -(q[0] or q[3]))]
 
@@ -335,6 +348,8 @@ LABELS22 = [("1", 235, 13.5, 30.3), ("2", 201, 33.0, 20.0), ("3", 380, 53.5, 14.
 def labels(level):
     """Printed room labels: [{"no": "4"|None, "area": 101, "p": [x,y]}] in B. On pages 18, 19, 21 the Hebrew words are
     drawings and only the numbers are text, so `no` is None for lobbies, WCs, shelters and balconies."""
+    if newer(level):
+        return [{"no": n, "area": a, "p": [x, y]} for n, a, x, y in newer(level).LABELS]
     page = page_of(level)
     if page == 22:
         return [{"no": n, "area": a, "p": [x, y]} for n, a, x, y in LABELS22]

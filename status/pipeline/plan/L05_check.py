@@ -5,13 +5,13 @@
     python3 L05_check.py --settle [office no ...]      nearest free place, counted from the drawn one, of every chair that touches something
                                                        -> NUDGE in L05_data.py
 
-Every model (assets/furniture/<id>.glb, finest LOD) is cut into horizontal slices of 25 mm; the outline of each slice is stretched like the
+Every model (assets/furniture/<id>.glb, finest LOD; the repository holds packed copies: "node tools/pack.mjs --unpack assets/furniture DIR", then FURNITURE=DIR) is cut into horizontal slices of 25 mm; the outline of each slice is stretched like the
 renderer does (wd, s), turned and placed.  Reported are
   wall     a slice reaches more than TOL into a wall, partition, column or the facade
   pair     two objects overlap by more than TOL at the same height (chairs may stand under a table, not in its legs)
   faces    a chair does not look at its desk or table
   swing    an object stands in the way of a door leaf"""
-import json, math, pickle, struct, sys
+import json, math, os, pickle, struct, sys
 from collections import Counter
 from pathlib import Path
 
@@ -28,6 +28,7 @@ sys.path.insert(0, str(HERE))
 import plantools as pt  # noqa: E402
 
 ROOT, DZ, PX, TOL = pt.ROOT, .025, 250, .006
+MODELS = Path(os.environ.get("FURNITURE") or ROOT / "assets/furniture")
 CAT = json.loads((ROOT / "data/furniture.json").read_text())
 _T = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
 _N = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
@@ -35,7 +36,7 @@ _N = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
 
 def triangles(id):
     """(n,3,3) triangles of LOD0 in the plan frame of the object: x right, y front, z up"""
-    b = (ROOT / f"assets/furniture/{id}.glb").read_bytes()
+    b = (MODELS / f"{id}.glb").read_bytes()
     n = struct.unpack("<I", b[12:16])[0]
     j, bin_ = json.loads(b[20:20 + n]), b[28 + n:]
 
@@ -115,7 +116,7 @@ def slices(id):
     """{slice number: outline of the model between k*DZ and (k+1)*DZ}, kept in the scratch folder until the model changes"""
     if id in _slices:
         return _slices[id]
-    f = pt.CACHE / f"slices2_{id}_{(ROOT / f'assets/furniture/{id}.glb').stat().st_mtime_ns}.pkl"
+    f = pt.CACHE / f"slices2_{id}_{(MODELS / f'{id}.glb').stat().st_mtime_ns}.pkl"
     if f.exists():
         _slices[id] = pickle.loads(f.read_bytes())
         return _slices[id]
@@ -234,7 +235,7 @@ def check(level="L05", only=()):
             continue
         q = L["plan"]
         solid = unary_union(shell + [pt.wall_poly(w) for w in q["walls"]])
-        I = [i for i in q["items"] if (ROOT / f"assets/furniture/{i['id']}.glb").exists()]
+        I = [i for i in q["items"] if (MODELS / f"{i['id']}.glb").exists()]
         S = [placed(i) for i in I]
         U = [move(shape(i["id"], i.get("wd"), i.get("s", 1.))[1], i) for i in I]
         tag = lambda k: f"{I[k]['id']} ({I[k]['p'][0]:.2f}, {I[k]['p'][1]:.2f})"
@@ -285,7 +286,7 @@ def settle(level="L05", only=(), free=.005, far=.05):
         no = off.split("-")[1].lstrip("0") if "plan" in L else None
         if no is None or only and no not in only:
             continue
-        I = [i for i in L["plan"]["items"] if i["id"] != "pc_monitor" and (ROOT / f"assets/furniture/{i['id']}.glb").exists()]
+        I = [i for i in L["plan"]["items"] if i["id"] != "pc_monitor" and (MODELS / f"{i['id']}.glb").exists()]
         solid = unary_union(shell + [pt.wall_poly(w) for w in L["plan"]["walls"]])
         drawn = lambda p: next(([*map(float, a)] for a, b in D.NUDGE.get(no, {}).items() if math.dist((a[0] + b[0], a[1] + b[1]), p) < .002), [float(q) for q in p])
         step = [(0., 0.)] + [(r * math.cos(a), r * math.sin(a)) for r in np.arange(.0025, far + 1e-6, .0025) for a in np.linspace(0, 2 * math.pi, 24, endpoint=False)]
@@ -333,7 +334,7 @@ if __name__ == "__main__":
         settle(only=[a for a in sys.argv[1:] if a.isdigit()])
         sys.exit()
     N, R = Counter(), []
-    for no in sys.argv[1:] or [str(k) for k in range(1, 19)]:
+    for no in sys.argv[1:] or [str(k) for k in range(1, len(D.OFFICES) + 1)]:
         r, n = check(only=[no])
         for q in r:
             print(*q, flush=True)

@@ -73,11 +73,11 @@ All coordinates metres in B, 3 decimals. Polygons CCW without repeated end point
 
 ### 3.2 Offices – `data/offices.json`
 `[{ "index":1.., "id":"L02-04","level":"L02","no":"4","area":101,"poly":[…],"entry":[x,y],"facades":["SW","NE"…],"views":[{"id":"L02-04-a","eye":[x,y,z_above_ffl],"look_bearing_plan_deg":…,"side":"SW|NE|SE|NW"}], "layout_default":"plan" }]`
-Index 0 = common areas. L06–L10 give 25 units (`L06-1`…`L10-5`) that share polygons.
+Index 0 = common areas. L06–L10 give 25 units (`L06-1`…`L10-5`) that share polygons. The index is stored in the corners of the models and in the lists of things: `pipeline/plan/offices.py` therefore keeps the first index of every storey when the division of one of them changes, and numbers may be left free (L05: 51 to 66 since it has 16 offices, 67 and 68 are free).
 
 ### 3.3 Fit-out layouts – `data/layouts/L02.json`
 `{ "L02-04": { "plan": {"walls":[…3.1…],"doors":[…],"items":[{"id":"chair_task","p":[x,y],"rot":180,"z":0,"wd":[1.4,0.7]?,"v":0?}], "zones":[{"kind":"open|private|meeting|lounge|kitchen|reception|clinic","poly":[…]}]}, "open":{…}, "exec":{…}, "clinic":{…}, "studio":{…}, "shell":{…} } }`
-Layout ids: `plan` (exactly as drawn in the brochure), `open`, `exec`, `clinic`, `studio`, `shell` (bare). Palettes (orthogonal to layout): `oak`, `graphite`, `sand`, `olive`.
+Layout ids: `plan` (exactly as drawn in the brochure; a storey whose drawing shows empty offices has a proposal there and says so in its `fit` in `levels.json`: L01, L05), `open`, `exec`, `clinic`, `studio`, `shell` (bare). Palettes (orthogonal to layout): `oak`, `graphite`, `sand`, `olive`.
 Ceiling lights belong to the shell (same for every layout).
 
 ### 3.4 Furniture catalogue – `data/furniture_catalog.json`

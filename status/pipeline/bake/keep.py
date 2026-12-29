@@ -9,7 +9,7 @@ app: charts are matched by where they are in the building, then models (TEXCOORD
 the same form, nothing is changed and the storey really has a new layout (exit code 1 when other storeys need this model, else 0).
 Surfaces of the app that the copy no longer has (something was closed in front of them) are no obstacle, their place stays empty.
 A facade that was trimmed a little after its light had been computed has kept its places triangle by triangle (adopt.py), but unwrap.py cuts its changed surfaces anew. If the copy is the very model of
-the app and only a few percent of it are concerned, the layout is made again around the places of the app, and its charts replace the new ones, with the texels that triangles lie on today.
+the app and less than a fifth of it is concerned, the layout is made again around the places of the app, and its charts replace the new ones, with the texels that triangles lie on today.
 bld_exterior is the model of two storeys, L00 and L11, each with charts of its own: the part of the other one is taken over from the app.
 --bands: raw samples (rt-bake bake) that were computed with the layout before the change are moved along."""
 import argparse, json, shutil, sys, tempfile, zlib
@@ -20,9 +20,8 @@ import numpy as np
 from scipy.spatial import cKDTree
 import unwrap
 from tidy import tidy
-from unwrap import ROOT, TYP, TYPICAL, Glb, dump, put, sha
+from unwrap import ROOT, SHARED, Glb, dump, put, sha
 
-SHARED = {TYP: TYPICAL}
 PLANES, ROWS = 51, 32                                                            # of a .bands file
 
 
@@ -80,14 +79,15 @@ def whole(l, p, live):
 
 
 def around(l, copy, places, taken):
-    """the layout of a storey once more, with the charts of the facade where the app has them. places: (row, column) in the layout of the copy -> in the app, None: the chart goes; taken: cells that stay free"""
+    """the layout of a storey once more, with the charts of the facade where the app has them. places: (row, column, height, width) in the layout of the copy -> (row, column) in the app, None: the chart goes (two charts can
+    begin in the same cell, their forms fit into each other); taken: cells that stay free"""
     real = unwrap.pack
 
     def pack(charts, n, sheet=None, rows=unwrap.SIZE // unwrap.CELL):
         s = real(charts, n, sheet, rows)
         if sheet is not None or n != unwrap.TYP_N: return s
-        charts[:] = [c for c in charts if places[c.cell] is not None]
-        for c in charts: c.cell = places[c.cell]
+        key = lambda c: (*c.cell, *c.mask.shape); charts[:] = [c for c in charts if places[key(c)] is not None]
+        for c in charts: c.cell = places[key(c)]
         s = unwrap.Sheet(); s.free &= ~taken; return s
     src = {f: p for f, _ in unwrap.FILES[l] for p in [copy / unwrap.GEO / f"{f}.glb"] if p.exists()}; unwrap.pack = pack
     try: r = unwrap.attempt((l, src, unwrap.NEWEST))
@@ -131,10 +131,10 @@ def main():
         if not old: print(f"{l}: no atlas for {stem} {want}", flush=True); sys.exit(1)
         K, (G, D) = atlas(ROOT, old), images(ROOT, old); X, new = charts(J, F, stem); Y, known = charts(K, G, stem)
         far, to = cKDTree(Y).query(X); lost = [c for (c, m), d, t in zip(new, far, to) if d > .01 or not np.array_equal(m, known[t][1])]; area = lambda q: sum(c["area"] for c in q)
-        if lost and area(lost) < .05 * area(c for c, _ in new) and Glb(a.copy / q["glb"]).base == live.base:
+        if lost and area(lost) < .2 * area(c for c, _ in new) and Glb(a.copy / q["glb"]).base == live.base:
             print(f"{l}: {stem} was trimmed since its light was computed, {len(lost)} new surfaces ({area(lost):.1f} m2) take the places that they have in the app", flush=True)
-            cell = lambda c: (c["box"][1] // J["cell"], c["box"][0] // J["cell"]); gone = {c["id"] for c in lost}; blocks = lambda I: I.reshape(I.shape[0] // J["cell"], J["cell"], I.shape[1] // J["cell"], J["cell"]).any((1, 3))
-            around(l, a.copy, {cell(c): None if c["id"] in gone else cell(known[t][0]) for (c, _), t in zip(new, to)}, blocks(mine(K, G, stem)).astype(np.uint8)); J, (F, C) = atlas(a.copy, l), images(a.copy, l); q = next(x for x in J["files"] if x["glb"] == q["glb"]); X, new = charts(J, F, stem)
+            cell = lambda c: (c["box"][1] // J["cell"], c["box"][0] // J["cell"]); form = lambda c: ((c["box"][3] - c["box"][1]) // J["cell"], (c["box"][2] - c["box"][0]) // J["cell"]); gone = {c["id"] for c in lost}; blocks = lambda I: I.reshape(I.shape[0] // J["cell"], J["cell"], I.shape[1] // J["cell"], J["cell"]).any((1, 3))
+            around(l, a.copy, {(*cell(c), *form(c)): None if c["id"] in gone else cell(known[t][0]) for (c, _), t in zip(new, to)}, blocks(mine(K, G, stem)).astype(np.uint8)); J, (F, C) = atlas(a.copy, l), images(a.copy, l); q = next(x for x in J["files"] if x["glb"] == q["glb"]); X, new = charts(J, F, stem)
         else: lost = []
         far, to = cKDTree(Y).query(X) if 0 < len(X) <= len(Y) else (np.array([9.0]), np.zeros(1, int))      # fewer than in the app is fine: something was closed and covers a surface, its place stays empty
         if far.max() > .01 or len(set(to.tolist())) != len(new) or not all(np.array_equal(m, known[t][1]) for (_, m), t in zip(new, to)):

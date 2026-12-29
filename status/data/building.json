@@ -97,8 +97,8 @@
     },
     "plans": [
       {
-        "en": "Outlines, walls, dimensions and areas of floors 1–⁠{floors}, from the floor plans in the brochure of December 2026. The areas shown are the printed ones.",
-        "he": "קווי המתאר, הקירות, המידות והשטחים של קומות 1–⁠{floors}, מתוכניות הקומה שבחוברת מדצמבר 2026. השטחים המוצגים הם השטחים המודפסים."
+        "en": "Outlines, walls, dimensions and areas of floors 1–⁠{floors}, from the floor plans in the brochure of December 2026; floor 5 from the architect’s current drawing, received on 29 December. The areas shown are the printed ones.",
+        "he": "קווי המתאר, הקירות, המידות והשטחים של קומות 1–⁠{floors}, מתוכניות הקומה שבחוברת מדצמבר 2026; קומה 5 לפי שרטוט האדריכלות העדכני, שהתקבל ב־29 בדצמבר. השטחים המוצגים הם השטחים המודפסים."
       },
       {"en": "Partitions and furniture in the “As planned” fit-out.", "he": "חלוקת הפנים והריהוט במצב ״לפי התוכנית״."},
       {
@@ -128,8 +128,8 @@
       },
       {"en": "The underground car park is not part of the model.", "he": "החניון התת־קרקעי לא נכלל במודל."},
       {
-        "en": "The alternative fit-outs and materials are design proposals, not a specification. On floor 1 this goes for all of them: its plan shows no rooms.",
-        "he": "חלופות התכנון והחומרים הן הצעות עיצוב, ולא מפרט. בקומה 1 כל החלופות הן הצעות, כי בתוכנית שלה לא שורטטו חדרים."
+        "en": "The alternative fit-outs and materials are design proposals, not a specification. On floors 1 and 5 this goes for all of them: their plans show the offices empty.",
+        "he": "חלופות התכנון והחומרים הן הצעות עיצוב, ולא מפרט. בקומות 1 ו־5 כל החלופות הן הצעות, כי בתוכניות שלהן המשרדים ריקים."
       },
       {"en": "Shop names, people, vehicles, trees and the distant landscape are illustrative.", "he": "שמות העסקים, האנשים, הרכבים, העצים והנוף הרחוק הם להמחשה."}
     ],

@@ -1,6 +1,6 @@
 # STATUS Business House, Nesher: interactive 3D model
 
-The whole building with its 93 offices, furniture options, plaza and surroundings, in real time in the browser. Three.js with own shaders, and an own ray tracing engine in Rust that runs both in the page (WebAssembly + GLSL) and as a native renderer.
+The whole building with its 91 offices, furniture options, plaza and surroundings, in real time in the browser. Three.js with own shaders, and an own ray tracing engine in Rust that runs both in the page (WebAssembly + GLSL) and as a native renderer.
 
 **State: 28 December 2026.** Complete for a viewer on computers and phones. What is simplified, missing or not proven stands under [Known gaps](#known-gaps).
 
@@ -292,8 +292,8 @@ For tests: `?meter=1` shows pictures a second, the longest one, the time of our 
 
 ## How exact is it
 
-- Floors 1 to 5 and the typical floor 6-10 are digitised from the brochure plans, then built from these numbers. The walls of the finished models stand within 3 mm of them (cut at 1.2 m on every floor).
-- Every printed dimension was compared with the model. 19 of the 250 are measured to another edge than the one modelled; they agree once that is taken into account.
+- Floors 1 to 4 and the typical floor 6-10 are digitised from the brochure plans, floor 5 from the architect's newer drawing (DWG, sheet of 16 September 2026, received on 29 December), then built from these numbers. The walls of the finished models stand within 3 mm of them (cut at 1.2 m on every floor).
+- Every printed dimension was compared with the model. 30 of the 419 are measured to another edge than the one modelled; they agree once that is taken into account.
 
 | Floor | Printed dimensions | Largest difference | Second person checked it |
 |---|---|---|---|
@@ -301,14 +301,14 @@ For tests: `?meter=1` shows pictures a second, the longest one, the time of our 
 | 2 | 63 | 2.9 cm | yes |
 | 3 | 61 | 2.5 cm | yes |
 | 4 (latest division, 11 offices) | 55 | 0.8 cm | yes |
-| 5 | 71 | 0.9 cm | yes |
+| 5 (architect's drawing of 16 September 2026, 16 offices) | 240 | 2.6 cm, 0.5 cm on average | no, but every wall line of the drawing was compared with the model by program |
 | 6-10 | none (measured in the drawing) | 3.1 cm; office areas within 1.1 % of the printed ones | yes |
 
-- The check of floor 3 was the most thorough: 298 distances between walls, measured again in the drawing, differ from the model by 0.6 cm on average and 2.6 cm at most. It found one fault, a 5 cm step in the wall of the men's toilet that the drawing does not have; it is corrected in the data of floors 3, 4 and 5.
-- The floors were also checked against each other (`python3 pipeline/plan/stack_check.py`): lift shafts, stairs and shafts stand exactly above each other from the ground floor to the roof, and every column stands on the one below. The columns become thinner on the way up, as printed (1.30 m to 0.90 m, 1.70 m to 1.30 m). Two places differ between the pages of the brochure and are built as drawn: two columns near the short facade move by 0.20 m between floors 4 and 5, and the plan of floor 4 leaves out one wall beside the second staircase.
+- The check of floor 3 was the most thorough: 298 distances between walls, measured again in the drawing, differ from the model by 0.6 cm on average and 2.6 cm at most. It found one fault, a 5 cm step in the wall of the men's toilet that the drawing does not have; it is corrected in the data of floors 3 and 4.
+- The floors were also checked against each other (`python3 pipeline/plan/stack_check.py`): lift shafts, stairs and shafts stand exactly above each other from the ground floor to the roof, and every column stands on the one below. The columns become thinner on the way up, as printed (1.30 m to 0.90 m, 1.70 m to 1.30 m). Two places differ between the pages of the brochure and are built as drawn: two columns near the short facade move by 0.20 m between floors 4 and 5, and the plan of floor 4 leaves out one wall beside the second staircase. The architect's drawing of floor 5 differs from its neighbours in two more places, built as drawn as well: the column in the west corner (0.90 x 0.40 m), which floors 4 and 6 have, is missing, and a column of 0.60 x 1.10 m stands behind the cupboards of the second core.
 - Heights were never published. They are measured in the architect's pictures after solving the cameras: 3.80 m per office floor (about 90 % sure), 6.90 m for the ground floor (about 85 % sure).
 - The position on the map comes from the concrete cores on the 2026 aerial photo, good to about 0.12 m.
-- Light: the map of each storey is .93 to 1.04 of the path traced light (10:30: 1.00 to 1.04, 17:00: .93 to 1.00, lamps .97 to .98).
+- Light: the map of each storey is .93 to 1.04 of the path traced light (10:30: 1.00 to 1.04, 17:00: .93 to 1.00, lamps .97 to .99).
 - Roads, kerbs, markings, fences, trees and neighbours were surveyed on the 2026 aerial photo and on aerial panoramas from 2023. Cars, buses and the 60 people are own models and placed freely.
 
 ## What the published material does not contain
@@ -321,6 +321,8 @@ For tests: `?meter=1` shows pictures a second, the longest one, the time of our 
 | Sections, ceiling heights, material specification | assumed: 2.95 m clear height in the offices, finishes after the pictures |
 | Dimensions on floors 1 and 6 to 10 | scaled from the drawings, checked against the printed areas |
 | Furniture and office numbers on floor 1 | own proposal |
+| Rooms and furniture in the offices of floor 5 | the architect's drawing shows them empty; own proposal: partitions and furniture of the brochure, fitted to the new walls |
+| Newer plans of floors 1 to 4 | the drawing of floor 5 only lists their areas. Compared with the brochure, floor 2 has one office of 191 m² instead of offices 17 and 18, floor 3 has office 9 split into 83 and 51 m², floor 4 has new office numbers. The model shows the brochure until their drawings are here |
 | Separate plans for floors 6 to 10 | one plan is printed for all five; they get the same division and furniture, but floors 7 to 10 have other colours, and part of their open shelves are closed cabinets |
 
 Contradictions in the material, and what the model follows: the pictures show 9 office floors, plans and text 10 (plans). The text names 7 lifts, the typical floor has 5 (plans). The north arrow of the brochure is wrong (map). The pictures draw the plot about 3 m longer than it is (survey). They also disagree on the roof over the topmost street balcony, which is in no plan: four show its front 15 to 30 cm behind the façade line, two about a metre further back (the four).

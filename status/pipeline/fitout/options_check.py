@@ -243,7 +243,7 @@ def check(o, q, kind, deep=True, shell=None, ways=False):
         if c < first or (A["id"] in NOPAIR) != (C["id"] in NOPAIR) and True:
             continue
         d = real(A, C) if deep else 1.
-        if d > TOL and not (not L.OWN and d < SEAT and "kitchen_splash" in (A["id"], C["id"])):
+        if d > TOL and not (d < SEAT and "kitchen_splash" in (A["id"], C["id"])):
             out.append(("pair", f"{tag(A)} / {tag(C)}", d))
     # door leaves and a step in front of every door
     stand = [k for k in range(first, len(I)) if b[k][6] < .3 and b[k][7] > .02]

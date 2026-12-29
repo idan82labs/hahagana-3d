@@ -134,7 +134,7 @@ for l in L00:B L01:A L02:A L03:A L04:A L05:A L06:A; do rt-bake probes --level ${
 ```
 
 State of the maps in the app. Samples per texel and surface; "light" = finished map divided by light traced without shortcuts, 24 random texels per room with 1024 samples each: median over all
-rooms with at least 20 lux, in brackets where 80 % of them lie (`check`, 25 December). Daylight without direct sun, lamps at full power.
+rooms with at least 20 lux, in brackets where 80 % of them lie (`check`, 25 December, L05 29 December). Daylight without direct sun, lamps at full power.
 
 | Storey | Texels x samples | Paths | Computed (UTC) | Installed | MB | 10:30 | 17:00 | 21:00, lamps |
 |---|---|---|---|---|---|---|---|---|
@@ -143,14 +143,14 @@ rooms with at least 20 lux, in brackets where 80 % of them lie (`check`, 25 Dece
 | L02 | 2.25 M x 64 | 144 M | 25 Dec 03:28 | 25 Dec 03:59 | 2.81 | 1.02 (0.90-1.08) | 0.95 (0.89-1.03) | 0.97 (0.90-1.03) |
 | L03 | 2.29 M x 32 | 73 M | 24 Dec 23:32 | 25 Dec 04:12 | 2.71 | 1.03 (0.95-1.10) | 0.97 (0.91-1.07) | 0.97 (0.90-1.02) |
 | L04 | 2.26 M x 32 | 72 M | 25 Dec 00:38 | 25 Dec 04:05 | 2.77 | 1.02 (0.94-1.14) | 0.94 (0.88-1.06) | 0.98 (0.91-1.03) |
-| L05 | 2.30 M x 32 | 74 M | 25 Dec 01:21 | 25 Dec 04:20 | 2.83 | 1.04 (0.93-1.16) | 0.96 (0.89-1.10) | 0.97 (0.91-1.04) |
+| L05, division of the drawing of 29 December | 2.29 M x 32 | 73 M | 29 Dec 12:07 | 29 Dec 12:08 | 2.76 | 1.00 (0.86-1.10) | 0.94 (0.81-0.99) | 0.99 (0.92-1.07) |
 | L06, also shown on L07 to L10 | 2.35 M x 64 | 150 M | 25 Dec 02:56 | 25 Dec 04:03 | 2.85 | 1.02 (1.00-1.25) | 0.96 (0.77-1.09) | 0.98 (0.93-1.03) |
 | L11 roof | 2.16 M x 64 | 139 M | 25 Dec 04:07 | 25 Dec 04:29 | 2.66 | 1.02 (1.00-1.05) | 0.99 (0.91-1.04) | 0.98 (0.96-1.02) |
 
 The two stairwells of every storey were computed again on 25 December (64 samples, with the storey above and below) and installed at 07:32. Before, each was open at the top: at 10:30 the walls
 got 570 lux of daylight on average (L04) although the core has no window, with a hard edge at every storey. Light of the lamps on the walls just below a joint divided by that just above it (median of about 110 places): 0.95 (L00/L01) to 1.07 (L10/L11); L04 against traced light 0.98.
 
-The maps were computed before the fuzz of fabrics became darker in the ray tracer (25 December, 08:06; now the square root of the colour): a new bake would give 0 to 0.5 % less light in the median of the rooms, in single rooms up to 6 % less (coarse comparison on L01, L04, L06 with two texels per room).
+The maps (all but that of L05) were computed before the fuzz of fabrics became darker in the ray tracer (25 December, 08:06; now the square root of the colour): a new bake would give 0 to 0.5 % less light in the median of the rooms, in single rooms up to 6 % less (coarse comparison on L01, L04, L06 with two texels per room).
 
 What the numbers leave out: closed lift cars, shafts and cupboards, and the outside. On floors 2 to 10 the brightest texels are cut off (`top` in `finish.rs`: at most six times the value that 90 % of the
 texels stay below), because the maps have 8 bits and every texel of a dark corner would become coarser with a higher limit (rounding error in the darkest quarter of the rooms 3 % now, 5 % without a limit). In the rooms
